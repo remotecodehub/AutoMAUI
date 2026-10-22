@@ -30,6 +30,12 @@ dotnet build AutoMAUI.slnx --configuration Release --no-restore
 
 # 3. Run automated tests with TRX report and Cobertura coverage
 dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
+
+# 4. Pack public SDK and build/pack sample service
+dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration Release --output artifacts/packages --no-build
+dotnet restore samples/SampleTextService/SampleTextService.csproj --source artifacts/packages --source https://api.nuget.org/v3/index.json
+dotnet build samples/SampleTextService/SampleTextService.csproj --configuration Release --no-restore
+dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration Release --output artifacts/packages --no-build
 ```
 
 ### Local Validation Scripts
@@ -87,4 +93,4 @@ Follow the conventions established by the repository:
 
 The public service SDK and its starter project/template are tracked by Issue #17. Once implemented, the supported authoring flow must be: create a plugin project from the starter, reference the published SDK NuGet package, implement and test service capabilities, build/pack a service `.nupkg`, and publish it to a NuGet feed controlled by the plugin author. The plugin must not reference MAUI/UI projects or private AutoSharp implementation projects.
 
-When implementing service-related issues, keep these boundaries aligned: Issue #17 owns the authoring SDK; Issue #7 owns the runtime-facing service-package marker/metadata and validation; Issue #8 owns feed discovery/restore/loading; Issue #2 owns manifest dependency declarations; Issues #12 and #13 own runtime context and execution. A separately built sample plugin should prove that these boundaries work together without recompiling AutoSharp.
+When implementing service-related issues, keep these boundaries aligned: Issue #17 owns the authoring SDK; Issue #7 owns the runtime-facing service-package marker/metadata and validation; Issue #8 owns feed discovery/restore/loading; Issue #2 owns manifest dependency declarations; Issues #12 and #13 own runtime context and execution. A separately built sample plugin should prove that these boundaries work together without recompiling AutoSharp. Detailed instructions for authoring and publishing plugins are documented in `docs/PLUGIN-AUTHORING.md`.

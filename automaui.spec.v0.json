@@ -85,7 +85,7 @@
     {
       "id": "service-sdk-authoring",
       "title": "Service SDK NuGet package and plugin authoring",
-      "description": "Publish a stable public NuGet SDK and starter project/template so users can author, package, and publish third-party AutoSharp service plugins without private project dependencies."
+      "description": "Publish a stable public NuGet SDK (AutoPackages.Abstractions) and starter project/template so users can author, package, and publish third-party AutoSharp service plugins without private project dependencies."
     }
   ]
 }
