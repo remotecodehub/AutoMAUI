@@ -79,3 +79,10 @@ Follow the conventions established by the repository:
 - Asynchronous I/O operations must be cancellable via `CancellationToken`.
 - Represent validation and domain failures with structured, actionable diagnostics (`PackageDiagnostic`) rather than generic exceptions.
 - Prefer focused tests and small end-to-end vertical slices.
+
+
+## Developing third-party service plugins
+
+The public service SDK and its starter project/template are tracked by Issue #17. Once implemented, the supported authoring flow must be: create a plugin project from the starter, reference the published SDK NuGet package, implement and test service capabilities, build/pack a service `.nupkg`, and publish it to a NuGet feed controlled by the plugin author. The plugin must not reference MAUI/UI projects or private AutoSharp implementation projects.
+
+When implementing service-related issues, keep these boundaries aligned: Issue #17 owns the authoring SDK; Issue #7 owns the runtime-facing service-package marker/metadata and validation; Issue #8 owns feed discovery/restore/loading; Issue #2 owns manifest dependency declarations; Issues #12 and #13 own runtime context and execution. A separately built sample plugin should prove that these boundaries work together without recompiling AutoSharp.

@@ -96,3 +96,10 @@ When extracting an automation package:
 - This version identifies the package and manifest format, and is strictly independent of the AutoSharp application version or NuGet service package versions.
 - Issue #1 validates that `"formatVersion"` is present and matches a recognized supported version (`"0.1"`).
 - Multi-version compatibility matrices, forward/backward version negotiation, and format migrations remain assigned to **Issue #16**.
+
+
+## Service packages are separate from automation ZIPs
+
+An automation ZIP contains the automation definition and its resources. It may declare dependencies on service NuGet packages in `index.json`, but does not normally embed service `.nupkg` files, compiled plugin assemblies, SDK binaries, or NuGet credentials. The SDK package used by a developer to compile a plugin is a build-time authoring dependency; only the service packages required at execution are declared as runtime dependencies.
+
+Third-party service packages are valid when they satisfy the public SDK and package contract (Issues #17 and #7). The runtime resolves declared dependencies from configured feeds (Issue #8), validates them before loading executable code, and reports missing/incompatible packages with actionable diagnostics. Automation format versioning remains independent of SDK and service package versions.
