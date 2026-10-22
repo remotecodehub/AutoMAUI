@@ -121,15 +121,30 @@ The automation package format version identifies exclusively the serialized layo
 
 ### Deterministic Version Classification
 
-When a consumer (runner or validator) evaluates an automation package or workspace, the declared format version is classified into five distinct categories:
+When a consumer (runner or validator) evaluates an automation package or workspace, the declared format version is classified into distinct categories:
 
 | Classification | Meaning | Validation Status | Diagnostic Code | Action |
 |---|---|---|---|---|
-| **Supported** | Version is explicitly in `SupportedVersions` (`"0.1"`). | **Valid** | None | Execution/validation proceeds. |
-| **Unsupported Older** | Valid version numerically precedes supported versions (e.g. `"0.0"`). | **Invalid** | `PKG016: UnsupportedOlderFormatVersion` | Checked for explicit migration (`IPackageFormatMigrator`). Without an applicable migration, execution is rejected before execution. |
-| **Unsupported Future** | Valid version numerically exceeds consumer capabilities (e.g. `"0.2"`, `"1.0"`). | **Invalid** | `PKG014: UnsupportedFormatVersion` | Rejected before execution. Future versions are never assumed compatible nor migrated backward. |
+| **Supported** | Version is explicitly recognized in `SupportedVersions` (e.g. `"0.1"`). | **Valid** | None | Execution/validation proceeds. |
+| **Unsupported Older** | Valid version numerically precedes the minimum supported version (e.g. `"0.0"`). | **Invalid** | `PKG016: UnsupportedOlderFormatVersion` | Checked for explicit migration (`IPackageFormatMigrator`). Without an applicable migration, execution is rejected before execution. |
+| **Unsupported Future** | Valid version numerically exceeds the maximum supported version (e.g. `"0.4"` when supported are `0.1` and `0.3`). | **Invalid** | `PKG014: UnsupportedFormatVersion` | Rejected before execution. Future versions are never assumed compatible nor migrated backward. |
+| **Unsupported Intermediate** | Valid version situated numerically between supported versions (e.g. `"0.2"` when supported are `0.1` and `0.3`). | **Invalid** | `PKG017: UnsupportedIntermediateFormatVersion` | Rejected before execution. Intermediate versions are never treated as future or older, nor eligible for older migration. |
 | **Invalid / Unknown** | Version is missing, empty, non-string, or malformed syntax (e.g. `"abc"`, `"0.1.0"`, `"-1.0"`). | **Invalid** | `PKG013: MissingFormatVersion`, `PKG011: InvalidIndexJson`, or `PKG015: InvalidFormatVersion` | Rejected immediately with actionable diagnostics. |
 | **Invalid Document** | Manifest is missing, unreadable, or root is not an object. | **Invalid** | `PKG010: MissingIndexJson`, `PKG011: InvalidIndexJson`, or `PKG012: InvalidIndexJsonShape` | Structural failure takes precedence; document rejected regardless of version. |
+| **Invalid Configuration** | Consumer supported versions configuration is invalid (empty or contains malformed version strings). | **Invalid** | `PKG018: InvalidFormatVersionConfiguration` | Rejected. Distinguishes consumer configuration failure from producer package declaration. |
+
+### Handling Non-Contiguous and Custom Supported Sets
+
+A consumer may define non-contiguous supported versions (for example, supporting formats `"0.1"` and `"0.3"` while deprecating `"0.2"`). The policy deterministically handles all ranges:
+1. **Explicit Support:** Exactly matches any member of the configured set.
+2. **Older Versions:** Any valid version strictly below the minimum supported version (`< minSupported`).
+3. **Future Versions:** Any valid version strictly above the maximum supported version (`> maxSupported`).
+4. **Intermediate Versions:** Any valid version strictly between `minSupported` and `maxSupported` that is not explicitly in the supported set. Intermediate versions are never conflated with older or future versions and cannot be migrated backward.
+5. **Configuration Safety:** Supported versions configurations are strictly validated:
+   - An empty supported version set is rejected with `PKG018` and never produces false-positive compatibility.
+   - Any malformed entry in the supported versions list is rejected with `PKG018` rather than silently ignored.
+   - Duplicate entries in the supported versions list are deduplicated without altering classification semantics.
+   - Ordering of supported versions in the input collection does not affect results (numerical ordering is guaranteed).
 
 ### Producer (Editor) and Consumer (Runner) Compatibility Scenarios
 
@@ -137,10 +152,10 @@ When a consumer (runner or validator) evaluates an automation package or workspa
    - Producer outputs `"0.1"` and Consumer supports `"0.1"`.
    - **Result:** Format is compatible (`PackageFormatCompatibilityStatus.Supported`). The automation proceeds provided structural validation passes.
 2. **Scenario B — Future Format Version Produced:**
-   - Producer outputs a future version (e.g. `"0.2"` or `"1.0"`) that the consumer does not support.
+   - Producer outputs a future version (e.g. `"0.2"` or `"1.0"`) exceeding the consumer's maximum supported version.
    - **Result:** Consumer rejects the package before execution with `PKG014: UnsupportedFormatVersion`. The runner never ignores the version or attempts to execute it as `"0.1"`.
 3. **Scenario C — Older Format Version:**
-   - An automation declares an older format version (e.g. `"0.0"`).
+   - An automation declares an older format version preceding the consumer's minimum supported version (e.g. `"0.0"`).
    - **Result:** System verifies whether an explicit migration is registered. If no migration exists, rejected before execution with `PKG016: UnsupportedOlderFormatVersion`. It cannot be executed as if it were already `"0.1"`.
 4. **Scenario D — Invalid Declaration:**
    - The field `"formatVersion"` is missing, blank, non-string, or has invalid syntax.
@@ -148,6 +163,9 @@ When a consumer (runner or validator) evaluates an automation package or workspa
 5. **Scenario E — Supported Format, Structurally Invalid Document:**
    - The document declares `"formatVersion": "0.1"`, but the JSON is corrupted or the root is an array/primitive.
    - **Result:** Structural validation fails (`PKG011` or `PKG012`) regardless of the declared version.
+6. **Scenario F — Intermediate Format Version:**
+   - Producer outputs `"0.2"` and consumer supports `{ "0.1", "0.3" }`.
+   - **Result:** Consumer rejects the package with `PKG017: UnsupportedIntermediateFormatVersion`.
 
 ### Validation Pipeline Integration
 
@@ -161,7 +179,7 @@ When a consumer (runner or validator) evaluates an automation package or workspa
 - **Minimal Contract:** The interface `IPackageFormatMigrator` and `PackageMigrationResult` in `AutoCore` provide the standard contract for explicit, non-destructive transformations between format versions.
 - **Non-Destructive:** Migration transformations do not destructively overwrite original files or archive contents.
 - **No Speculative Migrations:** Format `"0.1"` is currently the initial format version; no artificial historical versions or converters are fabricated.
-- **Safety Rule:** Future versions can never be migrated backward to an older format.
+- **Safety Rule:** Future versions can never be migrated backward to an older format. Intermediate versions cannot be treated as older migratable formats.
 
 ### Diagnostic Codes Reference
 
@@ -174,6 +192,8 @@ When a consumer (runner or validator) evaluates an automation package or workspa
 | `PKG014` | `UnsupportedFormatVersion` | Format version is a future or unsupported version (`UnsupportedFutureFormatVersion`). |
 | `PKG015` | `InvalidFormatVersion` | Format version string is malformed or invalid syntax. |
 | `PKG016` | `UnsupportedOlderFormatVersion` | Format version is a previous version without an applicable migration. |
+| `PKG017` | `UnsupportedIntermediateFormatVersion` | Format version is an unsupported intermediate version between supported versions. |
+| `PKG018` | `InvalidFormatVersionConfiguration` | Consumer supported versions configuration is empty or contains malformed versions. |
 
 
 ## Service packages are separate from automation ZIPs

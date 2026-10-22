@@ -19,13 +19,70 @@ public static class PackageFormatPolicy
         IEnumerable<IPackageFormatMigrator>? migrators = null,
         string? path = null)
     {
-        var supportedSet = supportedVersions != null
-            ? new HashSet<string>(supportedVersions, StringComparer.Ordinal)
-            : PackageFormatVersion.SupportedVersions;
+        // 1. Validate supportedVersions configuration
+        var rawSupportedList = supportedVersions != null
+            ? supportedVersions.ToList()
+            : PackageFormatVersion.SupportedVersions.ToList();
 
-        string supportedListStr = string.Join(", ", supportedSet.OrderBy(v => v, StringComparer.Ordinal));
+        if (rawSupportedList.Count == 0)
+        {
+            return new PackageFormatCompatibilityResult
+            {
+                Status = PackageFormatCompatibilityStatus.InvalidConfiguration,
+                DeclaredVersion = declaredVersion,
+                IsCompatible = false,
+                Message = "Supported versions configuration cannot be empty.",
+                Diagnostic = new PackageDiagnostic(
+                    DiagnosticCodes.InvalidFormatVersionConfiguration,
+                    "Supported versions configuration cannot be empty.",
+                    DiagnosticSeverity.Error,
+                    path)
+            };
+        }
 
-        // 1. Missing or blank version
+        var parsedSupportedList = new List<PackageFormatVersionNumber>();
+        var invalidConfigEntries = new List<string>();
+
+        foreach (var entry in rawSupportedList)
+        {
+            if (string.IsNullOrWhiteSpace(entry) || !PackageFormatVersionNumber.TryParse(entry, out var parsed))
+            {
+                invalidConfigEntries.Add(entry ?? "<null>");
+            }
+            else
+            {
+                parsedSupportedList.Add(parsed);
+            }
+        }
+
+        if (invalidConfigEntries.Count > 0)
+        {
+            string invalidListStr = string.Join(", ", invalidConfigEntries.Select(e => $"'{e}'"));
+            string message = $"Supported versions configuration contains invalid version string(s): {invalidListStr}.";
+            return new PackageFormatCompatibilityResult
+            {
+                Status = PackageFormatCompatibilityStatus.InvalidConfiguration,
+                DeclaredVersion = declaredVersion,
+                IsCompatible = false,
+                Message = message,
+                Diagnostic = new PackageDiagnostic(
+                    DiagnosticCodes.InvalidFormatVersionConfiguration,
+                    message,
+                    DiagnosticSeverity.Error,
+                    path)
+            };
+        }
+
+        // Deduplicate and sort numerically
+        var sortedSupported = parsedSupportedList
+            .Distinct()
+            .OrderBy(v => v)
+            .ToList();
+
+        var supportedSet = new HashSet<string>(sortedSupported.Select(v => v.ToString()), StringComparer.Ordinal);
+        string supportedListStr = string.Join(", ", sortedSupported.Select(v => v.ToString()));
+
+        // 2. Validate declaredVersion presence
         if (string.IsNullOrWhiteSpace(declaredVersion))
         {
             return new PackageFormatCompatibilityResult
@@ -44,7 +101,7 @@ public static class PackageFormatPolicy
 
         string trimmed = declaredVersion.Trim();
 
-        // 2. Syntax check
+        // 3. Syntax check on declaredVersion
         if (!PackageFormatVersionNumber.TryParse(trimmed, out var parsedVersion))
         {
             return new PackageFormatCompatibilityResult
@@ -61,7 +118,7 @@ public static class PackageFormatPolicy
             };
         }
 
-        // 3. Supported check
+        // 4. Supported check
         if (supportedSet.Contains(trimmed))
         {
             return new PackageFormatCompatibilityResult
@@ -74,32 +131,9 @@ public static class PackageFormatPolicy
             };
         }
 
-        // 4. Numerical range comparison against supported versions
-        var parsedSupported = supportedSet
-            .Select(v => PackageFormatVersionNumber.TryParse(v, out var pv) ? (Valid: true, Version: pv) : (Valid: false, Version: default))
-            .Where(t => t.Valid)
-            .Select(t => t.Version)
-            .OrderBy(v => v)
-            .ToList();
-
-        if (parsedSupported.Count == 0)
-        {
-            return new PackageFormatCompatibilityResult
-            {
-                Status = PackageFormatCompatibilityStatus.InvalidOrUnknown,
-                DeclaredVersion = declaredVersion,
-                ParsedVersion = parsedVersion,
-                IsCompatible = false,
-                Message = "Consumer does not have any supported format versions configured.",
-                Diagnostic = new PackageDiagnostic(
-                    DiagnosticCodes.UnsupportedFormatVersion,
-                    "Consumer does not have any supported format versions configured.",
-                    DiagnosticSeverity.Error,
-                    path)
-            };
-        }
-
-        var minSupported = parsedSupported[0];
+        // 5. Numerical range comparison against supported versions
+        var minSupported = sortedSupported[0];
+        var maxSupported = sortedSupported[^1];
 
         if (parsedVersion < minSupported)
         {
@@ -141,19 +175,38 @@ public static class PackageFormatPolicy
             };
         }
 
-        // Future version exceeding supported range (or intermediate gap if any)
-        // Note: future versions can never be migrated backward!
+        if (parsedVersion > maxSupported)
+        {
+            // Future version exceeding the maximum supported version
+            // Note: future versions can never be migrated backward!
+            return new PackageFormatCompatibilityResult
+            {
+                Status = PackageFormatCompatibilityStatus.UnsupportedFuture,
+                DeclaredVersion = declaredVersion,
+                ParsedVersion = parsedVersion,
+                IsCompatible = false,
+                CanMigrate = false,
+                Message = $"Automation package formatVersion '{declaredVersion}' is not supported. Supported versions: {supportedListStr}.",
+                Diagnostic = new PackageDiagnostic(
+                    DiagnosticCodes.UnsupportedFormatVersion,
+                    $"Automation package formatVersion '{declaredVersion}' is not supported. Supported versions: {supportedListStr}.",
+                    DiagnosticSeverity.Error,
+                    path)
+            };
+        }
+
+        // 6. Intermediate unsupported version situated between minSupported and maxSupported
         return new PackageFormatCompatibilityResult
         {
-            Status = PackageFormatCompatibilityStatus.UnsupportedFuture,
+            Status = PackageFormatCompatibilityStatus.UnsupportedIntermediate,
             DeclaredVersion = declaredVersion,
             ParsedVersion = parsedVersion,
             IsCompatible = false,
             CanMigrate = false,
-            Message = $"Automation package formatVersion '{declaredVersion}' is not supported. Supported versions: {supportedListStr}.",
+            Message = $"Automation package formatVersion '{declaredVersion}' is an unsupported intermediate format version situated between supported versions ({supportedListStr}).",
             Diagnostic = new PackageDiagnostic(
-                DiagnosticCodes.UnsupportedFormatVersion,
-                $"Automation package formatVersion '{declaredVersion}' is not supported. Supported versions: {supportedListStr}.",
+                DiagnosticCodes.UnsupportedIntermediateFormatVersion,
+                $"Automation package formatVersion '{declaredVersion}' is an unsupported intermediate format version situated between supported versions ({supportedListStr}).",
                 DiagnosticSeverity.Error,
                 path)
         };

@@ -19,6 +19,8 @@ public static class DiagnosticCodes
     public const string UnsupportedFutureFormatVersion = UnsupportedFormatVersion;
     public const string InvalidFormatVersion = "PKG015";
     public const string UnsupportedOlderFormatVersion = "PKG016";
+    public const string UnsupportedIntermediateFormatVersion = "PKG017";
+    public const string InvalidFormatVersionConfiguration = "PKG018";
 
     // Path safety and normalization
     public const string UnsafePathAbsolute = "PKG020";

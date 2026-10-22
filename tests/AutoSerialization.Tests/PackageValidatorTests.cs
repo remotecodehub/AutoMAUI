@@ -808,4 +808,93 @@ public class PackageValidatorTests
             Directory.Delete(ws, true);
         }
     }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_IntermediateFormatVersion_ReturnsUnsupportedIntermediateFormatVersion()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """{ "formatVersion": "0.2" }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+        var options = new PackageValidationOptions
+        {
+            SupportedVersions = new HashSet<string> { "0.1", "0.3" }
+        };
+
+        var result = await _validator.ValidateArchiveAsync(stream, options);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.UnsupportedIntermediateFormatVersion, error.Code);
+        Assert.Contains("0.2", error.Message);
+        Assert.Contains("0.1, 0.3", error.Message);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_InvalidConfiguration_ReturnsInvalidFormatVersionConfiguration()
+    {
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream();
+        var options = new PackageValidationOptions
+        {
+            SupportedVersions = new HashSet<string>()
+        };
+
+        var result = await _validator.ValidateArchiveAsync(stream, options);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.InvalidFormatVersionConfiguration, error.Code);
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_IntermediateFormatVersion_ReturnsUnsupportedIntermediateFormatVersion()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsInterVer_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": "0.2" }""");
+            var options = new PackageValidationOptions
+            {
+                SupportedVersions = new HashSet<string> { "0.1", "0.3" }
+            };
+
+            var result = await _validator.ValidateWorkspaceAsync(ws, options);
+
+            Assert.False(result.IsValid);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal(DiagnosticCodes.UnsupportedIntermediateFormatVersion, error.Code);
+            Assert.Contains("0.2", error.Message);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_InvalidConfiguration_ReturnsInvalidFormatVersionConfiguration()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsInvalidCfg_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": "0.1" }""");
+            var options = new PackageValidationOptions
+            {
+                SupportedVersions = new HashSet<string> { "invalid.version" }
+            };
+
+            var result = await _validator.ValidateWorkspaceAsync(ws, options);
+
+            Assert.False(result.IsValid);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal(DiagnosticCodes.InvalidFormatVersionConfiguration, error.Code);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
 }

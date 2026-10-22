@@ -274,6 +274,137 @@ public class PackageFormatVersionTests
     }
 
     [Fact]
+    public void CheckCompatibility_NonContiguousSupportedVersions_CorrectlyClassifiesAllRanges()
+    {
+        var nonContiguous = new[] { "0.1", "0.3" };
+
+        // 0.1: Supported
+        var res01 = PackageFormatPolicy.CheckCompatibility("0.1", nonContiguous, path: "index.json");
+        Assert.Equal(PackageFormatCompatibilityStatus.Supported, res01.Status);
+        Assert.True(res01.IsCompatible);
+        Assert.Null(res01.Diagnostic);
+
+        // 0.2: Intermediate unsupported between 0.1 and 0.3
+        var res02 = PackageFormatPolicy.CheckCompatibility("0.2", nonContiguous, path: "index.json");
+        Assert.Equal(PackageFormatCompatibilityStatus.UnsupportedIntermediate, res02.Status);
+        Assert.False(res02.IsCompatible);
+        Assert.False(res02.CanMigrate);
+        Assert.NotNull(res02.Diagnostic);
+        Assert.Equal(DiagnosticCodes.UnsupportedIntermediateFormatVersion, res02.Diagnostic.Code);
+        Assert.Equal(DiagnosticSeverity.Error, res02.Diagnostic.Severity);
+        Assert.Equal("index.json", res02.Diagnostic.Path);
+        Assert.Contains("0.2", res02.Diagnostic.Message);
+        Assert.Contains("0.1, 0.3", res02.Diagnostic.Message);
+
+        // 0.3: Supported
+        var res03 = PackageFormatPolicy.CheckCompatibility("0.3", nonContiguous, path: "index.json");
+        Assert.Equal(PackageFormatCompatibilityStatus.Supported, res03.Status);
+        Assert.True(res03.IsCompatible);
+        Assert.Null(res03.Diagnostic);
+
+        // 0.4: Future exceeding max supported (0.3)
+        var res04 = PackageFormatPolicy.CheckCompatibility("0.4", nonContiguous, path: "index.json");
+        Assert.Equal(PackageFormatCompatibilityStatus.UnsupportedFuture, res04.Status);
+        Assert.False(res04.IsCompatible);
+        Assert.Equal(DiagnosticCodes.UnsupportedFormatVersion, res04.Diagnostic!.Code);
+
+        // 0.0: Older preceding min supported (0.1)
+        var res00 = PackageFormatPolicy.CheckCompatibility("0.0", nonContiguous, path: "index.json");
+        Assert.Equal(PackageFormatCompatibilityStatus.UnsupportedOlder, res00.Status);
+        Assert.False(res00.IsCompatible);
+        Assert.Equal(DiagnosticCodes.UnsupportedOlderFormatVersion, res00.Diagnostic!.Code);
+    }
+
+    [Fact]
+    public void CheckCompatibility_IntermediateVersion_NeverTreatedAsOlderMigratable()
+    {
+        var nonContiguous = new[] { "0.1", "0.3" };
+        var migrator = new TestMigrator("0.2", "0.3");
+
+        var result = PackageFormatPolicy.CheckCompatibility("0.2", nonContiguous, migrators: new[] { migrator });
+
+        Assert.Equal(PackageFormatCompatibilityStatus.UnsupportedIntermediate, result.Status);
+        Assert.False(result.IsCompatible);
+        Assert.False(result.CanMigrate);
+        Assert.Null(result.MigrationTargetVersion);
+        Assert.Equal(DiagnosticCodes.UnsupportedIntermediateFormatVersion, result.Diagnostic!.Code);
+    }
+
+    [Fact]
+    public void CheckCompatibility_EmptySupportedVersions_ReturnsInvalidConfiguration()
+    {
+        var result = PackageFormatPolicy.CheckCompatibility("0.1", Array.Empty<string>(), path: "index.json");
+
+        Assert.Equal(PackageFormatCompatibilityStatus.InvalidConfiguration, result.Status);
+        Assert.False(result.IsCompatible);
+        Assert.NotNull(result.Diagnostic);
+        Assert.Equal(DiagnosticCodes.InvalidFormatVersionConfiguration, result.Diagnostic.Code);
+        Assert.Equal(DiagnosticSeverity.Error, result.Diagnostic.Severity);
+        Assert.Contains("cannot be empty", result.Diagnostic.Message);
+    }
+
+    [Fact]
+    public void CheckCompatibility_OnlyMalformedSupportedVersions_ReturnsInvalidConfiguration()
+    {
+        var result = PackageFormatPolicy.CheckCompatibility("0.1", new[] { "invalid", "bad.version" }, path: "index.json");
+
+        Assert.Equal(PackageFormatCompatibilityStatus.InvalidConfiguration, result.Status);
+        Assert.False(result.IsCompatible);
+        Assert.NotNull(result.Diagnostic);
+        Assert.Equal(DiagnosticCodes.InvalidFormatVersionConfiguration, result.Diagnostic.Code);
+        Assert.Contains("invalid", result.Diagnostic.Message);
+    }
+
+    [Fact]
+    public void CheckCompatibility_MixedValidAndMalformedSupportedVersions_ReturnsInvalidConfiguration()
+    {
+        var result = PackageFormatPolicy.CheckCompatibility("0.1", new[] { "0.1", "invalid" }, path: "index.json");
+
+        Assert.Equal(PackageFormatCompatibilityStatus.InvalidConfiguration, result.Status);
+        Assert.False(result.IsCompatible);
+        Assert.NotNull(result.Diagnostic);
+        Assert.Equal(DiagnosticCodes.InvalidFormatVersionConfiguration, result.Diagnostic.Code);
+        Assert.Contains("invalid", result.Diagnostic.Message);
+    }
+
+    [Fact]
+    public void CheckCompatibility_DuplicateSupportedVersions_DeduplicatesWithoutAlteringSemantics()
+    {
+        var withDuplicates = new[] { "0.1", "0.1", "0.3", "0.3" };
+
+        var res01 = PackageFormatPolicy.CheckCompatibility("0.1", withDuplicates);
+        var res02 = PackageFormatPolicy.CheckCompatibility("0.2", withDuplicates);
+        var res03 = PackageFormatPolicy.CheckCompatibility("0.3", withDuplicates);
+
+        Assert.Equal(PackageFormatCompatibilityStatus.Supported, res01.Status);
+        Assert.True(res01.IsCompatible);
+
+        Assert.Equal(PackageFormatCompatibilityStatus.UnsupportedIntermediate, res02.Status);
+        Assert.False(res02.IsCompatible);
+
+        Assert.Equal(PackageFormatCompatibilityStatus.Supported, res03.Status);
+        Assert.True(res03.IsCompatible);
+    }
+
+    [Fact]
+    public void CheckCompatibility_OutOfOrderSupportedVersions_ProducesIdenticalResults()
+    {
+        var ordered = new[] { "0.1", "0.3" };
+        var reversed = new[] { "0.3", "0.1" };
+
+        string[] testVersions = { "0.0", "0.1", "0.2", "0.3", "0.4" };
+        foreach (var v in testVersions)
+        {
+            var resOrdered = PackageFormatPolicy.CheckCompatibility(v, ordered);
+            var resReversed = PackageFormatPolicy.CheckCompatibility(v, reversed);
+
+            Assert.Equal(resOrdered.Status, resReversed.Status);
+            Assert.Equal(resOrdered.IsCompatible, resReversed.IsCompatible);
+            Assert.Equal(resOrdered.Diagnostic?.Code, resReversed.Diagnostic?.Code);
+        }
+    }
+
+    [Fact]
     public void EvaluateProducerConsumer_ScenarioA_SameSupportedVersion_IsCompatible()
     {
         var result = PackageFormatPolicy.EvaluateProducerConsumer(
@@ -319,6 +450,30 @@ public class PackageFormatVersionTests
         Assert.False(result.IsCompatible);
         Assert.Equal(PackageFormatCompatibilityStatus.InvalidOrUnknown, result.Status);
         Assert.Equal(DiagnosticCodes.InvalidFormatVersion, result.Diagnostic!.Code);
+    }
+
+    [Fact]
+    public void EvaluateProducerConsumer_Scenario_IntermediateVersion_IsIncompatible()
+    {
+        var result = PackageFormatPolicy.EvaluateProducerConsumer(
+            producerVersion: "0.2",
+            consumerSupportedVersions: new[] { "0.1", "0.3" });
+
+        Assert.False(result.IsCompatible);
+        Assert.Equal(PackageFormatCompatibilityStatus.UnsupportedIntermediate, result.Status);
+        Assert.Equal(DiagnosticCodes.UnsupportedIntermediateFormatVersion, result.Diagnostic!.Code);
+    }
+
+    [Fact]
+    public void EvaluateProducerConsumer_Scenario_InvalidConfiguration_ReturnsInvalidConfiguration()
+    {
+        var result = PackageFormatPolicy.EvaluateProducerConsumer(
+            producerVersion: "0.1",
+            consumerSupportedVersions: Array.Empty<string>());
+
+        Assert.False(result.IsCompatible);
+        Assert.Equal(PackageFormatCompatibilityStatus.InvalidConfiguration, result.Status);
+        Assert.Equal(DiagnosticCodes.InvalidFormatVersionConfiguration, result.Diagnostic!.Code);
     }
 
     [Fact]

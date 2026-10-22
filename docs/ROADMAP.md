@@ -65,7 +65,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #16 — Format versioning and compatibility
 
-**Status:** In progress on `feature/format-versioning`. Current format remains `0.1`.
+**Status:** Implemented on `feature/format-versioning`; ready for review. Current format remains `0.1`.
 
 - [x] Define the `major.minor` version syntax and canonical representation.
 - [x] Add numeric version parsing/comparison; do not compare version strings lexicographically.
@@ -75,11 +75,11 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [x] Integrate compatibility validation for ZIP archives and workspace directories.
 - [x] Document producer/consumer compatibility, structural validation, and the migration policy.
 - [x] Add tests for current, future, older, malformed, and missing versions; archive/workspace validation; and the migration contract.
-- [ ] Correctly classify a valid unsupported version when the configured supported-version set is non-contiguous (for example, supported `0.1` and `0.3`, declared `0.2`). Add a regression test and document the chosen deterministic classification.
-- [ ] Define and test behavior for an empty supported-version set and invalid entries in policy configuration: either reject invalid configuration explicitly or document/test a safe deterministic fallback.
-- [ ] Re-run targeted tests and full Release build/test validation after the fixes; inspect the final diff.
+- [x] Correctly classify a valid unsupported version when the configured supported-version set is non-contiguous (for example, supported `0.1` and `0.3`, declared `0.2`). Add a regression test and document the chosen deterministic classification.
+- [x] Define and test behavior for an empty supported-version set and invalid entries in policy configuration: either reject invalid configuration explicitly or document/test a safe deterministic fallback.
+- [x] Re-run targeted tests and full Release build/test validation after the fixes; inspect the final diff.
 
-**Blocking pending work:** The two unchecked policy/test items above block marking version behavior fully complete.
+**Blocking pending work:** None identified for Issue #16; acceptance criteria and regression suites are satisfied.
 
 **Non-blocking follow-up:**
 - [ ] No concrete historical migration is required while no real historical format version exists. Do not invent versions or migrations.
