@@ -3,8 +3,7 @@ name: Build and Test
 on:
   push:
     branches:
-      - main
-      - feature/format-versioning
+      - main 
   pull_request:
     types:
       - opened
