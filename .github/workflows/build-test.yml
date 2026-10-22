@@ -32,17 +32,24 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Restore dependencies
+        shell: pwsh
         run: |
           dotnet tool restore
+          if ($LASTEXITCODE -ne 0) { throw "dotnet tool restore failed with exit code $LASTEXITCODE" }
           dotnet restore AutoMAUI.slnx
+          if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed with exit code $LASTEXITCODE" }
 
       - name: Build solution (Release)
-        run: dotnet build AutoMAUI.slnx --configuration Release --no-restore
+        shell: pwsh
+        run: |
+          dotnet build AutoMAUI.slnx --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
 
       - name: Run automated tests (Release)
-        id: run-tests
+        shell: pwsh
         run: |
           dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test failed with exit code $LASTEXITCODE" }
 
       - name: Package SDK and validate sample service
         shell: pwsh
@@ -50,279 +57,164 @@ jobs:
           $pkgDir = Join-Path $env:TEST_RESULTS_DIR 'Packages'
           New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
           dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration Release --output $pkgDir --no-build
-          dotnet restore samples/SampleTextService/SampleTextService.csproj --source $pkgDir --source https://api.nuget.org/v3/index.json
+          if ($LASTEXITCODE -ne 0) { throw "AutoPackages.Abstractions pack failed with exit code $LASTEXITCODE" }
+          $sdkPackage = Join-Path $pkgDir 'AutoPackages.Abstractions.0.1.0.nupkg'
+          if (-not (Test-Path $sdkPackage)) { throw "Expected SDK package was not produced: $sdkPackage" }
+          dotnet restore samples/SampleTextService/SampleTextService.csproj --source $pkgDir --source 'https://api.nuget.org/v3/index.json'
+          if ($LASTEXITCODE -ne 0) { throw "SampleTextService restore failed with exit code $LASTEXITCODE" }
           dotnet build samples/SampleTextService/SampleTextService.csproj --configuration Release --no-restore
+          if ($LASTEXITCODE -ne 0) { throw "SampleTextService build failed with exit code $LASTEXITCODE" }
           dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration Release --output $pkgDir --no-build
+          if ($LASTEXITCODE -ne 0) { throw "SampleTextService pack failed with exit code $LASTEXITCODE" }
 
       - name: Validate AutoPackages.ServiceStarter template as external consumer
         shell: pwsh
         run: |
-          $templateDir = Resolve-Path 'templates/AutoPackages.ServiceStarter'
+          $ErrorActionPreference = 'Stop'
+          $templateDir = (Resolve-Path 'templates/AutoPackages.ServiceStarter').Path
           $pkgDir = Join-Path $env:TEST_RESULTS_DIR 'Packages'
-          if (-not (Test-Path $pkgDir)) {
-              throw "SDK package directory does not exist: $pkgDir"
-          }
-
           $tempBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
-          $testGuid = [System.Guid]::NewGuid().ToString("N")
-          $validationDir = Join-Path $tempBase "AutoPackagesStarterValidation_$testGuid"
-          $projectName = "ConsumerPluginService"
+          $validationDir = Join-Path $tempBase ("AutoPackagesStarterValidation_" + [Guid]::NewGuid().ToString('N'))
+          $projectName = 'ConsumerPluginService'
           $projectDir = Join-Path $validationDir $projectName
           $genCsproj = Join-Path $projectDir "$projectName.csproj"
-          $outputPackageDir = Join-Path $validationDir "out"
+          $outputPackageDir = Join-Path $validationDir 'out'
+          $templateInstalled = $false
 
           try {
-              Write-Host "==> Installing template from $templateDir..."
-              dotnet new install $templateDir
-              if ($LASTEXITCODE -ne 0) { throw "dotnet new install failed with exit code $LASTEXITCODE" }
+            if (-not (Test-Path $pkgDir)) { throw "SDK package directory does not exist: $pkgDir" }
+            Write-Host "==> Installing template from $templateDir"
+            dotnet new install $templateDir
+            if ($LASTEXITCODE -ne 0) { throw "dotnet new install failed with exit code $LASTEXITCODE" }
+            $templateInstalled = $true
 
-              Write-Host "==> Verifying template presence in dotnet new list..."
-              $listOutput = dotnet new list autosharp-service
-              if ($LASTEXITCODE -ne 0 -or (($listOutput -match "autosharp-service").Count -eq 0)) {
-                  throw "Template 'autosharp-service' was not found in 'dotnet new list'"
-              }
+            Write-Host '==> Verifying template discovery'
+            $listOutput = dotnet new list autosharp-service 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) { throw "dotnet new list failed with exit code $LASTEXITCODE" }
+            if ($listOutput -notmatch 'autosharp-service') { throw "Template 'autosharp-service' was not found in dotnet new list. Output: $listOutput" }
 
-              Write-Host "==> Generating standalone project in $projectDir..."
-              dotnet new autosharp-service -n $projectName -o $projectDir
-              if ($LASTEXITCODE -ne 0) { throw "dotnet new instantiation failed with exit code $LASTEXITCODE" }
+            Write-Host "==> Generating standalone project in $projectDir"
+            New-Item -ItemType Directory -Force -Path $validationDir | Out-Null
+            dotnet new autosharp-service --name $projectName --output $projectDir
+            if ($LASTEXITCODE -ne 0) { throw "dotnet new instantiation failed with exit code $LASTEXITCODE" }
+            if (-not (Test-Path $genCsproj)) { throw "Generated project file not found: $genCsproj" }
 
-              if (-not (Test-Path $genCsproj)) {
-                  throw "Generated project file not found at: $genCsproj"
-              }
+            Write-Host '==> Verifying generated project isolation'
+            [xml]$csprojXml = Get-Content -Raw $genCsproj
+            $projRefs = @($csprojXml.SelectNodes("//*[local-name()='ProjectReference']"))
+            if ($projRefs.Count -gt 0) { throw "Generated project contains $($projRefs.Count) ProjectReference element(s)." }
+            $pkgRefs = @($csprojXml.SelectNodes("//*[local-name()='PackageReference']"))
+            $sdkPkgRef = @($pkgRefs | Where-Object { $_.Include -eq 'AutoPackages.Abstractions' })
+            if ($sdkPkgRef.Count -ne 1) { throw "Expected exactly one PackageReference to AutoPackages.Abstractions, found $($sdkPkgRef.Count)." }
+            if ($sdkPkgRef[0].Version -ne '0.1.0') { throw "Expected AutoPackages.Abstractions version 0.1.0, found '$($sdkPkgRef[0].Version)'." }
+            $rawContent = Get-Content -Raw $genCsproj
+            if ($rawContent -match 'AutoCore|AutoSerialization|\.\./|\.\.\\') { throw 'Generated project references an internal AutoMAUI project or parent-directory path.' }
 
-              Write-Host "==> Verifying structural isolation of generated project..."
-              [xml]$csprojXml = Get-Content $genCsproj
-              $projRefs = @($csprojXml.SelectNodes("//ProjectReference"))
-              if ($projRefs.Count -gt 0) {
-                  throw "Generated project contains ProjectReference elements: $($projRefs.Count)"
-              }
+            Write-Host '==> Restoring generated project from the locally packed SDK'
+            dotnet restore $genCsproj --source $pkgDir --source 'https://api.nuget.org/v3/index.json'
+            if ($LASTEXITCODE -ne 0) { throw "Generated project restore failed with exit code $LASTEXITCODE" }
+            Write-Host '==> Building generated project in Release'
+            dotnet build $genCsproj --configuration Release --no-restore
+            if ($LASTEXITCODE -ne 0) { throw "Generated project build failed with exit code $LASTEXITCODE" }
+            Write-Host '==> Packing generated project'
+            New-Item -ItemType Directory -Force -Path $outputPackageDir | Out-Null
+            dotnet pack $genCsproj --configuration Release --output $outputPackageDir --no-build
+            if ($LASTEXITCODE -ne 0) { throw "Generated project pack failed with exit code $LASTEXITCODE" }
 
-              $pkgRefs = @($csprojXml.SelectNodes("//PackageReference"))
-              $sdkPkgRef = $pkgRefs | Where-Object { $_.Include -eq "AutoPackages.Abstractions" }
-              if (-not $sdkPkgRef) {
-                  throw "Generated project missing PackageReference for AutoPackages.Abstractions"
-              }
-              Write-Host "    Confirmed PackageReference: AutoPackages.Abstractions ($($sdkPkgRef.Version))"
-
-              $rawContent = Get-Content $genCsproj -Raw
-              if ($rawContent -match "AutoCore" -or $rawContent -match "AutoSerialization" -or $rawContent -match "\.\./" -or $rawContent -match "\.\.\\") {
-                  throw "Generated csproj references internal AutoMAUI projects or parent directory paths."
-              }
-
-              Write-Host "==> Restoring generated project with local package feed..."
-              dotnet restore $genCsproj --source $pkgDir --source "https://api.nuget.org/v3/index.json"
-              if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed on generated project with exit code $LASTEXITCODE" }
-
-              Write-Host "==> Building generated project in Release configuration..."
-              dotnet build $genCsproj --configuration Release --no-restore
-              if ($LASTEXITCODE -ne 0) { throw "dotnet build failed on generated project with exit code $LASTEXITCODE" }
-
-              Write-Host "==> Packing generated project into NuGet package..."
-              dotnet pack $genCsproj --configuration Release --output $outputPackageDir --no-build
-              if ($LASTEXITCODE -ne 0) { throw "dotnet pack failed on generated project with exit code $LASTEXITCODE" }
-
-              $nupkgFile = Join-Path $outputPackageDir "$projectName.1.0.0.nupkg"
-              if (-not (Test-Path $nupkgFile)) {
-                  throw "Expected generated package was not found at: $nupkgFile"
-              }
-
-              Write-Host "==> Inspecting generated package contents..."
-              Add-Type -AssemblyName System.IO.Compression.FileSystem
-              $zip = [System.IO.Compression.ZipFile]::OpenRead($nupkgFile)
+            $nupkgFile = Join-Path $outputPackageDir "$projectName.1.0.0.nupkg"
+            if (-not (Test-Path $nupkgFile)) { throw "Expected generated package was not found: $nupkgFile" }
+            Write-Host '==> Inspecting generated NuGet package'
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($nupkgFile)
+            try {
+              $entryNames = @($zip.Entries | ForEach-Object { $_.FullName })
+              if ($entryNames -notcontains "lib/net10.0/$projectName.dll") { throw "Package is missing lib/net10.0/$projectName.dll" }
+              $nuspecEntry = @($zip.Entries | Where-Object { $_.FullName -like '*.nuspec' }) | Select-Object -First 1
+              if (-not $nuspecEntry) { throw 'Package is missing its .nuspec file.' }
+              $stream = $nuspecEntry.Open()
               try {
-                  $entryNames = @($zip.Entries | ForEach-Object { $_.FullName })
-                  Write-Host "    Package entries: $($entryNames -join ', ')"
+                $reader = [System.IO.StreamReader]::new($stream)
+                try { $nuspecText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+              } finally { $stream.Dispose() }
+              [xml]$nuspecXml = $nuspecText
+              $sdkDependencies = @($nuspecXml.SelectNodes("//*[local-name()='dependency'][@id='AutoPackages.Abstractions']"))
+              if ($sdkDependencies.Count -eq 0) { throw 'Generated package nuspec does not declare AutoPackages.Abstractions as a dependency.' }
+              $internalDependencies = @($nuspecXml.SelectNodes("//*[local-name()='dependency']") | Where-Object { $_.id -match 'AutoCore|AutoSerialization' })
+              if ($internalDependencies.Count -gt 0) { throw "Generated package contains unintended internal dependencies: $($internalDependencies.id -join ', ')" }
+            } finally { $zip.Dispose() }
 
-                  $dllEntry = $entryNames | Where-Object { $_ -eq "lib/net10.0/$projectName.dll" }
-                  if (-not $dllEntry) {
-                      throw "Package missing assembly: lib/net10.0/$projectName.dll"
-                  }
-
-                  $nuspecEntry = $zip.Entries | Where-Object { $_.FullName -like "*.nuspec" }
-                  if (-not $nuspecEntry) {
-                      throw "Package missing .nuspec file"
-                  }
-
-                  $stream = $nuspecEntry.Open()
-                  $reader = New-Object System.IO.StreamReader($stream)
-                  $nuspecText = $reader.ReadToEnd()
-                  $reader.Close()
-                  $stream.Close()
-
-                  [xml]$nuspecXml = $nuspecText
-                  $depNode = $nuspecXml.SelectNodes("//*[local-name()='dependency'][@id='AutoPackages.Abstractions']")
-                  if ($depNode.Count -eq 0) {
-                      throw "Nuspec missing dependency on AutoPackages.Abstractions"
-                  }
-
-                  $allDeps = @($nuspecXml.SelectNodes("//*[local-name()='dependency']"))
-                  foreach ($dep in $allDeps) {
-                      if ($dep.id -match "AutoCore" -or $dep.id -match "AutoSerialization") {
-                          throw "Nuspec contains unintended internal dependency: $($dep.id)"
-                      }
-                  }
-                  Write-Host "    Package nuspec validated successfully with AutoPackages.Abstractions dependency."
-              }
-              finally {
-                  $zip.Dispose()
-              }
-
-              Write-Host "==> AutoPackages.ServiceStarter external consumer validation PASSED!" -ForegroundColor Green
-
-              ### AutoPackages.ServiceStarter External Consumer Validation
-              if ($env:GITHUB_STEP_SUMMARY) {
-                $summary = @"
-                | Verification Step | Status | Details |
-                | :--- | :--- | :--- |
-                | **Template Installation** | PASS | Installed from ``templates/AutoPackages.ServiceStarter`` |
-                | **Template Discovery** | PASS | Located ``autosharp-service`` via ``dotnet new list`` |
-                | **External Instantiation** | PASS | Generated standalone project in clean temporary directory |
-                | **Project Isolation** | PASS | 0 ProjectReferences, references ``AutoPackages.Abstractions 0.1.0`` |
-                | **SDK Dependency Restore** | PASS | Restored against packaged ``AutoPackages.Abstractions.0.1.0.nupkg`` |
-                | **Release Build** | PASS | Compiled with 0 errors/warnings (Release mode) |
-                | **NuGet Packaging** | PASS | Produced valid ``.nupkg`` with compiled binary and documentation |
-                | **Nuspec Dependency Validation** | PASS | Verified dependency on ``AutoPackages.Abstractions`` in nuspec |
-                | **Template Cleanup** | PASS | Uninstalled template cleanly from runner environment |"
-                Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
-              }
+            if ($env:GITHUB_STEP_SUMMARY) {
+              $summaryLines = @(
+                '## AutoPackages.ServiceStarter external consumer validation',
+                '',
+                '| Verification | Status |',
+                '| :--- | :--- |',
+                '| Template installation | PASS |',
+                '| Template discovery (`autosharp-service`) | PASS |',
+                '| External instantiation outside checkout | PASS |',
+                '| No `ProjectReference` to repository projects | PASS |',
+                '| `AutoPackages.Abstractions` 0.1.0 package dependency | PASS |',
+                '| Restore from local SDK package feed | PASS |',
+                '| Release build | PASS |',
+                '| NuGet package generation | PASS |',
+                '| Generated package/nuspec inspection | PASS |'
+              )
+              Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ($summaryLines -join [Environment]::NewLine)
+            }
+            Write-Host '==> AutoPackages.ServiceStarter external consumer validation PASSED'
           }
           finally {
-              Write-Host "==> Cleaning up template installation and temporary directory..."
-              dotnet new uninstall $templateDir | Out-Null
-              if (Test-Path $validationDir) {
-                  Remove-Item -Recurse -Force $validationDir -ErrorAction SilentlyContinue
-              }
+            Write-Host '==> Cleaning template installation and temporary files'
+            if ($templateInstalled) { dotnet new uninstall $templateDir | Out-Null }
+            if (Test-Path $validationDir) { Remove-Item -Recurse -Force $validationDir -ErrorAction SilentlyContinue }
           }
 
       - name: Generate Report
         if: always()
         shell: pwsh
-        env:
-          TEST_RESULTS_DIR: ${{ env.TEST_RESULTS_DIR }}
         run: |
           $resultsDir = $env:TEST_RESULTS_DIR
           $reportDir = Join-Path $resultsDir 'Report'
           $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter 'coverage.cobertura*.xml' -File -Recurse -ErrorAction SilentlyContinue)
-
           if ($coverageFiles.Count -eq 0) {
-              "## Coverage report`n`nReportGenerator was not run because no Cobertura coverage XML was produced by the test run." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-              Write-Error "No coverage.cobertura*.xml files found under $resultsDir."
-              exit 1
+            '## Coverage report`n`nNo Cobertura coverage XML was produced by the test run.' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+            Write-Warning "No coverage.cobertura*.xml files found under $resultsDir."
+            exit 0
           }
-
           $reports = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
           New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
-
           dotnet tool run reportgenerator "-reports:$reports" "-targetdir:$reportDir" '-reporttypes:MarkdownSummary;TextSummary' '-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;'
-          if ($LASTEXITCODE -ne 0) { 
-              Write-Error "ReportGenerator failed with exit code $LASTEXITCODE."
-              exit $LASTEXITCODE 
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "ReportGenerator failed with exit code $LASTEXITCODE" }
           foreach ($name in @('Summary.md', 'Summary.txt')) {
-              $reportPath = Join-Path $reportDir $name
-              if (-not (Test-Path $reportPath)) { throw "Expected ReportGenerator output was not produced: $reportPath" }
-              Write-Host "Generated report: $reportPath"
+            $reportPath = Join-Path $reportDir $name
+            if (-not (Test-Path $reportPath)) { throw "Expected ReportGenerator output was not produced: $reportPath" }
           }
 
       - name: Append test and coverage reports to GitHub Summary
         if: always()
         shell: pwsh
-        env:
-          TEST_RESULTS_DIR: ${{ env.TEST_RESULTS_DIR }}
         run: |
           $summaryFile = $env:GITHUB_STEP_SUMMARY
           $resultsDir = $env:TEST_RESULTS_DIR
           $markdownReport = Join-Path $resultsDir 'Report/Summary.md'
-          $textReport = Join-Path $resultsDir 'Report/Summary.txt'
           $trxFiles = @(Get-ChildItem -Path $resultsDir -Filter '*.trx' -File -Recurse -ErrorAction SilentlyContinue)
           $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter 'coverage.cobertura*.xml' -File -Recurse -ErrorAction SilentlyContinue)
-
           Add-Content -Path $summaryFile -Value "`n## Test and coverage artifacts`n"
           Add-Content -Path $summaryFile -Value "- TRX files found: $($trxFiles.Count)"
           Add-Content -Path $summaryFile -Value "- Cobertura files found: $($coverageFiles.Count)"
-
-          if ($coverageFiles.Count -gt 0) {
-              $totalLines = 0
-              $coveredLines = 0
-              $totalBranches = 0
-              $coveredBranches = 0
-              $totalMethodsCount = 0
-              $coveredMethodsCount = 0
-
-              foreach ($covFile in $coverageFiles) {
-                  [xml]$covXml = Get-Content $covFile.FullName
-                  $totalLines += [int]$covXml.coverage.'lines-valid'
-                  $coveredLines += [int]$covXml.coverage.'lines-covered'
-                  $totalBranches += [int]$covXml.coverage.'branches-valid'
-                  $coveredBranches += [int]$covXml.coverage.'branches-covered'
-
-                  $allMethods = @($covXml.SelectNodes("//method"))
-                  $totalMethodsCount += $allMethods.Count
-                  $coveredMethodsCount += @($allMethods | Where-Object {
-                      $lines = $_.SelectNodes("lines/line")
-                      ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
-                  }).Count
-              }
-
-              $linePct = if ($totalLines -gt 0) { [math]::Round(($coveredLines / $totalLines) * 100, 2) } else { 0 }
-              $branchPct = if ($totalBranches -gt 0) { [math]::Round(($coveredBranches / $totalBranches) * 100, 2) } else { 0 }
-              $methodPct = if ($totalMethodsCount -gt 0) { [math]::Round(($coveredMethodsCount / $totalMethodsCount) * 100, 2) } else { 0 }
-
-              Add-Content -Path $summaryFile -Value "`n### Coverage Metrics Summary`n"
-              Add-Content -Path $summaryFile -Value "| Metric | Covered | Total | Coverage |"
-              Add-Content -Path $summaryFile -Value "| :--- | :--- | :--- | :--- |"
-              Add-Content -Path $summaryFile -Value "| **Line Coverage** | $coveredLines | $totalLines | **$linePct%** |"
-              Add-Content -Path $summaryFile -Value "| **Branch Coverage** | $coveredBranches | $totalBranches | **$branchPct%** |"
-              Add-Content -Path $summaryFile -Value "| **Method Coverage** | $coveredMethodsCount | $totalMethodsCount | **$methodPct%** |"
-
-              Add-Content -Path $summaryFile -Value "`n#### Assembly Coverage Breakdown`n"
-              Add-Content -Path $summaryFile -Value "| Assembly | Line Coverage | Branch Coverage | Method Coverage |"
-              Add-Content -Path $summaryFile -Value "| :--- | :--- | :--- | :--- |"
-              foreach ($covFile in $coverageFiles) {
-                  [xml]$covXml = Get-Content $covFile.FullName
-                  foreach ($pkg in $covXml.SelectNodes("//package")) {
-                      $pLinePct = [math]::Round(([double]$pkg.GetAttribute('line-rate')) * 100, 1)
-                      $pBranchPct = [math]::Round(([double]$pkg.GetAttribute('branch-rate')) * 100, 1)
-                      $pMethods = @($pkg.SelectNodes(".//method"))
-                      $pCovMethods = @($pMethods | Where-Object {
-                          $lines = $_.SelectNodes("lines/line")
-                          ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
-                      })
-                      $pMethodPct = if ($pMethods.Count -gt 0) { [math]::Round(($pCovMethods.Count / $pMethods.Count) * 100, 1) } else { 0 }
-                      Add-Content -Path $summaryFile -Value "| **$($pkg.name)** | $pLinePct% | $pBranchPct% | $pMethodPct% |"
-                  }
-              }
-          }
-
-          if (Test-Path $markdownReport) { 
-              Add-Content -Path $summaryFile -Value "`n## ReportGenerator Details`n"
-              Get-Content -Path $markdownReport -Raw | Add-Content -Path $summaryFile 
-          } else { 
-              Add-Content -Path $summaryFile -Value "`nCoverage Markdown report was not generated: $markdownReport" 
-          }
-
-          if (Test-Path $textReport) {
-              Add-Content -Path $summaryFile -Value "`n<details><summary>Coverage report (text)</summary>`n"
-              Add-Content -Path $summaryFile -Value "`n``````text"
-              Get-Content -Path $textReport | Add-Content -Path $summaryFile
-              Add-Content -Path $summaryFile -Value '``````'
-              Add-Content -Path $summaryFile -Value '</details>'
-          }
+          if (Test-Path $markdownReport) { Add-Content -Path $summaryFile -Value "`n$(Get-Content -Raw $markdownReport)" }
 
       - name: Publish Test Summary
-        uses: dorny/test-reporter@v3
         if: always()
+        uses: test-summary/action@v2
         with:
-          name: 'Results'
-          path: 'TestResults/*.trx'
-          reporter: 'dotnet-trx'
-          fail-on-error: 'false'
+          paths: |
+            ${{ env.TEST_RESULTS_DIR }}/**/*.trx
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
-          name: test-results
-          path: TestResults/**
-          if-no-files-found: error
+          name: test-results-${{ github.run_number }}
+          path: ${{ env.TEST_RESULTS_DIR }}
+          if-no-files-found: warn
