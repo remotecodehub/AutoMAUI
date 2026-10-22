@@ -67,3 +67,17 @@ AutoMAUI/
 - `AutoSharp` composes the runtime, package system, serialization, and reporting.
 - `AutoMAUI` projects may consume shared contracts and invoke AutoSharp, but shared runtime projects must never reference AutoMAUI projects.
 - UI frameworks (MAUI, MudBlazor, Cytoscape) must never be referenced by `AutoCore` or `AutoSerialization`.
+
+
+## Public service SDK and plugin authoring
+
+Issue #17 introduces a separately versioned public NuGet package for service authors (working name: `AutoSharp.Service.Abstractions`) and an official starter project/template. The SDK is the single source of truth for service interfaces, the explicit service marker/metadata, capability descriptors, and service-facing context abstractions. It must remain independent of the UI and private runtime implementation projects.
+
+Planned ownership boundaries:
+- **Public SDK / starter:** Issue #17; plugin authors compile against this package and build their own NuGet service packages.
+- **Service package format and validation:** Issue #7; consumes the SDK contract and rejects ordinary/incompatible NuGet packages.
+- **Feed discovery, restore, cache, load and registration:** Issue #8.
+- **Automation dependency declaration:** Issue #2; records runtime plugin dependencies, not a redundant build-time reference to the SDK.
+- **Execution and invocation:** Issues #12 and #13; runtime implementations are injected and never exposed as required plugin compile-time dependencies.
+
+Do not add SDK contracts directly to AutoMAUI UI projects or define a second service marker/base class inside AutoPackages.
