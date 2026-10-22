@@ -1,84 +1,83 @@
 # Project Structure
 
-This document records the agreed starting structure for the AutoMAUI repository. Names may evolve as implementation issues are completed, but responsibilities and dependency direction must remain explicit.
+This document records the repository structure and project layout for AutoMAUI. Responsibilities and dependency direction are strictly enforced.
+
+## Repository Layout
 
 ```text
 AutoMAUI/
+├── .github/
+│   └── workflows/
+│       └── build-test.yml            # CI build and test workflow
 ├── automaui.spec.v0.json
+├── AutoMAUI.slnx                     # Solution file
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── AUTOMATION-FORMAT.md
 │   ├── DEVELOPMENT.md
 │   └── PROJECT-STRUCTURE.md
 ├── scripts/
+│   ├── build-test.ps1                # Local build & test script (PowerShell)
+│   └── build-test.sh                 # Local build & test script (Bash)
 ├── src/
-│   ├── AutoMAUI/
-│   │   ├── AutoMAUI.Core/
-│   │   ├── AutoMAUI.PackageBrowser/
-│   │   ├── AutoMAUI.Designer/
-│   │   ├── AutoMAUI.Repository/
-│   │   ├── AutoMAUI.Execution/
-│   │   └── AutoMAUI.App/
-│   ├── AutoSharp/
-│   ├── AutoCore/
-│   ├── AutoRuntime/
-│   ├── AutoPackages/
-│   ├── AutoSerialization/
-│   └── AutoReporting/
+│   ├── AutoCore/                     # [IMPLEMENTED] Shared domain contracts & diagnostics
+│   ├── AutoSerialization/            # [IMPLEMENTED] ZIP packaging, validation, extraction
+│   ├── AutoRuntime/                  # [PLANNED] Execution runtime & scheduling
+│   ├── AutoPackages.Abstractions/    # [PLANNED] NuGet service package registry abstractions for distribution
+|   ├── AutoPackages/                 # [PLANNED] NuGet service package registry
+│   ├── AutoReporting/                # [PLANNED] Result reporting
+│   ├── AutoSharp/                    # [PLANNED] CLI runner
+│   └── AutoMAUI/                     # [PLANNED] MAUI Blazor Hybrid IDE components
 └── tests/
+    └── AutoSerialization.Tests/      # [IMPLEMENTED] xUnit.v3 unit & integration tests
 ```
 
-## Project responsibilities
+## Component Status and Responsibilities
 
-### Shared runtime projects
+### Implemented Components (Issue #1)
 
-- **AutoCore** — canonical automation domain model, graph, nodes, edges, type system, expressions, and service/execution contracts. Keep it independent of UI and CI providers.
-- **AutoRuntime** — execution engine, variables, execution context, scheduling, cancellation, timeouts, and invocation of registered services.
-- **AutoPackages** — NuGet feed integration, service package discovery and restore, marker validation, service registry, and package loading lifecycle.
-- **AutoSerialization** — ZIP layout, `index.json`, graph serialization, schema validation, and format compatibility.
-- **AutoReporting** — report renderers for console, Markdown, JSON, and CI-oriented formats.
-- **AutoSharp** — CLI host and command parsing; composes the shared projects and exposes validation/execution commands.
+- **`AutoCore`** (`src/AutoCore/`)
+  - Target Framework: `net10.0`.
+  - Responsibilities: Core shared contracts, diagnostic codes (`DiagnosticCodes`), diagnostic severity and records (`PackageDiagnostic`), validation results (`PackageValidationResult`), and package format version definitions (`PackageFormatVersion`).
+  - Dependencies: None (zero external dependencies).
+- **`AutoSerialization`** (`src/AutoSerialization/`)
+  - Target Framework: `net10.0`.
+  - Responsibilities: ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), package validation (`AutomationPackageValidator`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
+  - Dependencies: References `AutoCore`. Built-in `System.IO.Compression` and `System.Text.Json`.
+- **`AutoSerialization.Tests`** (`tests/AutoSerialization.Tests/`)
+  - Target Framework: `net10.0`.
+  - Responsibilities: Unit and behavioral tests for packaging, path safety, manifest validation, resource limits, deterministic archives, cancellation, and safe extraction.
+  - Test Stack: `xunit.v3` with Microsoft.Testing.Platform runner and `NSubstitute` for mocking.
 
-### AutoMAUI projects
+### Planned Components (Subsequent Issues)
 
-- **AutoMAUI.Core** — IDE-facing application state and use-case contracts; it must not duplicate the canonical runtime model.
-- **AutoMAUI.PackageBrowser** — configured feeds, package search, filtering for packages marked as AutoSharp service packages, installation, and package metadata presentation.
-- **AutoMAUI.Designer** — graph editing state and Cytoscape integration. Cytoscape models are projections of the canonical graph, not the persisted source of truth.
-- **AutoMAUI.Repository** — repository lifecycle, local paths, ZIP import/export, Git integration, and repository-scoped logs.
-- **AutoMAUI.Execution** — orchestration of AutoSharp runs and presentation-facing mapping of execution state/results.
-- **AutoMAUI.App** — .NET MAUI Blazor Hybrid host, routing, dependency injection composition, MudBlazor UI, and platform-specific integration.
+- **`AutoRuntime`** — execution engine, variables, execution context, scheduling, cancellation, timeouts, and invocation of registered services.
+- **`AutoPackages`** — NuGet feed integration, service package discovery and restore, marker validation, service registry, and package loading lifecycle.
+- **`AutoReporting`** — report renderers for console, Markdown, JSON, and CI-oriented formats.
+- **`AutoSharp`** — CLI host and command parsing; composes the shared projects and exposes validation/execution commands.
+- **`AutoMAUI.*`** — IDE-facing projects (.NET MAUI Blazor Hybrid host, package browser, designer, graph renderer, and repository manager).
 
-## Dependency direction
+## Dependency Direction
 
-- AutoCore is the lowest-level shared contract/model project.
-- AutoSerialization depends on AutoCore.
-- AutoPackages depends on AutoCore and the service contract/metadata it defines.
-- AutoRuntime depends on AutoCore and uses AutoPackages through abstractions or composition.
-- AutoReporting consumes execution result contracts from AutoCore or a dedicated stable contracts namespace.
-- AutoSharp composes the runtime, package system, serialization, and reporting.
-- AutoMAUI projects may consume shared contracts and invoke AutoSharp, but shared runtime projects must never reference AutoMAUI projects.
-- Only the app host should own platform-specific MAUI composition. Avoid dependency cycles.
+- `AutoCore` is the lowest-level shared contract/model project.
+- `AutoSerialization` depends on `AutoCore`.
+- `AutoPackages` depends on `AutoCore`.
+- `AutoRuntime` depends on `AutoCore`.
+- `AutoReporting` consumes execution result contracts from `AutoCore`.
+- `AutoSharp` composes the runtime, package system, serialization, and reporting.
+- `AutoMAUI` projects may consume shared contracts and invoke AutoSharp, but shared runtime projects must never reference AutoMAUI projects.
+- UI frameworks (MAUI, MudBlazor, Cytoscape) must never be referenced by `AutoCore` or `AutoSerialization`.
 
-## Tests
 
-Organize tests by behavior and project boundary, for example:
+## Public service SDK and plugin authoring
 
-```text
-tests/
-├── AutoCore.Tests/
-├── AutoSerialization.Tests/
-├── AutoPackages.Tests/
-├── AutoRuntime.Tests/
-├── AutoReporting.Tests/
-├── AutoSharp.Tests/
-└── AutoMAUI/
-    ├── AutoMAUI.Core.Tests/
-    ├── AutoMAUI.Designer.Tests/
-    └── AutoMAUI.IntegrationTests/
-```
+Issue #17 introduces a separately versioned public NuGet package for service authors (working name: `AutoPackages.Abstractions`) and an official starter project/template. The SDK is the single source of truth for service interfaces, the explicit service marker/metadata, capability descriptors, and service-facing context abstractions. It must remain independent of the UI and private runtime implementation projects.
 
-Choose test frameworks and platform targets based on the actual repository toolchain. Core graph, serialization, validation, and runtime behavior should be testable without launching the MAUI UI or requiring a cloud CI provider.
+Planned ownership boundaries:
+- **Public SDK / starter:** Issue #17; plugin authors compile against this package and build their own NuGet service packages.
+- **Service package format and validation:** Issue #7; consumes the SDK contract and rejects ordinary/incompatible NuGet packages.
+- **Feed discovery, restore, cache, load and registration:** Issue #8.
+- **Automation dependency declaration:** Issue #2; records runtime plugin dependencies, not a redundant build-time reference to the SDK.
+- **Execution and invocation:** Issues #12 and #13; runtime implementations are injected and never exposed as required plugin compile-time dependencies.
 
-## Implementation guidance
-
-Start with contracts and the ZIP/index format, then build a minimal end-to-end vertical slice before expanding the designer or service catalog. Keep project references explicit and enforce the dependency direction in code review and automated builds.
+Do not add SDK contracts directly to AutoMAUI UI projects or define a second service marker/base class inside AutoPackages.

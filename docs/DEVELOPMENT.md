@@ -1,46 +1,90 @@
 # Development Guide
 
-## Source of truth
+## Source of Truth
 
 - `automaui.spec.v0.json` lists the v0 feature scope.
 - GitHub issues in milestone `v0` break that scope into implementable units.
 - `docs/ARCHITECTURE.md` describes boundaries and design decisions.
-- `docs/PROJECT-STRUCTURE.md` records the intended project tree and responsibilities.
-- `docs/AUTOMATION-FORMAT.md` records the automation artifact and manifest conventions.
+- `docs/PROJECT-STRUCTURE.md` records the project tree and responsibilities.
+- `docs/AUTOMATION-FORMAT.md` records the automation package and manifest conventions.
 
 If implementation uncovers a necessary architectural change, update the relevant documentation and specification/issue acceptance criteria in the same change.
 
-## Recommended implementation sequence
+## Prerequisites
 
-1. Define the automation ZIP layout and `index.json` schema.
-2. Define stable graph, node, edge, type, expression, service metadata, and execution-result contracts.
-3. Implement validation and serialization tests before runtime execution.
-4. Create a minimal AutoSharp service package that provides variable set/get, logging, and delay capabilities.
-5. Prove the end-to-end path: create graph/model -> serialize -> package ZIP -> invoke AutoSharp -> restore/load service package -> execute -> structured result -> Markdown report.
-6. Expand service discovery and lifecycle behavior, then add more service packages.
-7. Connect AutoMAUI's graph editor to the canonical model and AutoSharp invocation.
-8. Add CI adapters as thin wrappers after the CLI contract is stable.
+- **.NET SDK:** .NET 10.0 SDK (.NET 10.0.x).
+- **Supported Platforms:** Windows, Linux, and macOS.
+- **Solution Format:** XML solution format (`AutoMAUI.slnx`).
 
-This sequence is a recommendation; preserve dependencies and acceptance criteria of the milestone issues when planning actual work.
+## Local Build and Validation Commands
 
-## Validation expectations
+The standard sequence for local restoration, compilation, and testing uses standard .NET CLI commands from the repository root:
 
-- Build all applicable projects with the repository's pinned .NET SDK/toolchain.
-- Unit-test graph invariants, type compatibility, expression evaluation, manifest validation, ZIP safety, package marker validation, and result/report serialization.
-- Add integration tests for package restore/loading and the complete CLI execution path using a small deterministic automation.
-- Test invalid archives, missing package dependencies, unsupported formats, missing secrets, service invocation failures, cancellation, and non-zero exit codes.
-- Keep core tests independent of the MAUI UI, networked services, and a specific CI provider where possible.
-- Use temporary directories and isolated package caches in tests. Do not rely on the developer's global NuGet configuration or credentials.
-- Never commit tokens, credentials, secret values, generated logs, or machine-specific configuration.
+```bash
+# 1. Restore local tools and dependencies
+dotnet tool restore
+dotnet restore AutoMAUI.slnx
 
-## Service package safety
+# 2. Build in Release configuration
+dotnet build AutoMAUI.slnx --configuration Release --no-restore
 
-A service package is executable .NET code. Review package source, identity, version, and feed before installation or execution. Do not assume that a NuGet package is safe merely because it can be restored. Keep credentials scoped to the run and expose only the secrets a workflow requires.
+# 3. Run automated tests with TRX report and Cobertura coverage
+dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
+```
 
-## CI and local execution
+### Local Validation Scripts
 
-AutoSharp is the stable execution interface. Local tooling and CI workflows should invoke the same CLI contract and preserve its exit code. Provider-specific code belongs in adapters or scripts, not in AutoCore or AutoRuntime. Reports should be generated from the structured execution result so that multiple output formats agree.
+Convenience scripts are provided under `scripts/` to run the exact restore, build, and test steps in one command:
 
-## Coding conventions
+- **PowerShell (Windows / Cross-platform):**
+  ```powershell
+  ./scripts/build-test.ps1
+  ```
+- **Bash (Linux / macOS):**
+  ```bash
+  ./scripts/build-test.sh
+  ```
 
-Follow the conventions already established by the repository. Keep project references acyclic, public contracts documented, asynchronous I/O cancellable where supported, and failures represented with actionable diagnostics. Prefer focused tests and small end-to-end vertical slices over implementing the full platform before the format and runtime contract are proven.
+Both scripts return non-zero exit codes if any step fails.
+
+## Automated Testing Conventions
+
+The repository uses:
+- **xUnit.v3** with the Microsoft.Testing.Platform runner for automated unit and behavioral tests.
+- **NSubstitute** as the official mocking library when test doubles and dependency substitutions are required.
+- **FluentAssertions is strictly forbidden.** Standard xUnit assertions (`Assert.*`) are used across all test suites.
+- Tests must be completely self-contained, using in-memory ZIP archives or temporary directories created in code and cleaned up on disposal.
+- Never rely on real user files, network feeds, or ambient environment credentials in unit tests.
+
+## Continuous Integration (GitHub Actions)
+
+Continuous integration is defined in `.github/workflows/build-test.yml`.
+The workflow runs automatically on:
+- Pushes to `main` and `feature/pavimentation`
+- Pull requests targeting `main`
+- Manual invocation via `workflow_dispatch`
+
+The workflow performs:
+1. Repository checkout (`actions/checkout@v4`).
+2. Installation of .NET 10.x SDK (`actions/setup-dotnet@v4`).
+3. Dependency restore (`dotnet tool restore` and `dotnet restore AutoMAUI.slnx`).
+4. Solution build in Release configuration (`dotnet build AutoMAUI.slnx --configuration Release --no-restore`).
+5. Execution of all tests, generating TRX reports and Cobertura coverage (`dotnet test AutoMAUI.slnx --configuration Release --no-build ...`).
+6. Report generation via `reportgenerator` and extraction of genuine Line, Branch, and Method coverage metrics into GitHub Step Summary.
+7. Archival of test result artifacts (`actions/upload-artifact@v4`).
+
+## Coding Conventions
+
+Follow the conventions established by the repository:
+- Keep project references acyclic and dependency directions explicit.
+- Public contracts must be well-documented with XML doc comments.
+- Asynchronous I/O operations must be cancellable via `CancellationToken`.
+- Represent validation and domain failures with structured, actionable diagnostics (`PackageDiagnostic`) rather than generic exceptions.
+- Prefer focused tests and small end-to-end vertical slices.
+
+
+## Developing third-party service plugins
+
+The public service SDK and its starter project/template are tracked by Issue #17. Once implemented, the supported authoring flow must be: create a plugin project from the starter, reference the published SDK NuGet package, implement and test service capabilities, build/pack a service `.nupkg`, and publish it to a NuGet feed controlled by the plugin author. The plugin must not reference MAUI/UI projects or private AutoSharp implementation projects.
+
+When implementing service-related issues, keep these boundaries aligned: Issue #17 owns the authoring SDK; Issue #7 owns the runtime-facing service-package marker/metadata and validation; Issue #8 owns feed discovery/restore/loading; Issue #2 owns manifest dependency declarations; Issues #12 and #13 own runtime context and execution. A separately built sample plugin should prove that these boundaries work together without recompiling AutoSharp.

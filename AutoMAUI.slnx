@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AutoCore/AutoCore.csproj" />
+    <Project Path="src/AutoSerialization/AutoSerialization.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AutoSerialization.Tests/AutoSerialization.Tests.csproj" />
+  </Folder>
+</Solution>

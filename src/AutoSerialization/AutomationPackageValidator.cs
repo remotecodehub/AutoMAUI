@@ -1,0 +1,448 @@
+using System.IO.Compression;
+using System.Text.Json;
+using AutoCore;
+
+namespace AutoSerialization;
+
+/// <summary>
+/// Implements structural, safety, manifest, and resource limit validation for automation ZIP packages and workspace directories.
+/// </summary>
+public sealed class AutomationPackageValidator : IAutomationPackageValidator
+{
+    public async Task<PackageValidationResult> ValidateArchiveAsync(
+        string archivePath,
+        PackageValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        options ??= new PackageValidationOptions();
+
+        if (!File.Exists(archivePath))
+        {
+            return PackageValidationResult.Failure(
+                DiagnosticCodes.ArchiveNotFound,
+                $"Automation package archive was not found at '{archivePath}'.",
+                archivePath);
+        }
+
+        var fileInfo = new FileInfo(archivePath);
+        if (fileInfo.Length == 0)
+        {
+            return PackageValidationResult.Failure(
+                DiagnosticCodes.ArchiveEmpty,
+                $"Automation package archive at '{archivePath}' is empty (0 bytes).",
+                archivePath);
+        }
+
+        await using var stream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+        return await ValidateArchiveAsync(stream, options, cancellationToken);
+    }
+
+    public async Task<PackageValidationResult> ValidateArchiveAsync(
+        Stream archiveStream,
+        PackageValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(archiveStream);
+        options ??= new PackageValidationOptions();
+
+        var result = new PackageValidationResult();
+
+        if (!archiveStream.CanRead)
+        {
+            result.AddError(
+                DiagnosticCodes.ArchiveUnreadable,
+                "Archive stream is not readable.");
+            return result;
+        }
+
+        ZipArchive archive;
+        try
+        {
+            archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            result.AddError(
+                DiagnosticCodes.ArchiveUnreadable,
+                $"Archive stream could not be read as a valid ZIP archive: {ex.Message}");
+            return result;
+        }
+
+        using (archive)
+        {
+            if (archive.Entries.Count == 0)
+            {
+                result.AddError(
+                    DiagnosticCodes.ArchiveEmpty,
+                    "Automation package archive contains no entries.");
+                return result;
+            }
+
+            if (archive.Entries.Count > options.MaxEntryCount)
+            {
+                result.AddError(
+                    DiagnosticCodes.MaxEntryCountExceeded,
+                    $"Archive entry count ({archive.Entries.Count}) exceeds maximum allowed ({options.MaxEntryCount}).");
+            }
+
+            long totalUncompressedBytes = 0;
+            var seenExactPaths = new HashSet<string>(StringComparer.Ordinal);
+            var seenCaseInsensitivePaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var directoryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            ZipArchiveEntry? rootIndexEntry = null;
+            string? nonExactIndexEntryName = null;
+
+            foreach (var entry in archive.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // 1. Path safety and normalization
+                if (!PackagePathHelper.ValidateAndNormalizePath(entry.FullName, out var normalizedPath, out var pathDiagnostics))
+                {
+                    foreach (var diag in pathDiagnostics)
+                    {
+                        result.AddDiagnostic(diag);
+                    }
+                    continue;
+                }
+
+                if (normalizedPath == null) continue;
+
+                bool isDirectory = PackagePathHelper.IsDirectoryEntry(entry.FullName);
+
+                // 2. Duplicate detection
+                if (!seenExactPaths.Add(normalizedPath))
+                {
+                    result.AddError(
+                        DiagnosticCodes.DuplicateEntryPath,
+                        $"Duplicate entry path '{normalizedPath}' found in archive.",
+                        entry.FullName);
+                }
+                else if (seenCaseInsensitivePaths.TryGetValue(normalizedPath, out var existingOriginal))
+                {
+                    result.AddError(
+                        DiagnosticCodes.DuplicateEntryPath,
+                        $"Entry '{entry.FullName}' conflicts with existing entry '{existingOriginal}' differing only in casing.",
+                        entry.FullName);
+                }
+                else
+                {
+                    seenCaseInsensitivePaths[normalizedPath] = entry.FullName;
+                }
+
+                // 3. File vs directory conflict detection
+                if (isDirectory)
+                {
+                    directoryPaths.Add(normalizedPath);
+                    if (filePaths.Contains(normalizedPath))
+                    {
+                        result.AddError(
+                            DiagnosticCodes.FileDirectoryConflict,
+                            $"Directory entry '{normalizedPath}' conflicts with an existing file entry of the same path.",
+                            entry.FullName);
+                    }
+                }
+                else
+                {
+                    filePaths.Add(normalizedPath);
+                    if (directoryPaths.Contains(normalizedPath))
+                    {
+                        result.AddError(
+                            DiagnosticCodes.FileDirectoryConflict,
+                            $"File entry '{normalizedPath}' conflicts with an existing directory entry of the same path.",
+                            entry.FullName);
+                    }
+
+                    // Check parent directory prefixes
+                    var parts = normalizedPath.Split('/');
+                    if (parts.Length > 1)
+                    {
+                        string currentPrefix = parts[0];
+                        for (int i = 0; i < parts.Length - 1; i++)
+                        {
+                            if (i > 0) currentPrefix += "/" + parts[i];
+                            directoryPaths.Add(currentPrefix);
+
+                            if (filePaths.Contains(currentPrefix))
+                            {
+                                result.AddError(
+                                    DiagnosticCodes.FileDirectoryConflict,
+                                    $"File entry '{normalizedPath}' conflicts with existing file '{currentPrefix}' which cannot also be a parent directory.",
+                                    entry.FullName);
+                            }
+                        }
+                    }
+                }
+
+                // 4. Resource limits: Single file size
+                if (entry.Length > options.MaxSingleFileSize)
+                {
+                    result.AddError(
+                        DiagnosticCodes.MaxSingleFileSizeExceeded,
+                        $"Entry '{normalizedPath}' uncompressed size ({entry.Length} bytes) exceeds maximum single file limit ({options.MaxSingleFileSize} bytes).",
+                        entry.FullName);
+                }
+
+                // 5. Total uncompressed size
+                totalUncompressedBytes += entry.Length;
+                if (totalUncompressedBytes > options.MaxTotalUncompressedSize)
+                {
+                    result.AddError(
+                        DiagnosticCodes.MaxTotalUncompressedSizeExceeded,
+                        $"Total uncompressed package size ({totalUncompressedBytes} bytes) exceeds maximum limit ({options.MaxTotalUncompressedSize} bytes).",
+                        entry.FullName);
+                }
+
+                // 6. Decompression ratio (ZIP bomb defense)
+                if (entry.Length > options.DecompressionRatioThresholdBytes && entry.CompressedLength > 0)
+                {
+                    double ratio = (double)entry.Length / entry.CompressedLength;
+                    if (ratio > options.MaxDecompressionRatio)
+                    {
+                        result.AddError(
+                            DiagnosticCodes.MaxDecompressionRatioExceeded,
+                            $"Entry '{normalizedPath}' has a suspicious decompression expansion ratio of {ratio:F1}:1 (limit is {options.MaxDecompressionRatio}:1).",
+                            entry.FullName);
+                    }
+                }
+
+                // Check index.json match
+                if (string.Equals(normalizedPath, "index.json", StringComparison.Ordinal) && !isDirectory)
+                {
+                    rootIndexEntry = entry;
+                }
+                else if (string.Equals(normalizedPath, "index.json", StringComparison.OrdinalIgnoreCase) && !isDirectory)
+                {
+                    nonExactIndexEntryName = entry.FullName;
+                }
+            }
+
+            // 7. Validate root index.json manifest
+            if (options.RequireIndexJson)
+            {
+                if (rootIndexEntry == null)
+                {
+                    if (nonExactIndexEntryName != null)
+                    {
+                        result.AddError(
+                            DiagnosticCodes.MissingIndexJson,
+                            $"Archive contains '{nonExactIndexEntryName}' at root, but the entrypoint manifest must be named exactly 'index.json' in lowercase.",
+                            nonExactIndexEntryName);
+                    }
+                    else
+                    {
+                        result.AddError(
+                            DiagnosticCodes.MissingIndexJson,
+                            "Automation package archive is missing required root manifest 'index.json'.");
+                    }
+                }
+                else
+                {
+                    await ValidateIndexJsonEntryAsync(rootIndexEntry, options, result, cancellationToken);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    public async Task<PackageValidationResult> ValidateWorkspaceAsync(
+        string workspaceDirectory,
+        PackageValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceDirectory);
+        options ??= new PackageValidationOptions();
+
+        var result = new PackageValidationResult();
+
+        if (!Directory.Exists(workspaceDirectory))
+        {
+            result.AddError(
+                DiagnosticCodes.ArchiveNotFound,
+                $"Workspace directory was not found at '{workspaceDirectory}'.",
+                workspaceDirectory);
+            return result;
+        }
+
+        string indexJsonPath = Path.Combine(workspaceDirectory, "index.json");
+        if (options.RequireIndexJson)
+        {
+            var topFiles = Directory.GetFiles(workspaceDirectory, "*", SearchOption.TopDirectoryOnly);
+            var indexFile = topFiles.FirstOrDefault(f => string.Equals(Path.GetFileName(f), "index.json", StringComparison.Ordinal));
+            var caseMismatch = topFiles.FirstOrDefault(f => string.Equals(Path.GetFileName(f), "index.json", StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetFileName(f), "index.json", StringComparison.Ordinal));
+
+            if (indexFile != null)
+            {
+                await ValidateIndexJsonFileAsync(indexFile, options, result, cancellationToken);
+            }
+            else if (caseMismatch != null)
+            {
+                result.AddError(
+                    DiagnosticCodes.MissingIndexJson,
+                    $"Workspace contains '{Path.GetFileName(caseMismatch)}' at root, but the manifest must be named exactly 'index.json'.",
+                    caseMismatch);
+            }
+            else
+            {
+                result.AddError(
+                    DiagnosticCodes.MissingIndexJson,
+                    "Workspace directory is missing required root manifest 'index.json'.",
+                    indexJsonPath);
+            }
+        }
+
+        // Validate workspace file paths
+        var allFiles = Directory.GetFiles(workspaceDirectory, "*", SearchOption.AllDirectories);
+        var seenCaseInsensitive = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in allFiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string relativePath = Path.GetRelativePath(workspaceDirectory, file).Replace('\\', '/');
+            if (!PackagePathHelper.ValidateAndNormalizePath(relativePath, out var normalizedPath, out var pathDiags))
+            {
+                foreach (var diag in pathDiags)
+                {
+                    result.AddDiagnostic(diag);
+                }
+                continue;
+            }
+
+            if (normalizedPath != null)
+            {
+                if (seenCaseInsensitive.TryGetValue(normalizedPath, out var existing))
+                {
+                    result.AddError(
+                        DiagnosticCodes.DuplicateEntryPath,
+                        $"File '{file}' conflicts with '{existing}' differing only in casing.",
+                        file);
+                }
+                else
+                {
+                    seenCaseInsensitive[normalizedPath] = file;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static async Task ValidateIndexJsonEntryAsync(
+        ZipArchiveEntry entry,
+        PackageValidationOptions options,
+        PackageValidationResult result,
+        CancellationToken cancellationToken)
+    {
+        if (entry.Length == 0)
+        {
+            result.AddError(
+                DiagnosticCodes.InvalidIndexJson,
+                "Root manifest 'index.json' is empty (0 bytes).",
+                entry.FullName);
+            return;
+        }
+
+        try
+        {
+            await using var stream = entry.Open();
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            ValidateIndexJsonDocument(doc, options, result, entry.FullName);
+        }
+        catch (JsonException ex)
+        {
+            result.AddError(
+                DiagnosticCodes.InvalidIndexJson,
+                $"Root manifest 'index.json' contains invalid JSON: {ex.Message}",
+                entry.FullName);
+        }
+    }
+
+    private static async Task ValidateIndexJsonFileAsync(
+        string filePath,
+        PackageValidationOptions options,
+        PackageValidationResult result,
+        CancellationToken cancellationToken)
+    {
+        var fileInfo = new FileInfo(filePath);
+        if (fileInfo.Length == 0)
+        {
+            result.AddError(
+                DiagnosticCodes.InvalidIndexJson,
+                "Root manifest 'index.json' is empty (0 bytes).",
+                filePath);
+            return;
+        }
+
+        try
+        {
+            await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            ValidateIndexJsonDocument(doc, options, result, filePath);
+        }
+        catch (JsonException ex)
+        {
+            result.AddError(
+                DiagnosticCodes.InvalidIndexJson,
+                $"Root manifest 'index.json' contains invalid JSON: {ex.Message}",
+                filePath);
+        }
+    }
+
+    private static void ValidateIndexJsonDocument(
+        JsonDocument doc,
+        PackageValidationOptions options,
+        PackageValidationResult result,
+        string sourcePath)
+    {
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            result.AddError(
+                DiagnosticCodes.InvalidIndexJsonShape,
+                $"Root manifest 'index.json' root must be a JSON object, but found {doc.RootElement.ValueKind}.",
+                sourcePath);
+            return;
+        }
+
+        if (options.ValidateFormatVersion)
+        {
+            if (!doc.RootElement.TryGetProperty("formatVersion", out var versionProp))
+            {
+                result.AddError(
+                    DiagnosticCodes.MissingFormatVersion,
+                    "Root manifest 'index.json' is missing required property 'formatVersion'.",
+                    sourcePath);
+            }
+            else if (versionProp.ValueKind != JsonValueKind.String)
+            {
+                result.AddError(
+                    DiagnosticCodes.InvalidIndexJson,
+                    $"Property 'formatVersion' in 'index.json' must be a JSON string, but found {versionProp.ValueKind}.",
+                    sourcePath);
+            }
+            else
+            {
+                string? versionStr = versionProp.GetString();
+                if (string.IsNullOrWhiteSpace(versionStr))
+                {
+                    result.AddError(
+                        DiagnosticCodes.MissingFormatVersion,
+                        "Property 'formatVersion' in 'index.json' cannot be empty or whitespace.",
+                        sourcePath);
+                }
+                else if (!PackageFormatVersion.IsSupported(versionStr))
+                {
+                    result.AddError(
+                        DiagnosticCodes.UnsupportedFormatVersion,
+                        $"Automation package formatVersion '{versionStr}' is not supported. Supported versions: {string.Join(", ", PackageFormatVersion.SupportedVersions)}.",
+                        sourcePath);
+                }
+            }
+        }
+    }
+}
+

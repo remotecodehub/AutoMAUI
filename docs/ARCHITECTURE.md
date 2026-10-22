@@ -132,3 +132,15 @@ The core runtime must not contain GitHub Actions-specific behavior. GitHub Actio
 - Validate archive paths to prevent traversal, enforce reasonable size limits, and avoid extracting files outside the intended workspace.
 - Make cancellation, timeouts, and failures observable.
 - Document which operations execute untrusted code and which credentials are exposed to a run.
+
+
+## Public service SDK and third-party plugins
+
+Service extensibility has two distinct layers that must not be conflated:
+
+1. **Public authoring SDK (Issue #17):** a separately versioned NuGet package (working name `AutoSharp.Service.Abstractions`) containing the stable public service contracts, explicit service marker/metadata, capability/type descriptors, and service-facing execution-context abstractions. It must not depend on MAUI, MudBlazor, Cytoscape, or private runtime implementations. The issue also supplies a documented starter project/template that produces a service `.nupkg`.
+2. **Runtime package pipeline (Issues #7 and #8):** the service package contract defines what qualifies as a plugin; AutoPackages discovers, restores, validates, caches, and loads compatible service packages from configured feeds.
+
+First-party and user-authored plugins must use the same public SDK and marker. A user must be able to build and publish a plugin to a feed they control without changing AutoSharp or referencing private application projects. The automation ZIP only declares service dependencies; it does not embed the SDK or service-package binaries by default. The manifest distinguishes build-time SDK references from runtime service dependencies.
+
+Treat NuGet plugins as executable code, not as sandboxed merely because they are packages. Show package identity, version, source, and compatibility information, and validate metadata before loading code.
