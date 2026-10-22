@@ -58,5 +58,28 @@ public sealed class PackageValidationOptions
     /// Optional format migrators available during validation.
     /// </summary>
     public IReadOnlyList<AutoCore.IPackageFormatMigrator>? Migrators { get; init; }
+
+    /// <summary>
+    /// Whether to perform semantic validation of the manifest (index.json) contents.
+    /// Default is true.
+    /// </summary>
+    public bool ValidateManifest { get; init; } = true;
+
+    /// <summary>
+    /// Whether package identity ('id' and 'version') is strictly required during package validation.
+    /// Default is false to preserve compatibility with minimal container validation.
+    /// </summary>
+    public bool RequireFullManifest { get; init; } = false;
+
+    /// <summary>
+    /// Whether to verify that referenced entrypoint and asset files actually exist in the package archive or workspace.
+    /// Default is true.
+    /// </summary>
+    public bool ValidateReferencedFilesExist { get; init; } = true;
+
+    /// <summary>
+    /// Custom options for manifest validation. If null, derived from package validation options.
+    /// </summary>
+    public ManifestValidationOptions? ManifestOptions { get; init; }
 }
 

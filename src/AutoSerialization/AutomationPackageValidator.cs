@@ -241,7 +241,7 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                 }
                 else
                 {
-                    await ValidateIndexJsonEntryAsync(rootIndexEntry, options, result, cancellationToken);
+                    await ValidateIndexJsonEntryAsync(rootIndexEntry, options, result, cancellationToken, path => filePaths.Contains(path));
                 }
             }
         }
@@ -277,7 +277,7 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
 
             if (indexFile != null)
             {
-                await ValidateIndexJsonFileAsync(indexFile, options, result, cancellationToken);
+                await ValidateIndexJsonFileAsync(indexFile, options, result, cancellationToken, path => File.Exists(Path.Combine(workspaceDirectory, path)));
             }
             else if (caseMismatch != null)
             {
@@ -332,11 +332,23 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         return result;
     }
 
+    public Task<PackageValidationResult> ValidateManifestAsync(
+        string indexJsonContent,
+        ManifestValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var validator = new AutomationManifestValidator();
+        var res = validator.Validate(indexJsonContent, options);
+        return Task.FromResult(res);
+    }
+
     private static async Task ValidateIndexJsonEntryAsync(
         ZipArchiveEntry entry,
         PackageValidationOptions options,
         PackageValidationResult result,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, bool>? fileExists = null)
     {
         if (entry.Length == 0)
         {
@@ -351,7 +363,7 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         {
             await using var stream = entry.Open();
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            ValidateIndexJsonDocument(doc, options, result, entry.FullName);
+            ValidateIndexJsonDocument(doc, options, result, entry.FullName, fileExists);
         }
         catch (JsonException ex)
         {
@@ -366,7 +378,8 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         string filePath,
         PackageValidationOptions options,
         PackageValidationResult result,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<string, bool>? fileExists = null)
     {
         var fileInfo = new FileInfo(filePath);
         if (fileInfo.Length == 0)
@@ -382,7 +395,7 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         {
             await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            ValidateIndexJsonDocument(doc, options, result, filePath);
+            ValidateIndexJsonDocument(doc, options, result, filePath, fileExists);
         }
         catch (JsonException ex)
         {
@@ -397,7 +410,8 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         JsonDocument doc,
         PackageValidationOptions options,
         PackageValidationResult result,
-        string sourcePath)
+        string sourcePath,
+        Func<string, bool>? fileExists = null)
     {
         if (doc.RootElement.ValueKind != JsonValueKind.Object)
         {
@@ -447,6 +461,24 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                         result.AddDiagnostic(compat.Diagnostic);
                     }
                 }
+            }
+        }
+
+        if (options.ValidateManifest)
+        {
+            var manifestOptions = options.ManifestOptions ?? new ManifestValidationOptions
+            {
+                RequireIdentity = options.RequireFullManifest,
+                ValidateFormatVersion = false, // already validated above
+                FileExists = options.ValidateReferencedFilesExist ? fileExists : null,
+                SourcePath = sourcePath
+            };
+
+            var manifestValidator = new AutomationManifestValidator();
+            var manifestResult = manifestValidator.Validate(doc, manifestOptions);
+            foreach (var diag in manifestResult.Diagnostics)
+            {
+                result.AddDiagnostic(diag);
             }
         }
     }

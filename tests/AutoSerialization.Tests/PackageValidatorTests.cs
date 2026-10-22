@@ -897,4 +897,191 @@ public class PackageValidatorTests
             Directory.Delete(ws, true);
         }
     }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_WithFullValidManifest_Succeeds()
+    {
+        string fullManifest = """
+        {
+          "formatVersion": "0.1",
+          "id": "MyCompany.Automation",
+          "version": "1.0.0",
+          "name": "My Automation",
+          "entrypoint": {
+            "kind": "graph",
+            "path": "automation/graph.json"
+          },
+          "dependencies": [
+            {
+              "id": "MyCompany.Plugin",
+              "version": "1.0.0"
+            }
+          ],
+          "secrets": [
+            {
+              "name": "ApiKey",
+              "required": true
+            }
+          ],
+          "assets": [
+            {
+              "name": "Template",
+              "path": "assets/template.docx"
+            }
+          ]
+        }
+        """;
+
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = fullManifest,
+            ["automation/graph.json"] = "{}",
+            ["assets/template.docx"] = "binary data"
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_WithMissingEntrypointFile_ReturnsEntrypointNotFound()
+    {
+        string manifestWithMissingEntrypoint = """
+        {
+          "formatVersion": "0.1",
+          "id": "MyCompany.Automation",
+          "version": "1.0.0",
+          "entrypoint": {
+            "kind": "graph",
+            "path": "automation/missing_graph.json"
+          }
+        }
+        """;
+
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = manifestWithMissingEntrypoint
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.EntrypointNotFound);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_WithMissingAssetFile_ReturnsAssetNotFound()
+    {
+        string manifestWithMissingAsset = """
+        {
+          "formatVersion": "0.1",
+          "id": "MyCompany.Automation",
+          "version": "1.0.0",
+          "assets": [
+            {
+              "name": "MissingAsset",
+              "path": "assets/does_not_exist.pdf"
+            }
+          ]
+        }
+        """;
+
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = manifestWithMissingAsset
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.AssetNotFound);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_WithSecretValue_ReturnsSecretValueNotAllowed()
+    {
+        string manifestWithSecretValue = """
+        {
+          "formatVersion": "0.1",
+          "id": "MyCompany.Automation",
+          "version": "1.0.0",
+          "secrets": [
+            {
+              "name": "ApiKey",
+              "value": "illegal_stored_secret"
+            }
+          ]
+        }
+        """;
+
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = manifestWithSecretValue
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.SecretValueNotAllowed);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_MissingIdentity_WhenRequireFullManifest_ReturnsMissingPackageIdentity()
+    {
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream();
+        var options = new PackageValidationOptions
+        {
+            RequireFullManifest = true
+        };
+
+        var result = await _validator.ValidateArchiveAsync(stream, options);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MissingPackageIdentity);
+    }
+
+    [Fact]
+    public async Task ValidateManifestAsync_ValidContent_Succeeds()
+    {
+        string json = """
+        {
+          "formatVersion": "0.1",
+          "id": "Company.Test",
+          "version": "1.0.0"
+        }
+        """;
+
+        var result = await _validator.ValidateManifestAsync(json);
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public async Task ValidateManifestAsync_InvalidContent_ReturnsErrors()
+    {
+        string json = """
+        {
+          "formatVersion": "0.1",
+          "id": "Company.Test",
+          "version": "1.0.0",
+          "dependencies": [
+            {
+              "id": "AutoPackages.Abstractions",
+              "version": "0.1.0"
+            }
+          ]
+        }
+        """;
+
+        var result = await _validator.ValidateManifestAsync(json);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.SdkReferencedAsServiceDependency);
+    }
 }

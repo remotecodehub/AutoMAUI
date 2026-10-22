@@ -104,4 +104,30 @@ public class PackageReaderTests
             await _reader.InspectAsync(stream, cancellationToken: cts.Token);
         });
     }
+
+    [Fact]
+    public async Task InspectAsync_WithFullManifest_PopulatesManifestProperty()
+    {
+        string fullManifestJson = """
+        {
+          "formatVersion": "0.1",
+          "id": "Acme.FullPackage",
+          "version": "1.2.3",
+          "name": "Full Package"
+        }
+        """;
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = fullManifestJson
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var metadata = await _reader.InspectAsync(stream);
+
+        Assert.Equal("0.1", metadata.FormatVersion);
+        Assert.NotNull(metadata.Manifest);
+        Assert.Equal("Acme.FullPackage", metadata.Manifest.Id);
+        Assert.Equal("1.2.3", metadata.Manifest.Version);
+        Assert.Equal("Full Package", metadata.Manifest.Name);
+    }
 }

@@ -12,8 +12,8 @@ This document tracks the planned implementation order, scope, dependencies, and 
 The order is dependency-driven, not numeric:
 
 1. [Issue #1 — Automation ZIP](https://github.com/remotecodehub/AutoMAUI/issues/1) — **implemented / closed**
-2. [Issue #16 — Format versioning and compatibility](https://github.com/remotecodehub/AutoMAUI/issues/16) — **in progress on `feature/format-versioning`**
-3. [Issue #2 — Index JSON](https://github.com/remotecodehub/AutoMAUI/issues/2) — **next after #16**
+2. [Issue #16 — Format versioning and compatibility](https://github.com/remotecodehub/AutoMAUI/issues/16) — **implemented / closed**
+3. [Issue #2 — Index JSON](https://github.com/remotecodehub/AutoMAUI/issues/2) — **implemented on `feature/index-json`; ready for review**
 4. [Issue #17 — AutoPackages.Abstractions and plugin authoring](https://github.com/remotecodehub/AutoMAUI/issues/17) — **implemented / closed; prerequisite delivered**
 5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7)
 6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3)
@@ -90,18 +90,18 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #2 — Index JSON
 
-**Status:** Open; planned next after #16.
+**Status:** Implemented on `feature/index-json`; ready for review. Current format remains `0.1`.
 
-- [ ] Define and document the complete root `index.json` schema and required fields.
-- [ ] Define automation identity, entrypoints, graph/script references, and execution settings.
-- [ ] Define service-package dependency identities, version/range constraints, and relevant source references.
-- [ ] Define variable, environment, secret, and asset declarations/references.
-- [ ] Define validation and diagnostics for missing, malformed, conflicting, or unsupported declarations.
-- [ ] Add serialization, deserialization, and schema-validation tests.
-- [ ] Validate third-party service dependency declarations without a hardcoded first-party allowlist.
-- [ ] Ensure manifest validation never restores or executes service packages.
+- [x] Define and document the complete root `index.json` schema and required fields.
+- [x] Define automation identity, entrypoints, graph/script references, and execution settings.
+- [x] Define service-package dependency identities, version/range constraints, and relevant source references.
+- [x] Define variable, environment, secret, and asset declarations/references.
+- [x] Define validation and diagnostics for missing, malformed, conflicting, or unsupported declarations.
+- [x] Add serialization, deserialization, and schema-validation tests.
+- [x] Validate third-party service dependency declarations without a hardcoded first-party allowlist.
+- [x] Ensure manifest validation never restores or executes service packages.
 
-**Blocking dependencies:** #16's format-version compatibility policy and #1's ZIP/root-manifest contract.
+**Blocking pending work:** None identified for Issue #2; acceptance criteria and regression suites are satisfied.
 
 **Non-blocking follow-up:** Actual service discovery/restore belongs to #8; runtime execution belongs to #13. Do not pull those implementations into manifest parsing.
 

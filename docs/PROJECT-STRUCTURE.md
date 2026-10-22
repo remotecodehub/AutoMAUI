@@ -41,7 +41,7 @@ AutoMAUI/
 
 ## Component Status and Responsibilities
 
-### Implemented Components (Issue #1 and Issue #17)
+### Implemented Components (Issue #1, Issue #2, Issue #16, and Issue #17)
 
 - **`AutoCore`** (`src/AutoCore/`)
   - Target Framework: `net10.0`.
@@ -54,14 +54,14 @@ AutoMAUI/
   - Dependencies: Zero project dependencies; independent of private runtime and UI assemblies.
 - **`AutoSerialization`** (`src/AutoSerialization/`)
   - Target Framework: `net10.0`.
-  - Responsibilities: ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), package validation (`AutomationPackageValidator`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
+  - Responsibilities: Automation manifest domain models and JSON schema (`AutomationManifest`, `index.schema.v0.1.json`), manifest serialization and converter pipeline (`AutomationManifestSerializer`), standalone and package-level manifest validation (`AutomationManifestValidator`, `AutomationPackageValidator`), dependency specification and version range checking (`PackageVersionRangeHelper`), ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
   - Dependencies: References `AutoCore`. Built-in `System.IO.Compression` and `System.Text.Json`.
 - **`AutoPackages.Abstractions.Tests`** (`tests/AutoPackages.Abstractions.Tests/`)
   - Target Framework: `net10.0`.
   - Responsibilities: Contract compliance tests, metadata reflection and validation tests, execution context double tests, public type descriptor tests, packaging tests, and external-consumer independence tests.
 - **`AutoSerialization.Tests`** (`tests/AutoSerialization.Tests/`)
   - Target Framework: `net10.0`.
-  - Responsibilities: Unit and behavioral tests for packaging, path safety, manifest validation, resource limits, deterministic archives, cancellation, and safe extraction.
+  - Responsibilities: Unit and behavioral tests for packaging, path safety, manifest serialization and deserialization, structural/semantic manifest validation, resource limits, deterministic archives, cancellation, safe extraction, and manifest security/isolation (no package restoration, no script execution, prohibition of secret values).
   - Test Stack: `xunit.v3` with Microsoft.Testing.Platform runner and `NSubstitute` for mocking.
 - **`templates/AutoPackages.ServiceStarter`**
   - Official starter project and `dotnet new` template (`autosharp-service`) for authoring service plugins.

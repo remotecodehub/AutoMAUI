@@ -22,6 +22,47 @@ public static class DiagnosticCodes
     public const string UnsupportedIntermediateFormatVersion = "PKG017";
     public const string InvalidFormatVersionConfiguration = "PKG018";
 
+    // Manifest identity and metadata
+    public const string MissingPackageIdentity = "PKG050";
+    public const string InvalidPackageIdentity = "PKG051";
+    public const string MissingPackageVersion = "PKG052";
+    public const string InvalidPackageVersion = "PKG053";
+
+    // Entrypoint declarations
+    public const string MissingEntrypoint = "PKG055";
+    public const string InvalidEntrypoint = "PKG056";
+    public const string UnsupportedEntrypointKind = "PKG057";
+    public const string InvalidEntrypointPath = "PKG058";
+    public const string EntrypointNotFound = "PKG059";
+
+    // Dependencies
+    public const string InvalidDependency = "PKG060";
+    public const string InvalidDependencyVersion = "PKG061";
+    public const string DuplicateDependency = "PKG062";
+    public const string ConflictingDependency = "PKG063";
+    public const string InvalidDependencySource = "PKG064";
+    public const string SdkReferencedAsServiceDependency = "PKG065";
+
+    // Execution settings
+    public const string InvalidExecutionSettings = "PKG070";
+
+    // Variables and environment
+    public const string InvalidVariableDeclaration = "PKG072";
+    public const string DuplicateVariableDeclaration = "PKG073";
+    public const string InvalidEnvironmentDeclaration = "PKG074";
+    public const string DuplicateEnvironmentDeclaration = "PKG075";
+
+    // Secrets
+    public const string InvalidSecretDeclaration = "PKG080";
+    public const string DuplicateSecretDeclaration = "PKG081";
+    public const string SecretValueNotAllowed = "PKG082";
+
+    // Assets
+    public const string InvalidAssetDeclaration = "PKG085";
+    public const string InvalidAssetPath = "PKG086";
+    public const string DuplicateAssetDeclaration = "PKG087";
+    public const string AssetNotFound = "PKG088";
+
     // Path safety and normalization
     public const string UnsafePathAbsolute = "PKG020";
     public const string UnsafePathTraversal = "PKG021";
