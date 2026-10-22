@@ -14,40 +14,59 @@ AutoMAUI/
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── AUTOMATION-FORMAT.md
+│   ├── CONCURRENCY-AND-FILESYSTEM-RACES.md
 │   ├── DEVELOPMENT.md
+│   ├── PLUGIN-AUTHORING.md
 │   └── PROJECT-STRUCTURE.md
+├── samples/
+│   └── SampleTextService/            # [IMPLEMENTED] Separately built sample service plugin
 ├── scripts/
 │   ├── build-test.ps1                # Local build & test script (PowerShell)
 │   └── build-test.sh                 # Local build & test script (Bash)
 ├── src/
 │   ├── AutoCore/                     # [IMPLEMENTED] Shared domain contracts & diagnostics
+│   ├── AutoPackages.Abstractions/    # [IMPLEMENTED] Public service SDK & plugin authoring abstractions
 │   ├── AutoSerialization/            # [IMPLEMENTED] ZIP packaging, validation, extraction
 │   ├── AutoRuntime/                  # [PLANNED] Execution runtime & scheduling
-│   ├── AutoPackages.Abstractions/    # [PLANNED] NuGet service package registry abstractions for distribution
-|   ├── AutoPackages/                 # [PLANNED] NuGet service package registry
+│   ├── AutoPackages/                 # [PLANNED] NuGet service package discovery & loading
 │   ├── AutoReporting/                # [PLANNED] Result reporting
 │   ├── AutoSharp/                    # [PLANNED] CLI runner
 │   └── AutoMAUI/                     # [PLANNED] MAUI Blazor Hybrid IDE components
+├── templates/
+│   └── AutoSharp.Service.Starter/    # [IMPLEMENTED] Official starter project & dotnet new template
 └── tests/
+    ├── AutoPackages.Abstractions.Tests/ # [IMPLEMENTED] Contract, packaging, and independence tests
     └── AutoSerialization.Tests/      # [IMPLEMENTED] xUnit.v3 unit & integration tests
 ```
 
 ## Component Status and Responsibilities
 
-### Implemented Components (Issue #1)
+### Implemented Components (Issue #1 and Issue #17)
 
 - **`AutoCore`** (`src/AutoCore/`)
   - Target Framework: `net10.0`.
   - Responsibilities: Core shared contracts, diagnostic codes (`DiagnosticCodes`), diagnostic severity and records (`PackageDiagnostic`), validation results (`PackageValidationResult`), and package format version definitions (`PackageFormatVersion`).
   - Dependencies: None (zero external dependencies).
+- **`AutoPackages.Abstractions`** (`src/AutoPackages.Abstractions/`)
+  - Target Framework: `net10.0`.
+  - Package ID: `AutoPackages.Abstractions`.
+  - Responsibilities: Public SDK and contract definitions for third-party service plugins. Defines the explicit service marker (`[AutoSharpService]`), action and property attributes (`[AutoSharpAction]`, `[AutoSharpParameter]`, `[AutoSharpOutput]`, `[AutoSharpProperty]`), capability descriptors, platform-independent type descriptors (`PublicTypeDescriptor`), service-facing execution context interfaces (`IServiceExecutionContext`), service contract versioning (`ServiceContractVersion`), and deterministic contract validation (`ServiceContractValidator`).
+  - Dependencies: Zero project dependencies; independent of private runtime and UI assemblies.
 - **`AutoSerialization`** (`src/AutoSerialization/`)
   - Target Framework: `net10.0`.
   - Responsibilities: ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), package validation (`AutomationPackageValidator`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
   - Dependencies: References `AutoCore`. Built-in `System.IO.Compression` and `System.Text.Json`.
+- **`AutoPackages.Abstractions.Tests`** (`tests/AutoPackages.Abstractions.Tests/`)
+  - Target Framework: `net10.0`.
+  - Responsibilities: Contract compliance tests, metadata reflection and validation tests, execution context double tests, public type descriptor tests, packaging tests, and external-consumer independence tests.
 - **`AutoSerialization.Tests`** (`tests/AutoSerialization.Tests/`)
   - Target Framework: `net10.0`.
   - Responsibilities: Unit and behavioral tests for packaging, path safety, manifest validation, resource limits, deterministic archives, cancellation, and safe extraction.
   - Test Stack: `xunit.v3` with Microsoft.Testing.Platform runner and `NSubstitute` for mocking.
+- **`templates/AutoSharp.Service.Starter`**
+  - Official starter project and `dotnet new` template (`autosharp-service`) for authoring service plugins.
+- **`samples/SampleTextService`**
+  - Separately compiled and packaged sample plugin proving external-consumer independence from internal AutoMAUI projects.
 
 ### Planned Components (Subsequent Issues)
 
@@ -60,18 +79,18 @@ AutoMAUI/
 ## Dependency Direction
 
 - `AutoCore` is the lowest-level shared contract/model project.
+- `AutoPackages.Abstractions` is completely self-contained and independently consumable by external third-party plugins.
 - `AutoSerialization` depends on `AutoCore`.
-- `AutoPackages` depends on `AutoCore`.
-- `AutoRuntime` depends on `AutoCore`.
+- `AutoPackages` depends on `AutoCore` and consumes `AutoPackages.Abstractions`.
+- `AutoRuntime` depends on `AutoCore` and consumes `AutoPackages.Abstractions`.
 - `AutoReporting` consumes execution result contracts from `AutoCore`.
 - `AutoSharp` composes the runtime, package system, serialization, and reporting.
 - `AutoMAUI` projects may consume shared contracts and invoke AutoSharp, but shared runtime projects must never reference AutoMAUI projects.
-- UI frameworks (MAUI, MudBlazor, Cytoscape) must never be referenced by `AutoCore` or `AutoSerialization`.
-
+- UI frameworks (MAUI, MudBlazor, Cytoscape) must never be referenced by `AutoCore`, `AutoPackages.Abstractions`, or `AutoSerialization`.
 
 ## Public service SDK and plugin authoring
 
-Issue #17 introduces a separately versioned public NuGet package for service authors (working name: `AutoPackages.Abstractions`) and an official starter project/template. The SDK is the single source of truth for service interfaces, the explicit service marker/metadata, capability descriptors, and service-facing context abstractions. It must remain independent of the UI and private runtime implementation projects.
+Issue #17 introduces a separately versioned public NuGet package for service authors (`AutoPackages.Abstractions`) and an official starter project/template. The SDK is the single source of truth for service interfaces, the explicit service marker/metadata, capability descriptors, and service-facing context abstractions. It must remain independent of the UI and private runtime implementation projects.
 
 Planned ownership boundaries:
 - **Public SDK / starter:** Issue #17; plugin authors compile against this package and build their own NuGet service packages.

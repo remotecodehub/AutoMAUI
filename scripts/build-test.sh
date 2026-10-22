@@ -43,9 +43,18 @@ fi
 # 7. Generate aggregated report
 echo "==> Generating aggregated coverage report..."
 mkdir -p "$REPORT_DIR"
-dotnet tool run reportgenerator "-reports:$COVERAGE_FILE" "-targetdir:$REPORT_DIR" "-reporttypes:MarkdownSummary;TextSummary" "-classfilters:+AutoCore*;+AutoSerialization*;"
+dotnet tool run reportgenerator "-reports:$COVERAGE_FILE" "-targetdir:$REPORT_DIR" "-reporttypes:MarkdownSummary;TextSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;"
 
-# 8. Display summary
+# 8. Package public SDK and build/pack sample service
+echo "==> Packaging SDK and validating sample service..."
+PKG_DIR="$RESULTS_DIR/Packages"
+mkdir -p "$PKG_DIR"
+dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration "$CONFIGURATION" --output "$PKG_DIR" --no-build
+dotnet restore samples/SampleTextService/SampleTextService.csproj --source "$PKG_DIR" --source "https://api.nuget.org/v3/index.json"
+dotnet build samples/SampleTextService/SampleTextService.csproj --configuration "$CONFIGURATION" --no-restore
+dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration "$CONFIGURATION" --output "$PKG_DIR" --no-build
+
+# 9. Display summary
 if [ -f "$REPORT_DIR/Summary.txt" ]; then
     cat "$REPORT_DIR/Summary.txt"
 fi

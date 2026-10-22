@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/pavimentation
+      - feature/abstractions
   pull_request:
     branches:
       - main
@@ -43,6 +44,16 @@ jobs:
         run: |
           dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
 
+      - name: Package SDK and validate sample service
+        shell: pwsh
+        run: |
+          $pkgDir = Join-Path $env:TEST_RESULTS_DIR 'Packages'
+          New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+          dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration Release --output $pkgDir --no-build
+          dotnet restore samples/SampleTextService/SampleTextService.csproj --source $pkgDir --source https://api.nuget.org/v3/index.json
+          dotnet build samples/SampleTextService/SampleTextService.csproj --configuration Release --no-restore
+          dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration Release --output $pkgDir --no-build
+
       - name: Generate Report
         if: always()
         shell: pwsh
@@ -62,7 +73,7 @@ jobs:
           $reports = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
           New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 
-          dotnet tool run reportgenerator "-reports:$reports" "-targetdir:$reportDir" '-reporttypes:MarkdownSummary;TextSummary' '-classfilters:+AutoCore*;+AutoSerialization*;'
+          dotnet tool run reportgenerator "-reports:$reports" "-targetdir:$reportDir" '-reporttypes:MarkdownSummary;TextSummary' '-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;'
           if ($LASTEXITCODE -ne 0) { 
               Write-Error "ReportGenerator failed with exit code $LASTEXITCODE."
               exit $LASTEXITCODE 
@@ -92,22 +103,30 @@ jobs:
           Add-Content -Path $summaryFile -Value "- Cobertura files found: $($coverageFiles.Count)"
 
           if ($coverageFiles.Count -gt 0) {
-              [xml]$covXml = Get-Content $coverageFiles[0].FullName
-              $totalLines = [int]$covXml.coverage.'lines-valid'
-              $coveredLines = [int]$covXml.coverage.'lines-covered'
+              $totalLines = 0
+              $coveredLines = 0
+              $totalBranches = 0
+              $coveredBranches = 0
+              $totalMethodsCount = 0
+              $coveredMethodsCount = 0
+
+              foreach ($covFile in $coverageFiles) {
+                  [xml]$covXml = Get-Content $covFile.FullName
+                  $totalLines += [int]$covXml.coverage.'lines-valid'
+                  $coveredLines += [int]$covXml.coverage.'lines-covered'
+                  $totalBranches += [int]$covXml.coverage.'branches-valid'
+                  $coveredBranches += [int]$covXml.coverage.'branches-covered'
+
+                  $allMethods = @($covXml.SelectNodes("//method"))
+                  $totalMethodsCount += $allMethods.Count
+                  $coveredMethodsCount += @($allMethods | Where-Object {
+                      $lines = $_.SelectNodes("lines/line")
+                      ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
+                  }).Count
+              }
+
               $linePct = if ($totalLines -gt 0) { [math]::Round(($coveredLines / $totalLines) * 100, 2) } else { 0 }
-
-              $totalBranches = [int]$covXml.coverage.'branches-valid'
-              $coveredBranches = [int]$covXml.coverage.'branches-covered'
               $branchPct = if ($totalBranches -gt 0) { [math]::Round(($coveredBranches / $totalBranches) * 100, 2) } else { 0 }
-
-              $allMethods = @($covXml.SelectNodes("//method"))
-              $coveredMethods = @($allMethods | Where-Object { 
-                  $lines = $_.SelectNodes("lines/line")
-                  ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
-              })
-              $totalMethodsCount = $allMethods.Count
-              $coveredMethodsCount = $coveredMethods.Count
               $methodPct = if ($totalMethodsCount -gt 0) { [math]::Round(($coveredMethodsCount / $totalMethodsCount) * 100, 2) } else { 0 }
 
               Add-Content -Path $summaryFile -Value "`n### Coverage Metrics Summary`n"
@@ -120,16 +139,19 @@ jobs:
               Add-Content -Path $summaryFile -Value "`n#### Assembly Coverage Breakdown`n"
               Add-Content -Path $summaryFile -Value "| Assembly | Line Coverage | Branch Coverage | Method Coverage |"
               Add-Content -Path $summaryFile -Value "| :--- | :--- | :--- | :--- |"
-              foreach ($pkg in $covXml.SelectNodes("//package")) {
-                  $pLinePct = [math]::Round(([double]$pkg.GetAttribute('line-rate')) * 100, 1)
-                  $pBranchPct = [math]::Round(([double]$pkg.GetAttribute('branch-rate')) * 100, 1)
-                  $pMethods = @($pkg.SelectNodes(".//method"))
-                  $pCovMethods = @($pMethods | Where-Object { 
-                      $lines = $_.SelectNodes("lines/line")
-                      ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
-                  })
-                  $pMethodPct = if ($pMethods.Count -gt 0) { [math]::Round(($pCovMethods.Count / $pMethods.Count) * 100, 1) } else { 0 }
-                  Add-Content -Path $summaryFile -Value "| **$($pkg.name)** | $pLinePct% | $pBranchPct% | $pMethodPct% |"
+              foreach ($covFile in $coverageFiles) {
+                  [xml]$covXml = Get-Content $covFile.FullName
+                  foreach ($pkg in $covXml.SelectNodes("//package")) {
+                      $pLinePct = [math]::Round(([double]$pkg.GetAttribute('line-rate')) * 100, 1)
+                      $pBranchPct = [math]::Round(([double]$pkg.GetAttribute('branch-rate')) * 100, 1)
+                      $pMethods = @($pkg.SelectNodes(".//method"))
+                      $pCovMethods = @($pMethods | Where-Object {
+                          $lines = $_.SelectNodes("lines/line")
+                          ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
+                      })
+                      $pMethodPct = if ($pMethods.Count -gt 0) { [math]::Round(($pCovMethods.Count / $pMethods.Count) * 100, 1) } else { 0 }
+                      Add-Content -Path $summaryFile -Value "| **$($pkg.name)** | $pLinePct% | $pBranchPct% | $pMethodPct% |"
+                  }
               }
           }
 
