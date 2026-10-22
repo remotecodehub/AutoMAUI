@@ -2,61 +2,97 @@
 
 ## Purpose
 
-An automation is a portable ZIP artifact. Its root is the automation workspace root, not a parent directory containing another nested project folder. The ZIP contains `index.json`, graph/script data, declared assets, and other non-secret files required to describe the automation.
+An automation is a portable ZIP artifact used as the execution artifact for AutoMAUI and AutoSharp across local environments and CI providers. Its root represents the automation workspace root directly, without an extra enclosing directory.
 
-The v0 implementation should establish a small, validated contract rather than prematurely freezing implementation details that are not required by the first vertical slice.
+The v0 implementation establishes a validated, deterministic package contract implemented in `AutoSerialization` and backed by shared diagnostic abstractions in `AutoCore`.
 
-## Proposed layout
+## Package Root Layout
+
+The archive root directly mirrors the automation workspace root:
 
 ```text
 automation.zip
-├── index.json
-├── automation/
+├── index.json               (REQUIRED)
+├── automation/              (OPTIONAL)
 │   ├── graph.json
 │   └── scripts/
-├── assets/
-├── config/
-└── README.md
+├── assets/                  (OPTIONAL)
+├── config/                  (OPTIONAL)
+└── README.md                (OPTIONAL)
 ```
 
-Only include directories and files that are actually referenced. The exact graph and script layout must be defined by the schema and remain consistent with `automaui.spec.v0.json`.
+### Mapping Rules
 
-## index.json
+1. **Workspace Root to ZIP Root:** files at the workspace root appear directly at the archive root. For example, `<workspace>/index.json` becomes `index.json` in the ZIP, not `<workspace>/index.json` or `automation/index.json`.
+2. **Required versus Optional Files:**
+   - **`index.json`** is strictly mandatory at the package root. Packages missing this file are rejected immediately.
+   - **`automation/graph.json`**, **`automation/scripts/`**, **`assets/`**, **`config/`**, and **`README.md`** are optional container elements in v0.
+   - Optional directories are never fabricated if they contain no files. Empty directories are not required for package validity.
+   - When present, all file paths inside optional directories must satisfy the path normalization and safety rules.
 
-The root `index.json` is the entry manifest. It should identify:
-- format/schema version;
-- automation ID, name, and optional description;
-- entrypoint or graph/script entrypoint;
-- declared service package IDs, versions, and feed/source identifiers;
-- configuration and variable declarations;
-- secret names/references, never secret values;
-- referenced assets;
-- execution settings that are portable and safe to serialize.
+## Minimum index.json Manifest Contract (Issue #1 Boundary)
 
-Use explicit schema validation, stable identifiers, and clear diagnostics for missing or unsupported fields. Do not silently treat unknown required semantics as optional.
+Issue #2 defines the full manifest schema (including automation ID, entrypoints, dependencies, variables, secrets declarations, and execution settings).
 
-## Graph and scripts
+For the package container contract (Issue #1), the manifest must satisfy these minimum structural requirements:
+1. **Location:** must exist at the archive root with exact name `index.json` (lowercase).
+2. **Encoding & Format:** must be a valid, readable JSON document encoded in UTF-8. An empty file (0 bytes) is rejected.
+3. **Root Shape:** the root JSON value must be an **Object** (`{}`). JSON arrays, strings, numbers, or primitives are rejected.
+4. **Format Version Field:** must declare a string property named `"formatVersion"`. Missing, empty, non-string, or unsupported version values are rejected with structured diagnostics.
 
-The canonical graph is platform-independent and stores stable node, edge, service, type, and member identifiers. It must not persist Cytoscape-specific UI state as execution semantics. Optional layout coordinates may be stored as editor metadata and ignored by AutoSharp.
+Example minimal v0 `index.json`:
+```json
+{
+  "formatVersion": "0.1"
+}
+```
 
-Scripts are explicit package files referenced from the manifest or graph. Define supported script languages, entrypoints, and execution semantics before implementing execution. Never execute a script merely to validate or preview an archive.
+## Path Normalization and Safety Rules
 
-## Variables, configuration, and secrets
+Archive handling enforces strict path safety rules to prevent directory traversal and cross-platform incompatibilities:
 
-Variables are typed and scoped according to the runtime contract. Values can be literals, expressions, references to variables, or outputs from connected nodes, subject to type validation.
+1. **Separators:** all path separators are normalized to forward slashes (`/`). Backslashes (`\`) are normalized on ingress.
+2. **Absolute Paths:** paths starting with `/` or `\` are rejected (`PKG020: UnsafePathAbsolute`).
+3. **Drive Qualification:** Windows drive-qualified paths (e.g. `C:foo`, `D:\bar`) are rejected (`PKG022: UnsafePathDriveQualified`).
+4. **UNC Network Paths:** paths starting with `//` or `\\` are rejected (`PKG023: UnsafePathUnc`).
+5. **Traversal Segments:** parent directory segments (`..`) anywhere in a path are rejected (`PKG021: UnsafePathTraversal`).
+6. **Invalid Segments:** self-references (`.`), empty segments / consecutive slashes (`//`), null bytes (`\0`), and invalid filename characters are rejected (`PKG024: UnsafePathInvalidSegment`).
+7. **Duplicate Entries:** duplicate entry paths are rejected (`PKG025: DuplicateEntryPath`). Duplicate detection checks both exact ordinal equality and case-insensitive equality (preventing collisions between platforms like Windows/macOS and Linux, e.g. `README.md` and `readme.md`).
+8. **File/Directory Conflicts:** an archive cannot contain a file entry and a directory entry sharing the same path prefix (e.g., an entry named `automation` alongside `automation/graph.json` is rejected with `PKG026: FileDirectoryConflict`).
 
-Portable configuration can define defaults that are safe to commit. Environment-specific configuration should be injected by the local host or CI adapter. Secret declarations identify required secret names/keys; actual values are resolved from the execution environment or configured provider and must not be written into the ZIP.
+## Resource Safety and DoS Protections
 
-## Assets and ZIP safety
+To protect execution runners against resource exhaustion and ZIP bomb attacks, configurable limits are enforced with explicit defaults:
 
-Assets are files referenced by graph nodes or scripts. Resolve asset paths relative to the package root through a single path-resolution policy.
+| Limit | Default | Diagnostic Code | Purpose |
+|---|---|---|---|
+| **Max Entry Count** | `10,000` | `PKG030` | Prevents file table exhaustion |
+| **Max Single File Size** | `100 MB` | `PKG032` | Prevents single file memory/disk blowout |
+| **Max Total Uncompressed Size** | `250 MB` | `PKG031` | Enforces total expansion bounds |
+| **Max Decompression Ratio** | `100:1` | `PKG033` | Defense against ZIP bombs (enforced for files > 10 MB) |
 
-Archive handling must reject absolute paths, traversal segments, duplicate/conflicting entries, and paths escaping the target workspace. Apply limits to archive size, individual file size, and expansion ratio where appropriate. Validate the archive before extraction and avoid extracting it when in-place reading is sufficient.
+## Deterministic Packaging
 
-## Service package dependencies
+When `PackageBuildOptions.Deterministic` is enabled (the default):
+- Archive entries are sorted ordinally by normalized relative path (`StringComparer.Ordinal`).
+- Entry modification timestamps are normalized to a constant UTC timestamp (`2026-01-01T00:00:00Z`).
+- Consistent compression levels (`CompressionLevel.Optimal`) are applied.
+- Excluded workspace patterns (such as `.git/`, `bin/`, `obj/`, `.vs/`) are omitted automatically.
+- Identical workspace contents yield byte-for-byte identical ZIP archives.
 
-The manifest should declare exact or otherwise deterministic service package versions and identify the configured feed/source needed to resolve them. The package resolver must validate that each dependency is an AutoSharp service package, not merely an arbitrary NuGet library. Feed credentials are supplied out of band and never serialized.
+## Safe Extraction Behavior
 
-## Versioning and compatibility
+When extracting an automation package:
+1. **Pre-Validation:** the archive is fully validated prior to writing any files to disk. If validation finds any errors, extraction is aborted and a `PackageValidationException` containing structured diagnostics is thrown.
+2. **Destination Sandboxing:** every resolved target path is checked to guarantee that it remains strictly inside the target destination directory (`Path.GetFullPath` comparison). Traversal or escape attempts outside the target directory are rejected with `UnauthorizedAccessException`.
+3. **Reparse Point Protection:** symlinks and NTFS reparse points in destination directories or target files are detected and rejected.
+4. **Collision Handling:** if a destination file exists and `OverwriteExisting` is `false`, extraction fails with `InvalidOperationException`.
+5. **Atomic Rollback:** if extraction fails or is cancelled midway, partially extracted files and empty directories created during the operation are safely deleted.
 
-The format version is independent of the AutoSharp application version and of individual service package versions. Validate the format before executing. Define supported-version policy, forward/backward compatibility behavior, and migrations in the format-versioning feature. Unsupported formats must fail with actionable diagnostics rather than being interpreted heuristically.
+## Format Versioning Boundary (Issue #16 Boundary)
+
+- The package format version is tracked via `"formatVersion"` in `index.json` and represented by `PackageFormatVersion` in `AutoCore`.
+- The current supported version is `"0.1"`.
+- This version identifies the package and manifest format, and is strictly independent of the AutoSharp application version or NuGet service package versions.
+- Issue #1 validates that `"formatVersion"` is present and matches a recognized supported version (`"0.1"`).
+- Multi-version compatibility matrices, forward/backward version negotiation, and format migrations remain assigned to **Issue #16**.

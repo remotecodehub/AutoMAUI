@@ -1,0 +1,389 @@
+using System.IO.Compression;
+using System.Text;
+using AutoCore;
+
+namespace AutoSerialization.Tests;
+
+public class PackageValidatorTests
+{
+    private readonly AutomationPackageValidator _validator = new();
+
+    [Fact]
+    public async Task ValidateArchiveAsync_ValidMinimalArchive_Succeeds()
+    {
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream();
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_ValidRepresentativeArchive_Succeeds()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["automation/graph.json"] = "{}",
+            ["automation/scripts/main.cs"] = "// script",
+            ["assets/sample.txt"] = "data",
+            ["config/appsettings.json"] = "{}",
+            ["README.md"] = "# Test automation"
+        };
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream(additionalEntries: entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_NonExistentFile_ReturnsArchiveNotFound()
+    {
+        string nonExistentPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".zip");
+
+        var result = await _validator.ValidateArchiveAsync(nonExistentPath);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.ArchiveNotFound, error.Code);
+        Assert.False(string.IsNullOrWhiteSpace(error.Message));
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_EmptyFile_ReturnsArchiveEmpty()
+    {
+        string tempFile = Path.GetTempFileName();
+        try
+        {
+            var result = await _validator.ValidateArchiveAsync(tempFile);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.ArchiveEmpty);
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_ArchiveWithZeroEntries_ReturnsArchiveEmpty()
+    {
+        await using var stream = TestArchiveHelper.CreateArchiveStream(new Dictionary<string, string>());
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.ArchiveEmpty);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_CorruptedArchive_ReturnsArchiveUnreadable()
+    {
+        byte[] corruptedBytes = Encoding.UTF8.GetBytes("not a zip archive content at all");
+        await using var stream = new MemoryStream(corruptedBytes);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.ArchiveUnreadable);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_MissingIndexJson_ReturnsMissingIndexJson()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["README.md"] = "No index.json here"
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.MissingIndexJson, error.Code);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_CasedIndexJson_ReturnsMissingIndexJsonWithDiagnostic()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["Index.json"] = """{ "formatVersion": "0.1" }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.MissingIndexJson, error.Code);
+        Assert.Contains("Index.json", error.Message);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_EmptyIndexJson_ReturnsInvalidIndexJson()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = ""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJson);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_MalformedJsonInIndexJson_ReturnsInvalidIndexJson()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = "{ malformed json"
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJson);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("42")]
+    [InlineData("\"string\"")]
+    [InlineData("true")]
+    public async Task ValidateArchiveAsync_IndexJsonNotAnObject_ReturnsInvalidIndexJsonShape(string content)
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = content
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJsonShape);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_MissingFormatVersion_ReturnsMissingFormatVersion()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """{ "name": "Test" }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MissingFormatVersion);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_NonStringFormatVersion_ReturnsInvalidIndexJson()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """{ "formatVersion": 1 }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJson);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_EmptyFormatVersion_ReturnsMissingFormatVersion()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """{ "formatVersion": "   " }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MissingFormatVersion);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_UnsupportedFormatVersion_ReturnsUnsupportedFormatVersion()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """{ "formatVersion": "99.0" }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.UnsupportedFormatVersion, error.Code);
+        Assert.Contains("99.0", error.Message);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_DuplicateEntryPaths_ReturnsDuplicateEntryPath()
+    {
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            var e2 = archive.CreateEntry("file.txt");
+            using (var w2 = new StreamWriter(e2.Open())) w2.Write("one");
+
+            var e3 = archive.CreateEntry("file.txt");
+            using (var w3 = new StreamWriter(e3.Open())) w3.Write("two");
+        });
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.DuplicateEntryPath);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_CaseInsensitiveDuplicatePaths_ReturnsDuplicateEntryPath()
+    {
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            var e2 = archive.CreateEntry("README.md");
+            using (var w2 = new StreamWriter(e2.Open())) w2.Write("one");
+
+            var e3 = archive.CreateEntry("readme.md");
+            using (var w3 = new StreamWriter(e3.Open())) w3.Write("two");
+        });
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.DuplicateEntryPath);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_FileDirectoryConflict_ReturnsFileDirectoryConflict()
+    {
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            // Entry named "automation" as a file
+            var e2 = archive.CreateEntry("automation");
+            using (var w2 = new StreamWriter(e2.Open())) w2.Write("file content");
+
+            // Child entry under "automation/"
+            var e3 = archive.CreateEntry("automation/graph.json");
+            using (var w3 = new StreamWriter(e3.Open())) w3.Write("{}");
+        });
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.FileDirectoryConflict);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_MaxEntryCountExceeded_ReturnsMaxEntryCountExceeded()
+    {
+        var options = new PackageValidationOptions { MaxEntryCount = 2 };
+        var entries = new Dictionary<string, string>
+        {
+            ["file1.txt"] = "1",
+            ["file2.txt"] = "2",
+            ["file3.txt"] = "3"
+        };
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream(additionalEntries: entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream, options);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MaxEntryCountExceeded);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_MaxSingleFileSizeExceeded_ReturnsMaxSingleFileSizeExceeded()
+    {
+        var options = new PackageValidationOptions { MaxSingleFileSize = 10 };
+        var entries = new Dictionary<string, string>
+        {
+            ["large.txt"] = "This content is longer than ten bytes."
+        };
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream(additionalEntries: entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream, options);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MaxSingleFileSizeExceeded);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_MaxTotalUncompressedSizeExceeded_ReturnsMaxTotalUncompressedSizeExceeded()
+    {
+        var options = new PackageValidationOptions { MaxTotalUncompressedSize = 30 };
+        var entries = new Dictionary<string, string>
+        {
+            ["file1.txt"] = "12345678901234567890",
+            ["file2.txt"] = "12345678901234567890"
+        };
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream(additionalEntries: entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream, options);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MaxTotalUncompressedSizeExceeded);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_SuspiciousDecompressionRatio_ReturnsMaxDecompressionRatioExceeded()
+    {
+        var options = new PackageValidationOptions
+        {
+            MaxDecompressionRatio = 10.0,
+            DecompressionRatioThresholdBytes = 100 // low threshold for testing
+        };
+
+        // Create repetitive highly compressible data
+        string repeated = new string('A', 5000);
+        var entries = new Dictionary<string, string>
+        {
+            ["repetitive.txt"] = repeated
+        };
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream(additionalEntries: entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream, options);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MaxDecompressionRatioExceeded);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_CancellationRequested_ThrowsOperationCanceledException()
+    {
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await _validator.ValidateArchiveAsync(stream, cancellationToken: cts.Token);
+        });
+    }
+}

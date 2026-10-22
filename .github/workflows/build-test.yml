@@ -1,0 +1,120 @@
+name: Build and Test
+
+on:
+  push:
+    branches:
+      - main
+      - feature/pavimentation
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TEST_RESULTS_DIR: ${{ github.workspace }}/TestResults
+
+jobs:
+  build-and-test:
+    name: Build & Test (.NET 10)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore AutoMAUI.slnx
+
+      - name: Build solution (Release)
+        run: dotnet build AutoMAUI.slnx --configuration Release --no-restore
+
+      - name: Run automated tests (Release)
+        run: dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --logger "trx;LogFileName=test-log.trx --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
+
+      - name: Generate Report
+        shell: pwsh
+        env:
+          TEST_RESULTS_DIR: ${{ env.TEST_RESULTS_DIR }}
+        run: |
+          $resultsDir = $env:TEST_RESULTS_DIR
+          $env:GITHUB_STEP_SUMMARY
+          $reportDir = Join-Path $resultsDir 'Report'
+          $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter 'coverage.cobertura*.xml' -File -Recurse -ErrorAction SilentlyContinue)
+
+          if ($coverageFiles.Count -eq 0) {
+              "## Coverage report`n`nReportGenerator was not run because no Cobertura coverage XML was produced by the test run." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+              Write-Warning "No coverage.cobertura*.xml files found under $resultsDir."
+              exit 1
+          }
+
+          $reports = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
+
+          New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+
+          dotnet tool run reportgenerator "-reports:$reports" "-targetdir:$reportDir" '-reporttypes:MarkdownSummary;TextSummary' '-classfilters:+AutoCore*;+AutoSerialization*;'
+
+          if ($LASTEXITCODE -ne 0) { 
+              Write-Error "ReportGenerator failed with exit code $LASTEXITCODE."; 
+              exit $LASTEXITCODE 
+          }
+          
+          foreach ($name in @('Summary.md', 'Summary.txt')) {
+              $reportPath = Join-Path $reportDir $name
+              if (-not (Test-Path $reportPath)) { throw "Expected ReportGenerator output was not produced: $reportPath" }
+              Write-Host "Generated report: $reportPath"
+          }
+
+
+      - name: Append test and coverage reports to GitHub Summary
+        if: always()
+        shell: pwsh
+        env:
+          TEST_RESULTS_DIR: ${{ env.TEST_RESULTS_DIR }}
+        run: |
+          $summaryFile = $env:GITHUB_STEP_SUMMARY
+          $resultsDir = $env:TEST_RESULTS_DIR
+          $markdownReport = Join-Path $resultsDir 'Report/Summary.md'
+          $textReport = Join-Path $resultsDir 'Report/Summary.txt'
+          $trxFiles = @(Get-ChildItem -Path $resultsDir -Filter '*.trx' -File -Recurse -ErrorAction SilentlyContinue)
+          $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter 'coverage.cobertura*.xml' -File -Recurse -ErrorAction SilentlyContinue)
+          Add-Content -Path $summaryFile -Value "`n## Test and coverage artifacts`n"
+          Add-Content -Path $summaryFile -Value "- TRX files found: $($trxFiles.Count)"
+          Add-Content -Path $summaryFile -Value "- Cobertura files found: $($coverageFiles.Count)"
+          if (Test-Path $markdownReport) { Add-Content -Path $summaryFile -Value "`n## Coverage report`n"; Get-Content -Path $markdownReport -Raw | Add-Content -Path $summaryFile }
+          else { Add-Content -Path $summaryFile -Value "`nCoverage Markdown report was not generated: $markdownReport" }
+          if (Test-Path $textReport) {
+            Add-Content -Path $summaryFile -Value "`n<details><summary>Coverage report (text)</summary>`n"
+            Add-Content -Path $summaryFile -Value "`n``````text"
+            Get-Content -Path $textReport | Add-Content -Path $summaryFile
+            Add-Content -Path $summaryFile -Value '``````'
+            Add-Content -Path $summaryFile -Value '</details>'
+          }
+          
+      - name: Publish Test Summary
+        uses: dorny/test-reporter@v3
+        if: always()
+        with:
+          name: 'Results'
+          path: '**/TestResults/*.trx'
+          reporter: 'dotnet-trx'
+          fail-on-error: 'false'
+
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-results
+          path: | 
+            '**/TestResults/*.*'
+            '**/TestResults/Report/*.*'
+          if-no-files-found: ignore
+
