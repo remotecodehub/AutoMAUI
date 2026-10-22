@@ -71,7 +71,7 @@ AutoMAUI/
 
 ## Public service SDK and plugin authoring
 
-Issue #17 introduces a separately versioned public NuGet package for service authors (working name: `AutoSharp.Service.Abstractions`) and an official starter project/template. The SDK is the single source of truth for service interfaces, the explicit service marker/metadata, capability descriptors, and service-facing context abstractions. It must remain independent of the UI and private runtime implementation projects.
+Issue #17 introduces a separately versioned public NuGet package for service authors (working name: `AutoPackages.Abstractions`) and an official starter project/template. The SDK is the single source of truth for service interfaces, the explicit service marker/metadata, capability descriptors, and service-facing context abstractions. It must remain independent of the UI and private runtime implementation projects.
 
 Planned ownership boundaries:
 - **Public SDK / starter:** Issue #17; plugin authors compile against this package and build their own NuGet service packages.
