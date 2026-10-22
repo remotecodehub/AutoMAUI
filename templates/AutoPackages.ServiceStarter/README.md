@@ -1,4 +1,4 @@
-# AutoSharp Service Plugin Starter
+# AutoPackages Service Starter
 
 Official starter project and `dotnet new` template for authoring third-party AutoSharp service plugins.
 
@@ -9,7 +9,7 @@ Official starter project and `dotnet new` template for authoring third-party Aut
 Install the template from this directory:
 
 ```bash
-dotnet new install ./templates/AutoSharp.Service.Starter
+dotnet new install ./templates/AutoPackages.ServiceStarter
 ```
 
 Create a new service plugin project:
@@ -55,4 +55,3 @@ Publish your compiled `.nupkg` to your own internal or public NuGet feed:
 ```bash
 dotnet nuget push ./artifacts/packages/MyCustomPlugin.1.0.0.nupkg --source <Your-Feed-URL> --api-key <Your-API-Key>
 ```
-

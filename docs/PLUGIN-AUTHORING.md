@@ -12,7 +12,7 @@ The public abstractions package is the single source of truth for third-party pl
 * **Current SDK Version:** `0.1.0`
 * **Assembly Identity:** `AutoPackages.Abstractions.dll`
 * **Target Framework:** `net10.0`
-* **License:** `MIT`
+* **License:** `MPL-2.0`
 * **Public Namespaces:**
   * `AutoPackages.Abstractions`: Root contracts, marker attributes, versioning, and validation.
   * `AutoPackages.Abstractions.Metadata`: Descriptors for services, actions, parameters, outputs, properties, capabilities, and public type descriptors.
@@ -140,7 +140,7 @@ public async Task<string> ProcessFile(
 Install the official template:
 
 ```bash
-dotnet new install ./templates/AutoSharp.Service.Starter
+dotnet new install ./templates/AutoPackages.ServiceStarter
 ```
 
 Create your plugin project:
@@ -150,7 +150,7 @@ dotnet new autosharp-service -n MyCompany.TextService
 cd MyCompany.TextService
 ```
 
-Or copy the `templates/AutoSharp.Service.Starter` folder manually.
+Or copy the `templates/AutoPackages.ServiceStarter` folder manually.
 
 ### Step 5.2: Configure Project File
 
@@ -170,7 +170,7 @@ Ensure your `.csproj` targets `net10.0` and references `AutoPackages.Abstraction
     <Version>1.0.0</Version>
     <Authors>Your Name or Organization</Authors>
     <Description>Custom text processing service for AutoSharp automations.</Description>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
     <PackageTags>automaui;autosharp;service;plugin</PackageTags>
   </PropertyGroup>
 

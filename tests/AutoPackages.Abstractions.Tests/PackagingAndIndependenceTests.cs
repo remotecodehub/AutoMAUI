@@ -69,7 +69,7 @@ public class PackagingAndIndependenceTests
     public void StarterTemplate_Csproj_HasNoInternalProjectReferences()
     {
         var repoRoot = FindRepoRoot();
-        var templateCsprojPath = Path.Combine(repoRoot, "templates", "AutoSharp.Service.Starter", "AutoSharp.Service.Starter.csproj");
+        var templateCsprojPath = Path.Combine(repoRoot, "templates", "AutoPackages.ServiceStarter", "AutoPackages.ServiceStarter.csproj");
 
         Assert.True(File.Exists(templateCsprojPath), $"Template project file not found at {templateCsprojPath}");
 
@@ -89,12 +89,12 @@ public class PackagingAndIndependenceTests
     public void StarterTemplate_Config_IsValid()
     {
         var repoRoot = FindRepoRoot();
-        var templateJsonPath = Path.Combine(repoRoot, "templates", "AutoSharp.Service.Starter", ".template.config", "template.json");
+        var templateJsonPath = Path.Combine(repoRoot, "templates", "AutoPackages.ServiceStarter", ".template.config", "template.json");
 
         Assert.True(File.Exists(templateJsonPath), $"Template config file not found at {templateJsonPath}");
 
         var content = File.ReadAllText(templateJsonPath);
-        Assert.Contains("\"identity\": \"AutoSharp.Service.Starter\"", content);
+        Assert.Contains("\"identity\": \"AutoPackages.ServiceStarter\"", content);
         Assert.Contains("\"shortName\": \"autosharp-service\"", content);
     }
 
@@ -205,7 +205,7 @@ public class PackagingAndIndependenceTests
         {
             Directory.CreateDirectory(tempOutDir);
             var sdkProj = Path.Combine(repoRoot, "src", "AutoPackages.Abstractions", "AutoPackages.Abstractions.csproj");
-            var starterProj = Path.Combine(repoRoot, "templates", "AutoSharp.Service.Starter", "AutoSharp.Service.Starter.csproj");
+            var starterProj = Path.Combine(repoRoot, "templates", "AutoPackages.ServiceStarter", "AutoPackages.ServiceStarter.csproj");
 
             // 1. Pack SDK to temp directory
             RunDotnet($"pack \"{sdkProj}\" --configuration Release --output \"{tempOutDir}\"");
@@ -219,7 +219,7 @@ public class PackagingAndIndependenceTests
             // 4. Pack starter
             RunDotnet($"pack \"{starterProj}\" --configuration Release --output \"{tempOutDir}\" --no-build");
 
-            var starterNupkgPath = Path.Combine(tempOutDir, "AutoSharp.Service.Starter.1.0.0.nupkg");
+            var starterNupkgPath = Path.Combine(tempOutDir, "AutoPackages.ServiceStarter.1.0.0.nupkg");
             Assert.True(File.Exists(starterNupkgPath), $"Starter nupkg not found at {starterNupkgPath}");
         }
         finally

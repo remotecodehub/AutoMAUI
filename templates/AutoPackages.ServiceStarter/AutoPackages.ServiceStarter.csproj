@@ -7,10 +7,10 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
 
     <!-- NuGet Service Package Configuration -->
-    <PackageId>AutoSharp.Service.Starter</PackageId>
+    <PackageId>AutoPackages.ServiceStarter</PackageId>
     <Version>1.0.0</Version>
     <Authors>Plugin Author</Authors>
-    <Description>AutoSharp service plugin created from the official starter template.</Description>
+    <Description>AutoSharp service plugin created from the official AutoPackages service starter template.</Description>
     <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>automaui;autosharp;service;plugin</PackageTags>

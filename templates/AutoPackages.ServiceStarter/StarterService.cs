@@ -3,7 +3,7 @@ using AutoPackages.Abstractions.Context;
 
 [assembly: AutoSharpService("starter-service", DisplayName = "Starter Service Plugin", Version = "1.0.0")]
 
-namespace AutoSharp.Service.Starter;
+namespace AutoPackages.ServiceStarter;
 
 /// <summary>
 /// Starter service plugin implementation demonstrating public contracts,

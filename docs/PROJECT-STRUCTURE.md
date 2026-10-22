@@ -33,7 +33,7 @@ AutoMAUI/
 │   ├── AutoSharp/                    # [PLANNED] CLI runner
 │   └── AutoMAUI/                     # [PLANNED] MAUI Blazor Hybrid IDE components
 ├── templates/
-│   └── AutoSharp.Service.Starter/    # [IMPLEMENTED] Official starter project & dotnet new template
+│   └── AutoPackages.ServiceStarter/  # [IMPLEMENTED] Official starter project & dotnet new template
 └── tests/
     ├── AutoPackages.Abstractions.Tests/ # [IMPLEMENTED] Contract, packaging, and independence tests
     └── AutoSerialization.Tests/      # [IMPLEMENTED] xUnit.v3 unit & integration tests
@@ -63,7 +63,7 @@ AutoMAUI/
   - Target Framework: `net10.0`.
   - Responsibilities: Unit and behavioral tests for packaging, path safety, manifest validation, resource limits, deterministic archives, cancellation, and safe extraction.
   - Test Stack: `xunit.v3` with Microsoft.Testing.Platform runner and `NSubstitute` for mocking.
-- **`templates/AutoSharp.Service.Starter`**
+- **`templates/AutoPackages.ServiceStarter`**
   - Official starter project and `dotnet new` template (`autosharp-service`) for authoring service plugins.
 - **`samples/SampleTextService`**
   - Separately compiled and packaged sample plugin proving external-consumer independence from internal AutoMAUI projects.

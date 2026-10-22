@@ -2,14 +2,13 @@
   "$schema": "http://json.schemastore.org/template",
   "author": "AutoMAUI Contributors",
   "classifications": [ "AutoMAUI", "AutoSharp", "Plugin", "Service" ],
-  "name": "AutoSharp Service Plugin",
-  "identity": "AutoSharp.Service.Starter",
+  "name": "AutoPackages Service Starter",
+  "identity": "AutoPackages.ServiceStarter",
   "shortName": "autosharp-service",
   "tags": {
     "language": "C#",
     "type": "project"
   },
-  "sourceName": "AutoSharp.Service.Starter",
+  "sourceName": "AutoPackages.ServiceStarter",
   "preferNameDirectory": true
 }
-
