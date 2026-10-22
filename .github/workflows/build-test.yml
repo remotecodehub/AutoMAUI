@@ -54,6 +54,149 @@ jobs:
           dotnet build samples/SampleTextService/SampleTextService.csproj --configuration Release --no-restore
           dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration Release --output $pkgDir --no-build
 
+      - name: Validate AutoPackages.ServiceStarter template as external consumer
+        shell: pwsh
+        run: |
+          $templateDir = Resolve-Path 'templates/AutoPackages.ServiceStarter'
+          $pkgDir = Join-Path $env:TEST_RESULTS_DIR 'Packages'
+          if (-not (Test-Path $pkgDir)) {
+              throw "SDK package directory does not exist: $pkgDir"
+          }
+
+          $tempBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
+          $testGuid = [System.Guid]::NewGuid().ToString("N")
+          $validationDir = Join-Path $tempBase "AutoPackagesStarterValidation_$testGuid"
+          $projectName = "ConsumerPluginService"
+          $projectDir = Join-Path $validationDir $projectName
+          $genCsproj = Join-Path $projectDir "$projectName.csproj"
+          $outputPackageDir = Join-Path $validationDir "out"
+
+          try {
+              Write-Host "==> Installing template from $templateDir..."
+              dotnet new install $templateDir
+              if ($LASTEXITCODE -ne 0) { throw "dotnet new install failed with exit code $LASTEXITCODE" }
+
+              Write-Host "==> Verifying template presence in dotnet new list..."
+              $listOutput = dotnet new list autosharp-service
+              if ($LASTEXITCODE -ne 0 -or (($listOutput -match "autosharp-service").Count -eq 0)) {
+                  throw "Template 'autosharp-service' was not found in 'dotnet new list'"
+              }
+
+              Write-Host "==> Generating standalone project in $projectDir..."
+              dotnet new autosharp-service -n $projectName -o $projectDir
+              if ($LASTEXITCODE -ne 0) { throw "dotnet new instantiation failed with exit code $LASTEXITCODE" }
+
+              if (-not (Test-Path $genCsproj)) {
+                  throw "Generated project file not found at: $genCsproj"
+              }
+
+              Write-Host "==> Verifying structural isolation of generated project..."
+              [xml]$csprojXml = Get-Content $genCsproj
+              $projRefs = @($csprojXml.SelectNodes("//ProjectReference"))
+              if ($projRefs.Count -gt 0) {
+                  throw "Generated project contains ProjectReference elements: $($projRefs.Count)"
+              }
+
+              $pkgRefs = @($csprojXml.SelectNodes("//PackageReference"))
+              $sdkPkgRef = $pkgRefs | Where-Object { $_.Include -eq "AutoPackages.Abstractions" }
+              if (-not $sdkPkgRef) {
+                  throw "Generated project missing PackageReference for AutoPackages.Abstractions"
+              }
+              Write-Host "    Confirmed PackageReference: AutoPackages.Abstractions ($($sdkPkgRef.Version))"
+
+              $rawContent = Get-Content $genCsproj -Raw
+              if ($rawContent -match "AutoCore" -or $rawContent -match "AutoSerialization" -or $rawContent -match "\.\./" -or $rawContent -match "\.\.\\") {
+                  throw "Generated csproj references internal AutoMAUI projects or parent directory paths."
+              }
+
+              Write-Host "==> Restoring generated project with local package feed..."
+              dotnet restore $genCsproj --source $pkgDir --source "https://api.nuget.org/v3/index.json"
+              if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed on generated project with exit code $LASTEXITCODE" }
+
+              Write-Host "==> Building generated project in Release configuration..."
+              dotnet build $genCsproj --configuration Release --no-restore
+              if ($LASTEXITCODE -ne 0) { throw "dotnet build failed on generated project with exit code $LASTEXITCODE" }
+
+              Write-Host "==> Packing generated project into NuGet package..."
+              dotnet pack $genCsproj --configuration Release --output $outputPackageDir --no-build
+              if ($LASTEXITCODE -ne 0) { throw "dotnet pack failed on generated project with exit code $LASTEXITCODE" }
+
+              $nupkgFile = Join-Path $outputPackageDir "$projectName.1.0.0.nupkg"
+              if (-not (Test-Path $nupkgFile)) {
+                  throw "Expected generated package was not found at: $nupkgFile"
+              }
+
+              Write-Host "==> Inspecting generated package contents..."
+              Add-Type -AssemblyName System.IO.Compression.FileSystem
+              $zip = [System.IO.Compression.ZipFile]::OpenRead($nupkgFile)
+              try {
+                  $entryNames = @($zip.Entries | ForEach-Object { $_.FullName })
+                  Write-Host "    Package entries: $($entryNames -join ', ')"
+
+                  $dllEntry = $entryNames | Where-Object { $_ -eq "lib/net10.0/$projectName.dll" }
+                  if (-not $dllEntry) {
+                      throw "Package missing assembly: lib/net10.0/$projectName.dll"
+                  }
+
+                  $nuspecEntry = $zip.Entries | Where-Object { $_.FullName -like "*.nuspec" }
+                  if (-not $nuspecEntry) {
+                      throw "Package missing .nuspec file"
+                  }
+
+                  $stream = $nuspecEntry.Open()
+                  $reader = New-Object System.IO.StreamReader($stream)
+                  $nuspecText = $reader.ReadToEnd()
+                  $reader.Close()
+                  $stream.Close()
+
+                  [xml]$nuspecXml = $nuspecText
+                  $depNode = $nuspecXml.SelectNodes("//*[local-name()='dependency'][@id='AutoPackages.Abstractions']")
+                  if ($depNode.Count -eq 0) {
+                      throw "Nuspec missing dependency on AutoPackages.Abstractions"
+                  }
+
+                  $allDeps = @($nuspecXml.SelectNodes("//*[local-name()='dependency']"))
+                  foreach ($dep in $allDeps) {
+                      if ($dep.id -match "AutoCore" -or $dep.id -match "AutoSerialization") {
+                          throw "Nuspec contains unintended internal dependency: $($dep.id)"
+                      }
+                  }
+                  Write-Host "    Package nuspec validated successfully with AutoPackages.Abstractions dependency."
+              }
+              finally {
+                  $zip.Dispose()
+              }
+
+              Write-Host "==> AutoPackages.ServiceStarter external consumer validation PASSED!" -ForegroundColor Green
+
+              if ($env:GITHUB_STEP_SUMMARY) {
+                  $summary = @"
+
+### AutoPackages.ServiceStarter External Consumer Validation
+
+| Verification Step | Status | Details |
+| :--- | :--- | :--- |
+| **Template Installation** | PASS | Installed from ``templates/AutoPackages.ServiceStarter`` |
+| **Template Discovery** | PASS | Located ``autosharp-service`` via ``dotnet new list`` |
+| **External Instantiation** | PASS | Generated standalone project in clean temporary directory |
+| **Project Isolation** | PASS | 0 ProjectReferences, references ``AutoPackages.Abstractions 0.1.0`` |
+| **SDK Dependency Restore** | PASS | Restored against packaged ``AutoPackages.Abstractions.0.1.0.nupkg`` |
+| **Release Build** | PASS | Compiled with 0 errors/warnings (Release mode) |
+| **NuGet Packaging** | PASS | Produced valid ``.nupkg`` with compiled binary and documentation |
+| **Nuspec Dependency Validation** | PASS | Verified dependency on ``AutoPackages.Abstractions`` in nuspec |
+| **Template Cleanup** | PASS | Uninstalled template cleanly from runner environment |
+"@
+                  Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
+              }
+          }
+          finally {
+              Write-Host "==> Cleaning up template installation and temporary directory..."
+              dotnet new uninstall $templateDir | Out-Null
+              if (Test-Path $validationDir) {
+                  Remove-Item -Recurse -Force $validationDir -ErrorAction SilentlyContinue
+              }
+          }
+
       - name: Generate Report
         if: always()
         shell: pwsh

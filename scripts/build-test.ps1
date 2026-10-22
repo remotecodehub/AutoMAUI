@@ -99,7 +99,111 @@ try {
         exit $LASTEXITCODE
     }
 
-    # 9. Parse metrics directly from Cobertura XML
+    # 9. Validate AutoPackages.ServiceStarter template as external consumer
+    Write-Host "==> Validating AutoPackages.ServiceStarter template as external consumer..." -ForegroundColor Cyan
+    $templateDir = Join-Path $repoRoot "templates/AutoPackages.ServiceStarter"
+    $tempBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
+    $testGuid = [System.Guid]::NewGuid().ToString("N")
+    $validationDir = Join-Path $tempBase "AutoPackagesStarterValidation_$testGuid"
+    $projectName = "ConsumerPluginService"
+    $projectDir = Join-Path $validationDir $projectName
+    $genCsproj = Join-Path $projectDir "$projectName.csproj"
+    $outputPackageDir = Join-Path $validationDir "out"
+
+    try {
+        dotnet new install $templateDir
+        if ($LASTEXITCODE -ne 0) { throw "dotnet new install failed with exit code $LASTEXITCODE" }
+
+        $listOutput = dotnet new list autosharp-service
+        if ($LASTEXITCODE -ne 0 -or (($listOutput -match "autosharp-service").Count -eq 0)) {
+            throw "Template 'autosharp-service' was not found in 'dotnet new list'"
+        }
+
+        dotnet new autosharp-service -n $projectName -o $projectDir
+        if ($LASTEXITCODE -ne 0) { throw "dotnet new instantiation failed with exit code $LASTEXITCODE" }
+
+        if (-not (Test-Path $genCsproj)) {
+            throw "Generated project file not found at: $genCsproj"
+        }
+
+        [xml]$csprojXml = Get-Content $genCsproj
+        $projRefs = @($csprojXml.SelectNodes("//ProjectReference"))
+        if ($projRefs.Count -gt 0) {
+            throw "Generated project contains ProjectReference elements: $($projRefs.Count)"
+        }
+
+        $pkgRefs = @($csprojXml.SelectNodes("//PackageReference"))
+        $sdkPkgRef = $pkgRefs | Where-Object { $_.Include -eq "AutoPackages.Abstractions" }
+        if (-not $sdkPkgRef) {
+            throw "Generated project missing PackageReference for AutoPackages.Abstractions"
+        }
+
+        $rawContent = Get-Content $genCsproj -Raw
+        if ($rawContent -match "AutoCore" -or $rawContent -match "AutoSerialization" -or $rawContent -match "\.\./" -or $rawContent -match "\.\.\\") {
+            throw "Generated csproj references internal AutoMAUI projects or parent directory paths."
+        }
+
+        dotnet restore $genCsproj --source $pkgDir --source "https://api.nuget.org/v3/index.json"
+        if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed on generated project with exit code $LASTEXITCODE" }
+
+        dotnet build $genCsproj --configuration $Configuration --no-restore
+        if ($LASTEXITCODE -ne 0) { throw "dotnet build failed on generated project with exit code $LASTEXITCODE" }
+
+        dotnet pack $genCsproj --configuration $Configuration --output $outputPackageDir --no-build
+        if ($LASTEXITCODE -ne 0) { throw "dotnet pack failed on generated project with exit code $LASTEXITCODE" }
+
+        $nupkgFile = Join-Path $outputPackageDir "$projectName.1.0.0.nupkg"
+        if (-not (Test-Path $nupkgFile)) {
+            throw "Expected generated package was not found at: $nupkgFile"
+        }
+
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($nupkgFile)
+        try {
+            $entryNames = @($zip.Entries | ForEach-Object { $_.FullName })
+            $dllEntry = $entryNames | Where-Object { $_ -eq "lib/net10.0/$projectName.dll" }
+            if (-not $dllEntry) {
+                throw "Package missing assembly: lib/net10.0/$projectName.dll"
+            }
+
+            $nuspecEntry = $zip.Entries | Where-Object { $_.FullName -like "*.nuspec" }
+            if (-not $nuspecEntry) {
+                throw "Package missing .nuspec file"
+            }
+
+            $stream = $nuspecEntry.Open()
+            $reader = New-Object System.IO.StreamReader($stream)
+            $nuspecText = $reader.ReadToEnd()
+            $reader.Close()
+            $stream.Close()
+
+            [xml]$nuspecXml = $nuspecText
+            $depNode = $nuspecXml.SelectNodes("//*[local-name()='dependency'][@id='AutoPackages.Abstractions']")
+            if ($depNode.Count -eq 0) {
+                throw "Nuspec missing dependency on AutoPackages.Abstractions"
+            }
+
+            $allDeps = @($nuspecXml.SelectNodes("//*[local-name()='dependency']"))
+            foreach ($dep in $allDeps) {
+                if ($dep.id -match "AutoCore" -or $dep.id -match "AutoSerialization") {
+                    throw "Nuspec contains unintended internal dependency: $($dep.id)"
+                }
+            }
+        }
+        finally {
+            $zip.Dispose()
+        }
+
+        Write-Host "    AutoPackages.ServiceStarter template validated successfully!" -ForegroundColor Green
+    }
+    finally {
+        dotnet new uninstall $templateDir | Out-Null
+        if (Test-Path $validationDir) {
+            Remove-Item -Recurse -Force $validationDir -ErrorAction SilentlyContinue
+        }
+    }
+
+    # 10. Parse metrics directly from Cobertura XML
     $totalLines = 0
     $coveredLines = 0
     $totalBranches = 0
@@ -141,12 +245,13 @@ try {
         if ($counters.skipped) { $skipped += [int]$counters.skipped }
     }
 
-    # 10. Print structured summary to console
+    # 11. Print structured summary to console
     Write-Host ""
     Write-Host "==========================================================" -ForegroundColor Green
     Write-Host "                   TEST & COVERAGE SUMMARY                " -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Green
     Write-Host " Tests executed  : $totalTests (Passed: $passed, Failed: $failed, Skipped: $skipped)" -ForegroundColor $(if ([int]$failed -eq 0) { "Green" } else { "Red" })
+    Write-Host " Template Valid  : AutoPackages.ServiceStarter (installed, created, restored, built, packed)" -ForegroundColor Green
     Write-Host " TRX Report      : $($trxFiles[0].FullName)"
     Write-Host " Cobertura XML   : $($coverageFiles[0].FullName)"
     Write-Host " Aggregated Rep  : $(Join-Path $reportDir 'Summary.md')"
