@@ -84,10 +84,18 @@ When `PackageBuildOptions.Deterministic` is enabled (the default):
 
 When extracting an automation package:
 1. **Pre-Validation:** the archive is fully validated prior to writing any files to disk. If validation finds any errors, extraction is aborted and a `PackageValidationException` containing structured diagnostics is thrown.
-2. **Destination Sandboxing:** every resolved target path is checked to guarantee that it remains strictly inside the target destination directory (`Path.GetFullPath` comparison). Traversal or escape attempts outside the target directory are rejected with `UnauthorizedAccessException`.
-3. **Reparse Point Protection:** symlinks and NTFS reparse points in destination directories or target files are detected and rejected.
-4. **Collision Handling:** if a destination file exists and `OverwriteExisting` is `false`, extraction fails with `InvalidOperationException`.
-5. **Atomic Rollback:** if extraction fails or is cancelled midway, partially extracted files and empty directories created during the operation are safely deleted.
+2. **Destination Sandboxing:** every entry path is validated and normalized (`PackagePathHelper`). The destination directory is resolved to its canonical path, and all target paths and intermediate path components are strictly enforced to remain within the destination root prefix. Traversal or escape attempts outside the target directory are rejected with `UnauthorizedAccessException`.
+3. **Ancestor Reparse Point & Symlink Protections:** every existing directory component between the extraction root and the intended entry (as well as explicit directory and file targets) is inspected. If any ancestor or target is detected as a symbolic link, NTFS junction, or reparse point, extraction is immediately aborted with `UnauthorizedAccessException` before opening or creating files, preventing escape via preexisting nested links. In addition, newly created intermediate directories are verified immediately post-creation.
+4. **Collision & Overwrite Handling:** if a destination file already exists and `OverwriteExisting` is `false`, extraction fails immediately with `InvalidOperationException` without modifying the file.
+5. **Transactional Rollback & Preexisting Data Preservation:**
+   - Preexisting files slated for overwrite are backed up to a dedicated temporary directory before replacement.
+   - Files and directories created by the current extraction are tracked separately from preexisting filesystem objects.
+   - If extraction fails midway or is cancelled (`OperationCanceledException`), the rollback mechanism restores all overwritten files to their exact original contents, deletes files created by the current extraction, and removes newly created empty directories without deleting or corrupting preexisting user files.
+   - Failures during rollback restoration are captured and surfaced as an `AggregateException` to avoid silently masking data restoration failures.
+   - On completion (or rollback), all temporary backups are cleaned up.
+6. **Operating System and Filesystem Considerations:**
+   - Protection against link escapes covers Linux/macOS symbolic links and Windows NTFS directory junctions and symlinks.
+   - On standard non-transactional filesystems, concurrent modifications by external processes to the target directory during extraction (TOCTOU) cannot be fully eliminated without kernel-level atomic directory locking; however, sequential ancestor and post-creation validation provides robust defense against pre-staged link attacks.
 
 ## Format Versioning Boundary (Issue #16 Boundary)
 

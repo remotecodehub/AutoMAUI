@@ -18,13 +18,13 @@ AutoMAUI/
 │   └── PROJECT-STRUCTURE.md
 ├── scripts/
 │   ├── build-test.ps1                # Local build & test script (PowerShell)
-│   ├── build-test.sh                 # Local build & test script (Bash)
-│   └── issues.ps1                    # Milestone tracking helper
+│   └── build-test.sh                 # Local build & test script (Bash)
 ├── src/
 │   ├── AutoCore/                     # [IMPLEMENTED] Shared domain contracts & diagnostics
-│   ├── AutoSerialization/           # [IMPLEMENTED] ZIP packaging, validation, extraction
+│   ├── AutoSerialization/            # [IMPLEMENTED] ZIP packaging, validation, extraction
 │   ├── AutoRuntime/                  # [PLANNED] Execution runtime & scheduling
-│   ├── AutoPackages/                 # [PLANNED] NuGet service package registry
+│   ├── AutoPackages.Abstractions/    # [PLANNED] NuGet service package registry abstractions for distribution
+|   ├── AutoPackages/                 # [PLANNED] NuGet service package registry
 │   ├── AutoReporting/                # [PLANNED] Result reporting
 │   ├── AutoSharp/                    # [PLANNED] CLI runner
 │   └── AutoMAUI/                     # [PLANNED] MAUI Blazor Hybrid IDE components

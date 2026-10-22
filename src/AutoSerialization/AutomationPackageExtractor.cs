@@ -11,6 +11,16 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
 {
     private readonly IAutomationPackageValidator _validator;
 
+    /// <summary>
+    /// Internal test seam allowing deterministic fault injection immediately before an entry is written to disk.
+    /// </summary>
+    internal Func<string, Task>? OnBeforeExtractEntryAsync { get; set; }
+
+    /// <summary>
+    /// Internal test seam allowing deterministic fault injection immediately after an entry is written to disk.
+    /// </summary>
+    internal Func<string, Task>? OnAfterExtractEntryAsync { get; set; }
+
     public AutomationPackageExtractor(IAutomationPackageValidator? validator = null)
     {
         _validator = validator ?? new AutomationPackageValidator();
@@ -59,14 +69,20 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
             archiveStream.Position = initialStreamPosition;
         }
 
-        string fullDestDir = Path.GetFullPath(destinationDirectory);
+        string fullDestDir = GetCanonicalPath(destinationDirectory);
         if (!Directory.Exists(fullDestDir))
         {
             Directory.CreateDirectory(fullDestDir);
         }
 
+        string destinationPrefix = fullDestDir.EndsWith(Path.DirectorySeparatorChar)
+            ? fullDestDir
+            : fullDestDir + Path.DirectorySeparatorChar;
+
         var createdFiles = new List<string>();
         var createdDirectories = new List<string>();
+        var backedUpFiles = new Dictionary<string, string>(StringComparer.Ordinal);
+        string backupDir = Path.Combine(Path.GetTempPath(), "automaui_extract_bak_" + Guid.NewGuid().ToString("N"));
 
         try
         {
@@ -85,53 +101,109 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
 
                 string targetPath = Path.GetFullPath(Path.Combine(fullDestDir, normalizedPath));
 
-                // Path escape check: target must be inside destinationDirectory
-                string destinationPrefix = fullDestDir.EndsWith(Path.DirectorySeparatorChar)
-                    ? fullDestDir
-                    : fullDestDir + Path.DirectorySeparatorChar;
-
+                // Path escape check: target must resolve inside destinationDirectory
                 if (!targetPath.StartsWith(destinationPrefix, StringComparison.Ordinal) &&
                     !string.Equals(targetPath, fullDestDir, StringComparison.Ordinal))
                 {
-                    throw new UnauthorizedAccessException($"Entry '{normalizedPath}' resolves to '{targetPath}' which escapes target directory '{fullDestDir}'.");
+                    throw new UnauthorizedAccessException($"Entry '{normalizedPath}' resolves outside the target destination directory.");
                 }
 
                 bool isDirectory = PackagePathHelper.IsDirectoryEntry(entry.FullName);
+                string[] segments = normalizedPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (segments.Length == 0) continue;
+
+                // Validate and inspect every ancestor between destination root and target
+                string currentPath = fullDestDir;
+                for (int i = 0; i < segments.Length; i++)
+                {
+                    string segment = segments[i];
+                    bool isLastSegment = (i == segments.Length - 1);
+                    currentPath = Path.Combine(currentPath, segment);
+
+                    string fullCurrent = Path.GetFullPath(currentPath);
+                    if (!fullCurrent.StartsWith(destinationPrefix, StringComparison.Ordinal) &&
+                        !string.Equals(fullCurrent, fullDestDir, StringComparison.Ordinal))
+                    {
+                        throw new UnauthorizedAccessException($"Path component '{segment}' resolves outside destination directory.");
+                    }
+
+                    if (Path.Exists(currentPath))
+                    {
+                        if (IsReparsePoint(currentPath))
+                        {
+                            throw new UnauthorizedAccessException($"Path component '{segment}' is a symbolic link or reparse point.");
+                        }
+
+                        if (!isLastSegment && File.Exists(currentPath))
+                        {
+                            throw new InvalidOperationException($"Path component '{segment}' exists as a file and cannot be used as a directory.");
+                        }
+                    }
+                    else
+                    {
+                        if (!isLastSegment || isDirectory)
+                        {
+                            Directory.CreateDirectory(currentPath);
+                            if (!createdDirectories.Contains(currentPath, StringComparer.Ordinal))
+                            {
+                                createdDirectories.Add(currentPath);
+                            }
+
+                            if (IsReparsePoint(currentPath))
+                            {
+                                throw new UnauthorizedAccessException($"Directory component '{segment}' was detected as a symbolic link or reparse point.");
+                            }
+                        }
+                    }
+                }
 
                 if (isDirectory)
                 {
-                    if (!Directory.Exists(targetPath))
-                    {
-                        Directory.CreateDirectory(targetPath);
-                        createdDirectories.Add(targetPath);
-                    }
                     continue;
                 }
 
-                string? parentDir = Path.GetDirectoryName(targetPath);
-                if (parentDir != null && !Directory.Exists(parentDir))
-                {
-                    Directory.CreateDirectory(parentDir);
-                    createdDirectories.Add(parentDir);
-                }
-
-                // Check symlink / reparse point redirection
-                if (parentDir != null && IsReparsePoint(parentDir))
-                {
-                    throw new UnauthorizedAccessException($"Target parent directory '{parentDir}' is a reparse point or symbolic link.");
-                }
-
+                // File entry leaf processing
                 if (File.Exists(targetPath))
                 {
-                    if (!options.OverwriteExisting)
-                    {
-                        throw new InvalidOperationException($"Destination file '{targetPath}' already exists and OverwriteExisting is false.");
-                    }
-
                     if (IsReparsePoint(targetPath))
                     {
-                        throw new UnauthorizedAccessException($"Destination file '{targetPath}' is a symbolic link or reparse point.");
+                        throw new UnauthorizedAccessException($"Destination file '{Path.GetFileName(targetPath)}' is a symbolic link or reparse point.");
                     }
+
+                    if (!options.OverwriteExisting)
+                    {
+                        throw new InvalidOperationException($"Destination file '{Path.GetFileName(targetPath)}' already exists and OverwriteExisting is false.");
+                    }
+
+                    // Preserve preexisting file contents before overwriting
+                    if (!backedUpFiles.ContainsKey(targetPath))
+                    {
+                        if (!Directory.Exists(backupDir))
+                        {
+                            Directory.CreateDirectory(backupDir);
+                        }
+
+                        string backupFile = Path.Combine(backupDir, Guid.NewGuid().ToString("N") + ".bak");
+                        File.Copy(targetPath, backupFile, overwrite: true);
+                        backedUpFiles[targetPath] = backupFile;
+                    }
+                }
+                else
+                {
+                    if (Directory.Exists(targetPath))
+                    {
+                        throw new InvalidOperationException($"Destination path '{Path.GetFileName(targetPath)}' exists as a directory.");
+                    }
+
+                    if (!createdFiles.Contains(targetPath, StringComparer.Ordinal))
+                    {
+                        createdFiles.Add(targetPath);
+                    }
+                }
+
+                if (OnBeforeExtractEntryAsync != null)
+                {
+                    await OnBeforeExtractEntryAsync(entry.FullName);
                 }
 
                 await using (var entryStream = entry.Open())
@@ -140,12 +212,33 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
                     await entryStream.CopyToAsync(fileStream, cancellationToken);
                 }
 
-                createdFiles.Add(targetPath);
+                if (OnAfterExtractEntryAsync != null)
+                {
+                    await OnAfterExtractEntryAsync(entry.FullName);
+                }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Clean up partially extracted files on failure
+            var rollbackErrors = new List<Exception>();
+
+            // 1. Restore overwritten preexisting files to their original contents
+            foreach (var (targetPath, backupPath) in backedUpFiles)
+            {
+                try
+                {
+                    if (File.Exists(backupPath))
+                    {
+                        File.Copy(backupPath, targetPath, overwrite: true);
+                    }
+                }
+                catch (Exception restoreEx)
+                {
+                    rollbackErrors.Add(restoreEx);
+                }
+            }
+
+            // 2. Remove files created by this extraction
             foreach (var file in createdFiles)
             {
                 try
@@ -155,12 +248,13 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
                         File.Delete(file);
                     }
                 }
-                catch
+                catch (Exception delEx)
                 {
-                    // Ignore deletion errors during rollback
+                    rollbackErrors.Add(delEx);
                 }
             }
 
+            // 3. Remove directories created by this extraction if empty (in reverse order)
             foreach (var dir in createdDirectories.OrderByDescending(d => d.Length))
             {
                 try
@@ -170,20 +264,81 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
                         Directory.Delete(dir);
                     }
                 }
-                catch
+                catch (Exception delEx)
                 {
-                    // Ignore deletion errors during rollback
+                    rollbackErrors.Add(delEx);
                 }
+            }
+
+            // 4. Clean up temporary backup directory
+            try
+            {
+                if (Directory.Exists(backupDir))
+                {
+                    Directory.Delete(backupDir, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best effort
+            }
+
+            if (rollbackErrors.Count > 0)
+            {
+                throw new AggregateException(
+                    "Extraction failed and rollback could not restore all files.",
+                    new[] { ex }.Concat(rollbackErrors));
             }
 
             throw;
         }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(backupDir))
+                {
+                    Directory.Delete(backupDir, recursive: true);
+                }
+            }
+            catch
+            {
+                // Best effort
+            }
+        }
+    }
+
+    private static string GetCanonicalPath(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        try
+        {
+            if (Directory.Exists(fullPath))
+            {
+                var di = new DirectoryInfo(fullPath);
+                var target = di.ResolveLinkTarget(returnFinalTarget: true);
+                if (target != null)
+                {
+                    return Path.GetFullPath(target.FullName);
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to fullPath if link target resolution is not supported
+        }
+        return fullPath;
     }
 
     private static bool IsReparsePoint(string path)
     {
         try
         {
+            if (!Path.Exists(path))
+            {
+                return false;
+            }
+
             var attributes = File.GetAttributes(path);
             if ((attributes & FileAttributes.ReparsePoint) != 0)
             {
@@ -192,20 +347,46 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
 
             if (Directory.Exists(path))
             {
-                return new DirectoryInfo(path).LinkTarget != null;
+                var di = new DirectoryInfo(path);
+                if (di.LinkTarget != null)
+                {
+                    return true;
+                }
             }
-
-            if (File.Exists(path))
+            else if (File.Exists(path))
             {
-                return new FileInfo(path).LinkTarget != null;
+                var fi = new FileInfo(path);
+                if (fi.LinkTarget != null)
+                {
+                    return true;
+                }
             }
 
             return false;
         }
         catch
         {
+            try
+            {
+                var di = new DirectoryInfo(path);
+                if (di.LinkTarget != null || (di.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    return true;
+                }
+            }
+            catch { }
+
+            try
+            {
+                var fi = new FileInfo(path);
+                if (fi.LinkTarget != null || (fi.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    return true;
+                }
+            }
+            catch { }
+
             return false;
         }
     }
 }
-
