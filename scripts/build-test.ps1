@@ -43,7 +43,7 @@ try {
     # 5. Run tests with TRX and Cobertura coverage
     Write-Host "==> Running automated tests ($Configuration)..." -ForegroundColor Cyan
     $testExitCode = 0
-    dotnet test AutoMAUI.slnx --configuration $Configuration --no-build --verbosity normal --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
+    dotnet test AutoMAUI.slnx --configuration $Configuration --no-build --verbosity normal --report-trx --results-directory $resultsDir --coverlet --coverlet-output-format cobertura
     if ($LASTEXITCODE -ne 0) {
         $testExitCode = $LASTEXITCODE
     }
@@ -65,7 +65,7 @@ try {
     Write-Host "==> Generating aggregated coverage report..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
     $reportsArg = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
-    dotnet tool run reportgenerator "-reports:$reportsArg" "-targetdir:$reportDir" "-reporttypes:MarkdownSummary;TextSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;"
+    dotnet tool run reportgenerator "-reports:$reportsArg" "-targetdir:$reportDir" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;"
     if ($LASTEXITCODE -ne 0) {
         Write-Error "ReportGenerator failed with exit code $LASTEXITCODE"
         exit $LASTEXITCODE
@@ -252,7 +252,7 @@ try {
     Write-Host "==========================================================" -ForegroundColor Green
     Write-Host " Tests executed  : $totalTests (Passed: $passed, Failed: $failed, Skipped: $skipped)" -ForegroundColor $(if ([int]$failed -eq 0) { "Green" } else { "Red" })
     Write-Host " Template Valid  : AutoPackages.ServiceStarter (installed, created, restored, built, packed)" -ForegroundColor Green
-    Write-Host " TRX Report      : $($trxFiles[0].FullName)"
+    Write-Host (" TRX Reports     : {0} file(s) found" -f $trxFiles.Count)
     Write-Host " Cobertura XML   : $($coverageFiles[0].FullName)"
     Write-Host " Aggregated Rep  : $(Join-Path $reportDir 'Summary.md')"
     Write-Host "----------------------------------------------------------"
@@ -263,20 +263,23 @@ try {
     Write-Host (" Method Coverage  : {0,5} / {1,-5}       {2,6}%" -f $coveredMethodsCount, $totalMethodsCount, $methodPct)
     Write-Host "----------------------------------------------------------"
     Write-Host " Assembly Breakdown:"
+    $seenPackages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($covFile in $coverageFiles) {
         [xml]$covXml = Get-Content $covFile.FullName
         foreach ($pkg in $covXml.SelectNodes("//package")) {
-            $pLinePct = [math]::Round(([double]$pkg.GetAttribute('line-rate')) * 100, 1)
-            $pBranchPct = [math]::Round(([double]$pkg.GetAttribute('branch-rate')) * 100, 1)
+            if ($seenPackages.Add($pkg.name)) {
+                $pLinePct = [math]::Round(([double]$pkg.GetAttribute('line-rate')) * 100, 1)
+                $pBranchPct = [math]::Round(([double]$pkg.GetAttribute('branch-rate')) * 100, 1)
 
-            $pMethods = @($pkg.SelectNodes(".//method"))
-            $pCovMethods = @($pMethods | Where-Object {
-                $lines = $_.SelectNodes("lines/line")
-                ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
-            })
-            $pMethodPct = if ($pMethods.Count -gt 0) { [math]::Round(($pCovMethods.Count / $pMethods.Count) * 100, 1) } else { 0 }
+                $pMethods = @($pkg.SelectNodes(".//method"))
+                $pCovMethods = @($pMethods | Where-Object {
+                    $lines = $_.SelectNodes("lines/line")
+                    ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
+                })
+                $pMethodPct = if ($pMethods.Count -gt 0) { [math]::Round(($pCovMethods.Count / $pMethods.Count) * 100, 1) } else { 0 }
 
-            Write-Host ("   - {0,-26} Lines: {1,4}% | Branches: {2,4}% | Methods: {3,4}%" -f $pkg.name, $pLinePct, $pBranchPct, $pMethodPct)
+                Write-Host ("   - {0,-26} Lines: {1,4}% | Branches: {2,4}% | Methods: {3,4}%" -f $pkg.name, $pLinePct, $pBranchPct, $pMethodPct)
+            }
         }
     }
     Write-Host "==========================================================" -ForegroundColor Green
