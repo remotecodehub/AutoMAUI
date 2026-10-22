@@ -672,4 +672,140 @@ public class PackageValidatorTests
             Directory.Delete(ws, true);
         }
     }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_OlderFormatVersion_ReturnsUnsupportedOlderFormatVersion()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """{ "formatVersion": "0.0" }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.UnsupportedOlderFormatVersion, error.Code);
+        Assert.Contains("0.0", error.Message);
+        Assert.Contains("index.json", error.Path);
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("0.1.0")]
+    [InlineData("-1.0")]
+    [InlineData("01.1")]
+    public async Task ValidateArchiveAsync_MalformedFormatVersion_ReturnsInvalidFormatVersion(string malformed)
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = $$"""{ "formatVersion": "{{malformed}}" }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(DiagnosticCodes.InvalidFormatVersion, error.Code);
+        Assert.Contains(malformed, error.Message);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_SupportedVersionWithWhitespace_Succeeds()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """{ "formatVersion": " 0.1 " }"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_StructurallyInvalidDocument_WithSupportedVersion_FailsStructuralValidation()
+    {
+        var entries = new Dictionary<string, string>
+        {
+            ["index.json"] = """[ { "formatVersion": "0.1" } ]"""
+        };
+        await using var stream = TestArchiveHelper.CreateArchiveStream(entries);
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJsonShape);
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_OlderFormatVersion_ReturnsUnsupportedOlderFormatVersion()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsOlderVer_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": "0.0" }""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal(DiagnosticCodes.UnsupportedOlderFormatVersion, error.Code);
+            Assert.Contains("0.0", error.Message);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("abc")]
+    [InlineData("0.1.0")]
+    [InlineData("-1.0")]
+    public async Task ValidateWorkspaceAsync_MalformedFormatVersion_ReturnsInvalidFormatVersion(string malformed)
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsMalVer_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), $$"""{ "formatVersion": "{{malformed}}" }""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            var error = Assert.Single(result.Errors);
+            Assert.Equal(DiagnosticCodes.InvalidFormatVersion, error.Code);
+            Assert.Contains(malformed, error.Message);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_StructurallyInvalidDocument_WithSupportedVersion_Fails()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsArrayDoc_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """[ { "formatVersion": "0.1" } ]""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJsonShape);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
 }

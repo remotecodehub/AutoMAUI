@@ -10,12 +10,15 @@ public static class DiagnosticCodes
     public const string ArchiveUnreadable = "PKG002";
     public const string ArchiveEmpty = "PKG003";
 
-    // Manifest structure and minimum v0 contract
+    // Manifest structure and format versioning
     public const string MissingIndexJson = "PKG010";
     public const string InvalidIndexJson = "PKG011";
     public const string InvalidIndexJsonShape = "PKG012";
     public const string MissingFormatVersion = "PKG013";
     public const string UnsupportedFormatVersion = "PKG014";
+    public const string UnsupportedFutureFormatVersion = UnsupportedFormatVersion;
+    public const string InvalidFormatVersion = "PKG015";
+    public const string UnsupportedOlderFormatVersion = "PKG016";
 
     // Path safety and normalization
     public const string UnsafePathAbsolute = "PKG020";

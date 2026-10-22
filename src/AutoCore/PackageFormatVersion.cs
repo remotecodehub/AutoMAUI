@@ -2,7 +2,8 @@ namespace AutoCore;
 
 /// <summary>
 /// Defines supported format versions for the portable AutoMAUI automation package container.
-/// Note: Format version identifies the ZIP/manifest format and is distinct from the AutoSharp application version.
+/// Note: Format version identifies the ZIP/manifest format and is distinct from the AutoSharp application version,
+/// the execution runtime version, and the service contract version.
 /// </summary>
 public static class PackageFormatVersion
 {
@@ -18,7 +19,6 @@ public static class PackageFormatVersion
 
     /// <summary>
     /// The set of recognized and supported format versions in this runtime.
-    /// Full migration and multi-version compatibility policies are defined in Issue #16.
     /// </summary>
     public static readonly IReadOnlySet<string> SupportedVersions = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -30,5 +30,14 @@ public static class PackageFormatVersion
     /// </summary>
     public static bool IsSupported(string? version) =>
         !string.IsNullOrWhiteSpace(version) && SupportedVersions.Contains(version.Trim());
+
+    /// <summary>
+    /// Evaluates the compatibility of the declared format version against current runtime capabilities.
+    /// </summary>
+    public static PackageFormatCompatibilityResult CheckCompatibility(
+        string? version,
+        IEnumerable<IPackageFormatMigrator>? migrators = null,
+        string? path = null) =>
+        PackageFormatPolicy.CheckCompatibility(version, SupportedVersions, migrators, path);
 }
 

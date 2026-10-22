@@ -4,11 +4,12 @@ on:
   push:
     branches:
       - main
-      - feature/pavimentation
-      - feature/abstractions
+      - feature/format-versioning
   pull_request:
-    branches:
-      - main
+    types:
+      - opened
+      - reopened
+      - synchronize
   workflow_dispatch:
 
 permissions:
@@ -24,10 +25,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up .NET SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
@@ -172,49 +173,132 @@ jobs:
       - name: Generate Report
         if: always()
         shell: pwsh
+        env:
+          TEST_RESULTS_DIR: ${{ env.TEST_RESULTS_DIR }}
         run: |
           $resultsDir = $env:TEST_RESULTS_DIR
           $reportDir = Join-Path $resultsDir 'Report'
           $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter 'coverage.cobertura*.xml' -File -Recurse -ErrorAction SilentlyContinue)
+
           if ($coverageFiles.Count -eq 0) {
-            '## Coverage report`n`nNo Cobertura coverage XML was produced by the test run.' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
-            Write-Warning "No coverage.cobertura*.xml files found under $resultsDir."
-            exit 0
+              "## Coverage report`n`nReportGenerator was not run because no Cobertura coverage XML was produced by the test run." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+              Write-Error "No coverage.cobertura*.xml files found under $resultsDir."
+              exit 1
           }
+
           $reports = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
           New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+
           dotnet tool run reportgenerator "-reports:$reports" "-targetdir:$reportDir" '-reporttypes:MarkdownSummary;TextSummary' '-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;'
-          if ($LASTEXITCODE -ne 0) { throw "ReportGenerator failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { 
+              Write-Error "ReportGenerator failed with exit code $LASTEXITCODE."
+              exit $LASTEXITCODE 
+          }
+
           foreach ($name in @('Summary.md', 'Summary.txt')) {
-            $reportPath = Join-Path $reportDir $name
-            if (-not (Test-Path $reportPath)) { throw "Expected ReportGenerator output was not produced: $reportPath" }
+              $reportPath = Join-Path $reportDir $name
+              if (-not (Test-Path $reportPath)) { throw "Expected ReportGenerator output was not produced: $reportPath" }
+              Write-Host "Generated report: $reportPath"
           }
 
       - name: Append test and coverage reports to GitHub Summary
         if: always()
         shell: pwsh
+        env:
+          TEST_RESULTS_DIR: ${{ env.TEST_RESULTS_DIR }}
         run: |
           $summaryFile = $env:GITHUB_STEP_SUMMARY
           $resultsDir = $env:TEST_RESULTS_DIR
           $markdownReport = Join-Path $resultsDir 'Report/Summary.md'
+          $textReport = Join-Path $resultsDir 'Report/Summary.txt'
           $trxFiles = @(Get-ChildItem -Path $resultsDir -Filter '*.trx' -File -Recurse -ErrorAction SilentlyContinue)
           $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter 'coverage.cobertura*.xml' -File -Recurse -ErrorAction SilentlyContinue)
+
           Add-Content -Path $summaryFile -Value "`n## Test and coverage artifacts`n"
           Add-Content -Path $summaryFile -Value "- TRX files found: $($trxFiles.Count)"
           Add-Content -Path $summaryFile -Value "- Cobertura files found: $($coverageFiles.Count)"
-          if (Test-Path $markdownReport) { Add-Content -Path $summaryFile -Value "`n$(Get-Content -Raw $markdownReport)" }
+
+          if ($coverageFiles.Count -gt 0) {
+              $totalLines = 0
+              $coveredLines = 0
+              $totalBranches = 0
+              $coveredBranches = 0
+              $totalMethodsCount = 0
+              $coveredMethodsCount = 0
+
+              foreach ($covFile in $coverageFiles) {
+                  [xml]$covXml = Get-Content $covFile.FullName
+                  $totalLines += [int]$covXml.coverage.'lines-valid'
+                  $coveredLines += [int]$covXml.coverage.'lines-covered'
+                  $totalBranches += [int]$covXml.coverage.'branches-valid'
+                  $coveredBranches += [int]$covXml.coverage.'branches-covered'
+
+                  $allMethods = @($covXml.SelectNodes("//method"))
+                  $totalMethodsCount += $allMethods.Count
+                  $coveredMethodsCount += @($allMethods | Where-Object {
+                      $lines = $_.SelectNodes("lines/line")
+                      ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
+                  }).Count
+              }
+
+              $linePct = if ($totalLines -gt 0) { [math]::Round(($coveredLines / $totalLines) * 100, 2) } else { 0 }
+              $branchPct = if ($totalBranches -gt 0) { [math]::Round(($coveredBranches / $totalBranches) * 100, 2) } else { 0 }
+              $methodPct = if ($totalMethodsCount -gt 0) { [math]::Round(($coveredMethodsCount / $totalMethodsCount) * 100, 2) } else { 0 }
+
+              Add-Content -Path $summaryFile -Value "`n### Coverage Metrics Summary`n"
+              Add-Content -Path $summaryFile -Value "| Metric | Covered | Total | Coverage |"
+              Add-Content -Path $summaryFile -Value "| :--- | :--- | :--- | :--- |"
+              Add-Content -Path $summaryFile -Value "| **Line Coverage** | $coveredLines | $totalLines | **$linePct%** |"
+              Add-Content -Path $summaryFile -Value "| **Branch Coverage** | $coveredBranches | $totalBranches | **$branchPct%** |"
+              Add-Content -Path $summaryFile -Value "| **Method Coverage** | $coveredMethodsCount | $totalMethodsCount | **$methodPct%** |"
+
+              Add-Content -Path $summaryFile -Value "`n#### Assembly Coverage Breakdown`n"
+              Add-Content -Path $summaryFile -Value "| Assembly | Line Coverage | Branch Coverage | Method Coverage |"
+              Add-Content -Path $summaryFile -Value "| :--- | :--- | :--- | :--- |"
+              foreach ($covFile in $coverageFiles) {
+                  [xml]$covXml = Get-Content $covFile.FullName
+                  foreach ($pkg in $covXml.SelectNodes("//package")) {
+                      $pLinePct = [math]::Round(([double]$pkg.GetAttribute('line-rate')) * 100, 1)
+                      $pBranchPct = [math]::Round(([double]$pkg.GetAttribute('branch-rate')) * 100, 1)
+                      $pMethods = @($pkg.SelectNodes(".//method"))
+                      $pCovMethods = @($pMethods | Where-Object {
+                          $lines = $_.SelectNodes("lines/line")
+                          ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
+                      })
+                      $pMethodPct = if ($pMethods.Count -gt 0) { [math]::Round(($pCovMethods.Count / $pMethods.Count) * 100, 1) } else { 0 }
+                      Add-Content -Path $summaryFile -Value "| **$($pkg.name)** | $pLinePct% | $pBranchPct% | $pMethodPct% |"
+                  }
+              }
+          }
+
+          if (Test-Path $markdownReport) { 
+              Add-Content -Path $summaryFile -Value "`n## ReportGenerator Details`n"
+              Get-Content -Path $markdownReport -Raw | Add-Content -Path $summaryFile 
+          } else { 
+              Add-Content -Path $summaryFile -Value "`nCoverage Markdown report was not generated: $markdownReport" 
+          }
+
+          if (Test-Path $textReport) {
+              Add-Content -Path $summaryFile -Value "`n<details><summary>Coverage report (text)</summary>`n"
+              Add-Content -Path $summaryFile -Value "`n``````text"
+              Get-Content -Path $textReport | Add-Content -Path $summaryFile
+              Add-Content -Path $summaryFile -Value '``````'
+              Add-Content -Path $summaryFile -Value '</details>'
+          }
 
       - name: Publish Test Summary
+        uses: dorny/test-reporter@v3
         if: always()
-        uses: test-summary/action@v2
         with:
-          paths: |
-            ${{ env.TEST_RESULTS_DIR }}/**/*.trx
+          name: 'Results'
+          path: 'TestResults/*.trx'
+          reporter: 'dotnet-trx'
+          fail-on-error: 'false'
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: test-results-${{ github.run_number }}
-          path: ${{ env.TEST_RESULTS_DIR }}
-          if-no-files-found: warn
+          name: test-results
+          path: TestResults/**
+          if-no-files-found: error
