@@ -112,7 +112,7 @@ public class ServicePackageValidatorTests
         var nuspec = ServicePackageTestHelper.CreateValidNuspec("NoImplService", "1.0.0");
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/NoImplService.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/NoImplService.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("NoImplService", nuspec, files);
@@ -129,7 +129,7 @@ public class ServicePackageValidatorTests
         var nuspec = ServicePackageTestHelper.CreateValidNuspec("UnsupportedContractPackage", "1.0.0");
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/UnsupportedContractPackage.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/UnsupportedContractPackage.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("UnsupportedContractPackage", nuspec, files);
@@ -152,7 +152,7 @@ public class ServicePackageValidatorTests
         var nuspec = ServicePackageTestHelper.CreateValidNuspec("LegacyPackage", "1.0.0", targetFramework: "net472");
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net472/LegacyPackage.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net472/LegacyPackage.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("LegacyPackage", nuspec, files);
@@ -186,7 +186,7 @@ public class ServicePackageValidatorTests
         var nuspec = ServicePackageTestHelper.CreateValidNuspec("NoSdkDepPackage", "1.0.0", includeSdkDependency: false);
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/NoSdkDepPackage.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/NoSdkDepPackage.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("NoSdkDepPackage", nuspec, files);
@@ -315,7 +315,7 @@ public class ServicePackageValidatorTests
 
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/ConflictPackage.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/ConflictPackage.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("ConflictPackage", nuspec, files);
@@ -338,7 +338,7 @@ public class ServicePackageValidatorTests
 
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/BadDepPackage.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/BadDepPackage.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("BadDepPackage", nuspec, files);
@@ -371,7 +371,7 @@ public class ServicePackageValidatorTests
         var nuspec = ServicePackageTestHelper.CreateValidNuspec("DupActionPackage", "1.0.0");
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/DupActionPackage.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/DupActionPackage.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("DupActionPackage", nuspec, files);
@@ -388,7 +388,7 @@ public class ServicePackageValidatorTests
         var nuspec = ServicePackageTestHelper.CreateValidNuspec("LimitsPackage", "1.0.0");
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/LimitsPackage.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/LimitsPackage.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("LimitsPackage", nuspec, files);
@@ -410,7 +410,7 @@ public class ServicePackageValidatorTests
         var nuspec = ServicePackageTestHelper.CreateValidNuspec("PackageNameDifferentFromService", "1.0.0");
         var files = new Dictionary<string, byte[]>
         {
-            ["lib/net10.0/PackageNameDifferentFromService.dll"] = ServicePackageTestHelper.GetValidSampleAssemblyBytes()
+            ["lib/net10.0/PackageNameDifferentFromService.dll"] = ServicePackageTestHelper.GetCurrentAssemblyBytes()
         };
 
         using var stream = ServicePackageTestHelper.CreatePackageStream("PackageNameDifferentFromService", nuspec, files);
@@ -421,7 +421,7 @@ public class ServicePackageValidatorTests
 
         var result = _validator.Validate(stream, options);
 
-        // Service has Id "text-service", package has Id "PackageNameDifferentFromService"
+        // Service has Id "valid-test-service", package has Id "PackageNameDifferentFromService"
         Assert.Contains(result.Warnings, w => w.Code == ServicePackageDiagnosticCodes.InconsistentServiceIdentity);
     }
 
@@ -454,6 +454,10 @@ public class ServicePackageValidatorTests
     {
         var repoRoot = ServicePackageTestHelper.FindRepoRoot();
         var samplePackagePath = Path.Combine(repoRoot, "artifacts", "packages", "SampleTextService.1.0.0.nupkg");
+        if (!File.Exists(samplePackagePath))
+        {
+            samplePackagePath = Path.Combine(repoRoot, "TestResults", "Packages", "SampleTextService.1.0.0.nupkg");
+        }
 
         if (File.Exists(samplePackagePath))
         {
