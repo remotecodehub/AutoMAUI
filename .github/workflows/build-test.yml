@@ -169,23 +169,22 @@ jobs:
 
               Write-Host "==> AutoPackages.ServiceStarter external consumer validation PASSED!" -ForegroundColor Green
 
+              ### AutoPackages.ServiceStarter External Consumer Validation
               if ($env:GITHUB_STEP_SUMMARY) {
                   $summary = @"
-
-### AutoPackages.ServiceStarter External Consumer Validation
-
-| Verification Step | Status | Details |
-| :--- | :--- | :--- |
-| **Template Installation** | PASS | Installed from ``templates/AutoPackages.ServiceStarter`` |
-| **Template Discovery** | PASS | Located ``autosharp-service`` via ``dotnet new list`` |
-| **External Instantiation** | PASS | Generated standalone project in clean temporary directory |
-| **Project Isolation** | PASS | 0 ProjectReferences, references ``AutoPackages.Abstractions 0.1.0`` |
-| **SDK Dependency Restore** | PASS | Restored against packaged ``AutoPackages.Abstractions.0.1.0.nupkg`` |
-| **Release Build** | PASS | Compiled with 0 errors/warnings (Release mode) |
-| **NuGet Packaging** | PASS | Produced valid ``.nupkg`` with compiled binary and documentation |
-| **Nuspec Dependency Validation** | PASS | Verified dependency on ``AutoPackages.Abstractions`` in nuspec |
-| **Template Cleanup** | PASS | Uninstalled template cleanly from runner environment |
-"@
+              
+                | Verification Step | Status | Details |
+                | :--- | :--- | :--- |
+                | **Template Installation** | PASS | Installed from ``templates/AutoPackages.ServiceStarter`` |
+                | **Template Discovery** | PASS | Located ``autosharp-service`` via ``dotnet new list`` |
+                | **External Instantiation** | PASS | Generated standalone project in clean temporary directory |
+                | **Project Isolation** | PASS | 0 ProjectReferences, references ``AutoPackages.Abstractions 0.1.0`` |
+                | **SDK Dependency Restore** | PASS | Restored against packaged ``AutoPackages.Abstractions.0.1.0.nupkg`` |
+                | **Release Build** | PASS | Compiled with 0 errors/warnings (Release mode) |
+                | **NuGet Packaging** | PASS | Produced valid ``.nupkg`` with compiled binary and documentation |
+                | **Nuspec Dependency Validation** | PASS | Verified dependency on ``AutoPackages.Abstractions`` in nuspec |
+                | **Template Cleanup** | PASS | Uninstalled template cleanly from runner environment |
+                "@
                   Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
               }
           }
