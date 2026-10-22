@@ -31,7 +31,9 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore AutoMAUI.slnx
+        run: |
+          dotnet tool restore
+          dotnet restore AutoMAUI.slnx
 
       - name: Build solution (Release)
         run: dotnet build AutoMAUI.slnx --configuration Release --no-restore
