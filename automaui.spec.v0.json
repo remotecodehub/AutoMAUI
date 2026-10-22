@@ -1,0 +1,86 @@
+{
+  "formatVersion": "0.1",
+  "name": "AutoMAUI Automation Platform",
+  "features": [
+    {
+      "id": "automation-zip",
+      "title": "Automation zip",
+      "description": "Define the portable ZIP package that represents a versioned automation workspace."
+    },
+    {
+      "id": "index-json",
+      "title": "Index JSON",
+      "description": "Define the root index.json manifest, entrypoint, metadata, dependencies, execution settings, and referenced resources."
+    },
+    {
+      "id": "automation-scripts",
+      "title": "Automation scripts",
+      "description": "Define the script representation, execution order, and references used by an automation package."
+    },
+    {
+      "id": "variables",
+      "title": "Variables and configuration",
+      "description": "Define typed automation variables, environment-backed configuration, and value propagation between nodes."
+    },
+    {
+      "id": "secrets",
+      "title": "Secrets",
+      "description": "Define secret declarations and runtime resolution without persisting secret values in automation packages."
+    },
+    {
+      "id": "assets",
+      "title": "Assets",
+      "description": "Define files and other static resources that can be packaged and referenced by automation nodes."
+    },
+    {
+      "id": "service-packages",
+      "title": "Service packages",
+      "description": "Define the AutoSharp-specific NuGet service package format and package metadata marker."
+    },
+    {
+      "id": "service-discovery",
+      "title": "Service discovery and registry",
+      "description": "Define installation, discovery, loading, registration, and hot-loading of service packages."
+    },
+    {
+      "id": "automation-graph",
+      "title": "Automation graph",
+      "description": "Define the platform-independent automation graph and node model used by the IDE and runtime."
+    },
+    {
+      "id": "type-system",
+      "title": "Type system",
+      "description": "Define supported value types and compatibility rules for connecting properties, variables, and method inputs and outputs."
+    },
+    {
+      "id": "expressions",
+      "title": "Expressions",
+      "description": "Define the expression model used to resolve values, reference variables, and evaluate automation logic."
+    },
+    {
+      "id": "execution-context",
+      "title": "Execution context",
+      "description": "Define the environment-independent runtime context supplied to automation execution."
+    },
+    {
+      "id": "execution-runtime",
+      "title": "Execution runtime",
+      "description": "Define how AutoSharp loads an automation package, resolves dependencies, builds the execution plan, and executes nodes."
+    },
+    {
+      "id": "execution-result",
+      "title": "Execution result",
+      "description": "Define the structured result model for automation runs, steps, outputs, errors, timing, and artifacts."
+    },
+    {
+      "id": "reporting",
+      "title": "Reporting",
+      "description": "Define report generation and rendering targets including console, Markdown, JSON, and CI-oriented output."
+    },
+    {
+      "id": "format-versioning",
+      "title": "Format versioning and compatibility",
+      "description": "Define versioning, compatibility, validation, and migration rules for the AutoMAUI automation format."
+    }
+  ]
+}
