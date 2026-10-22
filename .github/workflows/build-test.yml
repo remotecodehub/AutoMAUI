@@ -37,7 +37,7 @@ jobs:
         run: dotnet build AutoMAUI.slnx --configuration Release --no-restore
 
       - name: Run automated tests (Release)
-        run: dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --logger "trx;LogFileName=test-log.trx --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
+        run: dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --logger "trx;LogFileName=test-log.trx" --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
 
       - name: Generate Report
         shell: pwsh
