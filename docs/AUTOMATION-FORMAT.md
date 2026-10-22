@@ -97,13 +97,103 @@ When extracting an automation package:
    - Protection against link escapes covers Linux/macOS symbolic links and Windows NTFS directory junctions and symlinks.
    - On standard non-transactional filesystems, concurrent modifications by external processes to the target directory during extraction (TOCTOU) cannot be fully eliminated without kernel-level atomic directory locking; however, sequential ancestor and post-creation validation provides robust defense against pre-staged link attacks.
 
-## Format Versioning Boundary (Issue #16 Boundary)
+## Format Versioning and Compatibility Policy (Issue #16)
 
-- The package format version is tracked via `"formatVersion"` in `index.json` and represented by `PackageFormatVersion` in `AutoCore`.
-- The current supported version is `"0.1"`.
-- This version identifies the package and manifest format, and is strictly independent of the AutoSharp application version or NuGet service package versions.
-- Issue #1 validates that `"formatVersion"` is present and matches a recognized supported version (`"0.1"`).
-- Multi-version compatibility matrices, forward/backward version negotiation, and format migrations remain assigned to **Issue #16**.
+The automation package format establishes an explicit, deterministic, testable, and documented policy for format versioning, compatibility, validation, and migration.
+
+### Format Version String Specification
+
+1. **Syntax:** The format version declared in `index.json` under `"formatVersion"` must be a string formatted strictly as `<major>.<minor>`, where both `<major>` and `<minor>` are non-negative 32-bit integers in invariant decimal representation.
+2. **Canonical Representation:** Redundant leading zeros (e.g., `"01.0"` or `"0.01"`) are rejected to guarantee a unique canonical string representation. Valid examples: `"0.0"`, `"0.1"`, `"0.2"`, `"1.0"`, `"10.0"`.
+3. **Numerical Comparison:** Format versions are compared numerically via `PackageFormatVersionNumber`, never lexicographically (e.g., `0.9 < 0.10`, whereas lexicographic string comparison would incorrectly order `"0.9" > "0.10"`).
+4. **Baseline & Current Version:** The current default version produced and recognized by this release is `"0.1"` (`PackageFormatVersion.Current`, `PackageFormatVersion.V0_1`).
+5. **Supported Versions:** The single source of truth for supported versions is `PackageFormatVersion.SupportedVersions`, currently `{ "0.1" }`.
+
+### Architectural Independence
+
+The automation package format version identifies exclusively the serialized layout and schema of the automation package and manifest. It is strictly independent of:
+- the AutoMAUI application version;
+- the AutoSharp CLI and execution runtime version;
+- the `AutoPackages.Abstractions` NuGet SDK package version;
+- the AutoSharp service contract version (`ServiceContractVersion`, e.g. `"1.0"`);
+- individual service package / plugin NuGet versions;
+- target framework compatibility (e.g. `net10.0`).
+
+### Deterministic Version Classification
+
+When a consumer (runner or validator) evaluates an automation package or workspace, the declared format version is classified into distinct categories:
+
+| Classification | Meaning | Validation Status | Diagnostic Code | Action |
+|---|---|---|---|---|
+| **Supported** | Version is explicitly recognized in `SupportedVersions` (e.g. `"0.1"`). | **Valid** | None | Execution/validation proceeds. |
+| **Unsupported Older** | Valid version numerically precedes the minimum supported version (e.g. `"0.0"`). | **Invalid** | `PKG016: UnsupportedOlderFormatVersion` | Checked for explicit migration (`IPackageFormatMigrator`). Without an applicable migration, execution is rejected before execution. |
+| **Unsupported Future** | Valid version numerically exceeds the maximum supported version (e.g. `"0.4"` when supported are `0.1` and `0.3`). | **Invalid** | `PKG014: UnsupportedFormatVersion` | Rejected before execution. Future versions are never assumed compatible nor migrated backward. |
+| **Unsupported Intermediate** | Valid version situated numerically between supported versions (e.g. `"0.2"` when supported are `0.1` and `0.3`). | **Invalid** | `PKG017: UnsupportedIntermediateFormatVersion` | Rejected before execution. Intermediate versions are never treated as future or older, nor eligible for older migration. |
+| **Invalid / Unknown** | Version is missing, empty, non-string, or malformed syntax (e.g. `"abc"`, `"0.1.0"`, `"-1.0"`). | **Invalid** | `PKG013: MissingFormatVersion`, `PKG011: InvalidIndexJson`, or `PKG015: InvalidFormatVersion` | Rejected immediately with actionable diagnostics. |
+| **Invalid Document** | Manifest is missing, unreadable, or root is not an object. | **Invalid** | `PKG010: MissingIndexJson`, `PKG011: InvalidIndexJson`, or `PKG012: InvalidIndexJsonShape` | Structural failure takes precedence; document rejected regardless of version. |
+| **Invalid Configuration** | Consumer supported versions configuration is invalid (empty or contains malformed version strings). | **Invalid** | `PKG018: InvalidFormatVersionConfiguration` | Rejected. Distinguishes consumer configuration failure from producer package declaration. |
+
+### Handling Non-Contiguous and Custom Supported Sets
+
+A consumer may define non-contiguous supported versions (for example, supporting formats `"0.1"` and `"0.3"` while deprecating `"0.2"`). The policy deterministically handles all ranges:
+1. **Explicit Support:** Exactly matches any member of the configured set.
+2. **Older Versions:** Any valid version strictly below the minimum supported version (`< minSupported`).
+3. **Future Versions:** Any valid version strictly above the maximum supported version (`> maxSupported`).
+4. **Intermediate Versions:** Any valid version strictly between `minSupported` and `maxSupported` that is not explicitly in the supported set. Intermediate versions are never conflated with older or future versions and cannot be migrated backward.
+5. **Configuration Safety:** Supported versions configurations are strictly validated:
+   - An empty supported version set is rejected with `PKG018` and never produces false-positive compatibility.
+   - Any malformed entry in the supported versions list is rejected with `PKG018` rather than silently ignored.
+   - Duplicate entries in the supported versions list are deduplicated without altering classification semantics.
+   - Ordering of supported versions in the input collection does not affect results (numerical ordering is guaranteed).
+
+### Producer (Editor) and Consumer (Runner) Compatibility Scenarios
+
+1. **Scenario A — Same Format Version Supported:**
+   - Producer outputs `"0.1"` and Consumer supports `"0.1"`.
+   - **Result:** Format is compatible (`PackageFormatCompatibilityStatus.Supported`). The automation proceeds provided structural validation passes.
+2. **Scenario B — Future Format Version Produced:**
+   - Producer outputs a future version (e.g. `"0.2"` or `"1.0"`) exceeding the consumer's maximum supported version.
+   - **Result:** Consumer rejects the package before execution with `PKG014: UnsupportedFormatVersion`. The runner never ignores the version or attempts to execute it as `"0.1"`.
+3. **Scenario C — Older Format Version:**
+   - An automation declares an older format version preceding the consumer's minimum supported version (e.g. `"0.0"`).
+   - **Result:** System verifies whether an explicit migration is registered. If no migration exists, rejected before execution with `PKG016: UnsupportedOlderFormatVersion`. It cannot be executed as if it were already `"0.1"`.
+4. **Scenario D — Invalid Declaration:**
+   - The field `"formatVersion"` is missing, blank, non-string, or has invalid syntax.
+   - **Result:** Fails validation with structured diagnostic (`PKG013`, `PKG011`, or `PKG015`).
+5. **Scenario E — Supported Format, Structurally Invalid Document:**
+   - The document declares `"formatVersion": "0.1"`, but the JSON is corrupted or the root is an array/primitive.
+   - **Result:** Structural validation fails (`PKG011` or `PKG012`) regardless of the declared version.
+6. **Scenario F — Intermediate Format Version:**
+   - Producer outputs `"0.2"` and consumer supports `{ "0.1", "0.3" }`.
+   - **Result:** Consumer rejects the package with `PKG017: UnsupportedIntermediateFormatVersion`.
+
+### Validation Pipeline Integration
+
+- **Pre-execution Validation:** Format validation occurs before any automation execution, script evaluation, or plugin loading.
+- **Unified Rules:** Archive ZIPs and workspace directories use the exact same validation logic via `AutomationPackageValidator`.
+- **Builder Protection:** `AutomationPackageBuilder` validates workspace directories before creating ZIP archives when `ValidateBeforeBuilding` is enabled (the default), preventing creation of invalid packages.
+- **Inspection Separation:** `AutomationPackageReader` inspects raw metadata and extracts `formatVersion` without executing, modifying, or validating the package.
+
+### Migration Architecture
+
+- **Minimal Contract:** The interface `IPackageFormatMigrator` and `PackageMigrationResult` in `AutoCore` provide the standard contract for explicit, non-destructive transformations between format versions.
+- **Non-Destructive:** Migration transformations do not destructively overwrite original files or archive contents.
+- **No Speculative Migrations:** Format `"0.1"` is currently the initial format version; no artificial historical versions or converters are fabricated.
+- **Safety Rule:** Future versions can never be migrated backward to an older format. Intermediate versions cannot be treated as older migratable formats.
+
+### Diagnostic Codes Reference
+
+| Code | Name | Description |
+|---|---|---|
+| `PKG010` | `MissingIndexJson` | Root manifest `index.json` is missing or has incorrect casing. |
+| `PKG011` | `InvalidIndexJson` | Manifest contains invalid JSON or property type mismatch. |
+| `PKG012` | `InvalidIndexJsonShape` | Manifest root is not a JSON object. |
+| `PKG013` | `MissingFormatVersion` | Property `formatVersion` is missing or empty/whitespace. |
+| `PKG014` | `UnsupportedFormatVersion` | Format version is a future or unsupported version (`UnsupportedFutureFormatVersion`). |
+| `PKG015` | `InvalidFormatVersion` | Format version string is malformed or invalid syntax. |
+| `PKG016` | `UnsupportedOlderFormatVersion` | Format version is a previous version without an applicable migration. |
+| `PKG017` | `UnsupportedIntermediateFormatVersion` | Format version is an unsupported intermediate version between supported versions. |
+| `PKG018` | `InvalidFormatVersionConfiguration` | Consumer supported versions configuration is empty or contains malformed versions. |
 
 
 ## Service packages are separate from automation ZIPs

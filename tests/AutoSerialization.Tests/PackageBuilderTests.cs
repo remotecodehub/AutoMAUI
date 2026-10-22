@@ -263,4 +263,49 @@ public class PackageBuilderTests : IDisposable
         using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
         Assert.NotNull(archive.GetEntry("index.json"));
     }
+
+    [Fact]
+    public async Task BuildFromDirectoryAsync_FutureFormatVersion_ThrowsPackageValidationException()
+    {
+        File.WriteAllText(Path.Combine(_testWorkspaceDir, "index.json"), """{ "formatVersion": "99.0" }""");
+        var builder = new AutomationPackageBuilder();
+
+        await using var ms = new MemoryStream();
+        var ex = await Assert.ThrowsAsync<PackageValidationException>(async () =>
+        {
+            await builder.BuildFromDirectoryAsync(_testWorkspaceDir, ms);
+        });
+
+        Assert.Contains(ex.ValidationResult.Errors, e => e.Code == DiagnosticCodes.UnsupportedFormatVersion);
+    }
+
+    [Fact]
+    public async Task BuildFromDirectoryAsync_OlderFormatVersion_ThrowsPackageValidationException()
+    {
+        File.WriteAllText(Path.Combine(_testWorkspaceDir, "index.json"), """{ "formatVersion": "0.0" }""");
+        var builder = new AutomationPackageBuilder();
+
+        await using var ms = new MemoryStream();
+        var ex = await Assert.ThrowsAsync<PackageValidationException>(async () =>
+        {
+            await builder.BuildFromDirectoryAsync(_testWorkspaceDir, ms);
+        });
+
+        Assert.Contains(ex.ValidationResult.Errors, e => e.Code == DiagnosticCodes.UnsupportedOlderFormatVersion);
+    }
+
+    [Fact]
+    public async Task BuildFromDirectoryAsync_MalformedFormatVersion_ThrowsPackageValidationException()
+    {
+        File.WriteAllText(Path.Combine(_testWorkspaceDir, "index.json"), """{ "formatVersion": "abc" }""");
+        var builder = new AutomationPackageBuilder();
+
+        await using var ms = new MemoryStream();
+        var ex = await Assert.ThrowsAsync<PackageValidationException>(async () =>
+        {
+            await builder.BuildFromDirectoryAsync(_testWorkspaceDir, ms);
+        });
+
+        Assert.Contains(ex.ValidationResult.Errors, e => e.Code == DiagnosticCodes.InvalidFormatVersion);
+    }
 }

@@ -434,12 +434,18 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                         "Property 'formatVersion' in 'index.json' cannot be empty or whitespace.",
                         sourcePath);
                 }
-                else if (!PackageFormatVersion.IsSupported(versionStr))
+                else
                 {
-                    result.AddError(
-                        DiagnosticCodes.UnsupportedFormatVersion,
-                        $"Automation package formatVersion '{versionStr}' is not supported. Supported versions: {string.Join(", ", PackageFormatVersion.SupportedVersions)}.",
+                    var compat = PackageFormatPolicy.CheckCompatibility(
+                        versionStr,
+                        options.SupportedVersions,
+                        options.Migrators,
                         sourcePath);
+
+                    if (!compat.IsCompatible && compat.Diagnostic != null)
+                    {
+                        result.AddDiagnostic(compat.Diagnostic);
+                    }
                 }
             }
         }

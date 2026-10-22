@@ -56,7 +56,7 @@ Package load/unload must have explicit lifecycle rules. Assembly isolation and u
 
 ### AutoSerialization
 
-AutoSerialization owns the ZIP layout, `index.json` schema, graph serialization, schema validation, and compatibility checks. Serialization must not depend on Cytoscape UI state.
+AutoSerialization owns the ZIP layout, `index.json` manifest validation, format versioning and compatibility enforcement, and graph serialization. Format versioning is strictly independent of runtime, application, and plugin NuGet versions; format compatibility is verified deterministically prior to execution. Serialization must not depend on Cytoscape UI state.
 
 ### AutoReporting
 

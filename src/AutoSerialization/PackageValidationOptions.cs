@@ -47,5 +47,16 @@ public sealed class PackageValidationOptions
     /// Default is true.
     /// </summary>
     public bool ValidateFormatVersion { get; init; } = true;
+
+    /// <summary>
+    /// Explicit set of supported format versions for this validation run.
+    /// If null, defaults to <see cref="AutoCore.PackageFormatVersion.SupportedVersions"/>.
+    /// </summary>
+    public IReadOnlySet<string>? SupportedVersions { get; init; }
+
+    /// <summary>
+    /// Optional format migrators available during validation.
+    /// </summary>
+    public IReadOnlyList<AutoCore.IPackageFormatMigrator>? Migrators { get; init; }
 }
 
