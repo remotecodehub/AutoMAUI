@@ -1,0 +1,134 @@
+# AutoMAUI Architecture
+
+## Purpose
+
+AutoMAUI is a visual authoring environment for portable automations. AutoSharp is the independent .NET CLI/runtime that executes an automation package. The platform must remain cloud- and CI-provider-agnostic: GitHub Actions, Azure DevOps, GitLab CI, Jenkins, local machines, and future runners are adapters around AutoSharp rather than execution engines embedded in the product.
+
+## Architectural principles
+
+- **Portable artifact:** an automation is distributed as a ZIP whose root contains `index.json` and all required automation-owned files.
+- **Runtime separation:** AutoMAUI authors and manages automations; AutoSharp loads and executes them.
+- **Extensible capabilities:** automation actions are supplied by NuGet service packages, not hardcoded into AutoSharp or the IDE.
+- **Canonical model:** a platform-independent automation graph/AST is the source of truth. Cytoscape is only the visual editor and renderer.
+- **Provider neutrality:** secrets, environment configuration, package feeds, logging, and CI integration are exposed through contracts with provider-specific adapters.
+- **Structured results:** execution produces a stable result model; console, Markdown, JSON, and CI reports are renderers of that model.
+- **Versioned contracts:** package format, graph schema, service-package metadata, and runtime contracts must be versioned and validated.
+- **Security by explicit trust:** service packages execute code. Package sources and installed packages must be visible to the user; secrets must never be serialized as values into automation artifacts.
+
+## Main components
+
+### AutoMAUI
+
+The .NET MAUI Blazor Hybrid application is the IDE and repository manager. It provides:
+- automation creation and editing;
+- a MudBlazor UI and Cytoscape-based graph designer;
+- service package feed configuration and package discovery;
+- repository and automation ZIP lifecycle;
+- local execution orchestration through AutoSharp;
+- display of execution status, logs, and reports.
+
+The UI must not become the canonical automation format or duplicate the runtime's execution logic.
+
+### AutoSharp
+
+AutoSharp is a .NET CLI entry point for validating and executing automation ZIP files. It should be usable locally and from CI/container environments without starting the MAUI application. Its responsibilities include:
+- validate the archive and `index.json`;
+- resolve declared service-package dependencies from configured NuGet feeds;
+- load service packages and register their capabilities;
+- deserialize and validate the automation graph;
+- construct an execution plan and execute it;
+- produce a structured execution result and requested reports;
+- return meaningful process exit codes for success, failure, invalid input, and runtime errors.
+
+### AutoCore
+
+AutoCore contains shared, platform-independent domain contracts: graph/node/edge models, type definitions, expression contracts, service metadata contracts, execution contracts, and validation abstractions. It must not depend on MAUI, MudBlazor, Cytoscape, a CI provider, or a specific secrets provider.
+
+### AutoRuntime
+
+AutoRuntime executes a validated automation. It owns the execution context, variable scope, expression evaluation integration, node scheduling, service invocation, cancellation, timeouts, and runtime events. It consumes service abstractions and should not depend on UI projects.
+
+### AutoPackages
+
+AutoPackages discovers, restores, validates, loads, registers, unloads, and removes AutoSharp service packages. Service packages are NuGet packages explicitly marked as AutoSharp service packages through a documented marker/metadata contract and a shared marker library. Ordinary NuGet packages must not appear as service packages in the IDE browser.
+
+Package load/unload must have explicit lifecycle rules. Assembly isolation and unloadability should be considered; do not claim safe unloading unless dependency and static-reference behavior is tested. Treat packages as executable code and make trust/source information visible.
+
+### AutoSerialization
+
+AutoSerialization owns the ZIP layout, `index.json` schema, graph serialization, schema validation, and compatibility checks. Serialization must not depend on Cytoscape UI state.
+
+### AutoReporting
+
+AutoReporting converts the structured execution result into output formats such as console text, Markdown, JSON, and CI-oriented formats. Report generation must not own execution decisions.
+
+## Service package model
+
+A service package provides categories of automation capabilities. Public service methods and properties are described by metadata so the IDE can display them as graph elements and the runtime can invoke them consistently.
+
+- Methods with no return value are action nodes.
+- Methods with a return value expose an output port.
+- Method parameters are inputs that may be literals, expressions, variables, or values produced by connected nodes.
+- Properties and variables participate in the same type-checked value flow where appropriate.
+- The graph stores stable service/type/member identifiers, not UI component identifiers.
+- Service package identity, version, source feed, and compatibility metadata are declared in the automation manifest.
+
+The shared service contract library is referenced by service packages and the runtime. Adding a package must not require recompiling AutoSharp for every new service. Runtime discovery and registration must be based on the explicit contract, not arbitrary reflection over every installed assembly.
+
+## Execution lifecycle
+
+1. Open and validate the automation ZIP.
+2. Read `index.json` and check format/runtime compatibility.
+3. Resolve configuration, assets, and secret declarations without embedding secret values in the ZIP.
+4. Restore and validate the declared service packages from configured feeds.
+5. Load/register service capabilities.
+6. Deserialize and validate the canonical graph, including node/member references and type-compatible connections.
+7. Build an execution plan and run nodes according to graph dependencies and defined control-flow rules.
+8. Capture logs, outputs, errors, timing, cancellation, and artifacts in a structured execution result.
+9. Render reports and return a process exit code.
+
+Failure at any stage must produce actionable diagnostics and must not be reported as a successful run.
+
+## Repository and local configuration
+
+AutoMAUI stores application-level configuration under `$HOME/.automaui/`:
+
+```text
+$HOME/.automaui/
+├── repositories/
+├── packages/
+├── cache/
+├── settings/
+│   └── automaui.db3
+└── logs/
+```
+
+- `repositories/`: local working copies of automation repositories.
+- `packages/`: installed or staged service packages, subject to the package manager's ownership rules.
+- `cache/`: disposable package and metadata caches.
+- `settings/automaui.db3`: SQLite application settings, feed configuration, and user preferences.
+- `logs/`: AutoMAUI application and tool orchestration logs.
+
+Execution logs and run artifacts that belong to a repository should be stored under that repository's `logs/` directory, with appropriate retention and ignore rules. Never store secret values in settings logs or execution reports.
+
+GitHub repository authentication should use the user's existing authenticated Git environment (for example, GitHub CLI and Git credential helpers); do not store GitHub tokens in repository files. Other Git hosts should work through normal Git credentials.
+
+## CI and cloud adapters
+
+A CI adapter should:
+1. obtain the automation artifact or checkout;
+2. provide environment variables, secrets, feed credentials, and required assets through the host's secure mechanisms;
+3. invoke AutoSharp with explicit inputs;
+4. preserve the process exit code;
+5. upload structured results and reports as CI artifacts.
+
+The core runtime must not contain GitHub Actions-specific behavior. GitHub Actions is one adapter among several.
+
+## Security boundaries
+
+- Secret declarations may be serialized; secret values must be resolved at runtime and excluded from ZIPs, source control, logs, and reports by default.
+- Service packages are executable code. Feed identity, package identity/version, and trust status should be visible and validated.
+- Avoid executing scripts or package code during archive inspection or validation.
+- Validate archive paths to prevent traversal, enforce reasonable size limits, and avoid extracting files outside the intended workspace.
+- Make cancellation, timeouts, and failures observable.
+- Document which operations execute untrusted code and which credentials are exposed to a run.
