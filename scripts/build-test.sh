@@ -46,7 +46,7 @@ COVERAGE_REPORTS=$(echo "$COVERAGE_FILES" | paste -sd ';' -)
 # 7. Generate aggregated report
 echo "==> Generating aggregated coverage report..."
 mkdir -p "$REPORT_DIR"
-dotnet tool run reportgenerator "-reports:$COVERAGE_REPORTS" "-targetdir:$REPORT_DIR" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;"
+dotnet tool run reportgenerator "-reports:$COVERAGE_REPORTS" "-targetdir:$REPORT_DIR" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages*;+AutoPackages.Abstractions*;"
 
 # 8. Package public SDK and build/pack sample service
 echo "==> Packaging SDK and validating sample service..."

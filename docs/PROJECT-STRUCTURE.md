@@ -25,23 +25,24 @@ AutoMAUI/
 │   └── build-test.sh                 # Local build & test script (Bash)
 ├── src/
 │   ├── AutoCore/                     # [IMPLEMENTED] Shared domain contracts & diagnostics
+│   ├── AutoPackages/                 # [IMPLEMENTED] NuGet service package inspection & contract validation
 │   ├── AutoPackages.Abstractions/    # [IMPLEMENTED] Public service SDK & plugin authoring abstractions
 │   ├── AutoSerialization/            # [IMPLEMENTED] ZIP packaging, validation, extraction
 │   ├── AutoRuntime/                  # [PLANNED] Execution runtime & scheduling
-│   ├── AutoPackages/                 # [PLANNED] NuGet service package discovery & loading
 │   ├── AutoReporting/                # [PLANNED] Result reporting
 │   ├── AutoSharp/                    # [PLANNED] CLI runner
 │   └── AutoMAUI/                     # [PLANNED] MAUI Blazor Hybrid IDE components
 ├── templates/
 │   └── AutoPackages.ServiceStarter/  # [IMPLEMENTED] Official starter project & dotnet new template
 └── tests/
+    ├── AutoPackages.Tests/           # [IMPLEMENTED] Service package inspection & validation tests
     ├── AutoPackages.Abstractions.Tests/ # [IMPLEMENTED] Contract, packaging, and independence tests
     └── AutoSerialization.Tests/      # [IMPLEMENTED] xUnit.v3 unit & integration tests
 ```
 
 ## Component Status and Responsibilities
 
-### Implemented Components (Issue #1, Issue #2, Issue #16, and Issue #17)
+### Implemented Components (Issue #1, Issue #2, Issue #7, Issue #16, and Issue #17)
 
 - **`AutoCore`** (`src/AutoCore/`)
   - Target Framework: `net10.0`.
@@ -52,10 +53,17 @@ AutoMAUI/
   - Package ID: `AutoPackages.Abstractions`.
   - Responsibilities: Public SDK and contract definitions for third-party service plugins. Defines the explicit service marker (`[AutoSharpService]`), action and property attributes (`[AutoSharpAction]`, `[AutoSharpParameter]`, `[AutoSharpOutput]`, `[AutoSharpProperty]`), capability descriptors, platform-independent type descriptors (`PublicTypeDescriptor`), service-facing execution context interfaces (`IServiceExecutionContext`), service contract versioning (`ServiceContractVersion`), and deterministic contract validation (`ServiceContractValidator`).
   - Dependencies: Zero project dependencies; independent of private runtime and UI assemblies.
+- **`AutoPackages`** (`src/AutoPackages/`)
+  - Target Framework: `net10.0`.
+  - Responsibilities: Service package format validation and static inspection (Issue #7). Recognizes, inspects, and validates NuGet service packages (`.nupkg`) without executing plugin code; parses `.nuspec` manifests, enforces package identity/version naming rules, verifies target framework compatibility (`net10.0`), validates declared dependencies, and statically inspects compiled assemblies via ECMA-335 metadata (`PEReader`/`MetadataReader`) to extract `ServiceDescriptor` models and enforce service contract compliance via `ServiceContractValidator`. Distinguishes ordinary NuGet packages (`NotAServicePackage`) from invalid or incompatible service packages.
+  - Dependencies: `AutoCore`, `AutoPackages.Abstractions`.
 - **`AutoSerialization`** (`src/AutoSerialization/`)
   - Target Framework: `net10.0`.
   - Responsibilities: Automation manifest domain models and JSON schema (`AutomationManifest`, `index.schema.v0.1.json`), manifest serialization and converter pipeline (`AutomationManifestSerializer`), standalone and package-level manifest validation (`AutomationManifestValidator`, `AutomationPackageValidator`), dependency specification and version range checking (`PackageVersionRangeHelper`), ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
   - Dependencies: References `AutoCore`. Built-in `System.IO.Compression` and `System.Text.Json`.
+- **`AutoPackages.Tests`** (`tests/AutoPackages.Tests/`)
+  - Target Framework: `net10.0`.
+  - Responsibilities: Unit and behavioral tests for service package validation, static assembly inspection without code execution, ordinary NuGet package classification, target framework compatibility, malformed metadata detection, dependency validation, and sample package verification.
 - **`AutoPackages.Abstractions.Tests`** (`tests/AutoPackages.Abstractions.Tests/`)
   - Target Framework: `net10.0`.
   - Responsibilities: Contract compliance tests, metadata reflection and validation tests, execution context double tests, public type descriptor tests, packaging tests, and external-consumer independence tests.
@@ -71,7 +79,7 @@ AutoMAUI/
 ### Planned Components (Subsequent Issues)
 
 - **`AutoRuntime`** — execution engine, variables, execution context, scheduling, cancellation, timeouts, and invocation of registered services.
-- **`AutoPackages`** — NuGet feed integration, service package discovery and restore, marker validation, service registry, and package loading lifecycle.
+- **`AutoPackages` (follow-up in Issue #8)** — NuGet feed integration, service package discovery, cache management, download/restore, and runtime assembly loading lifecycle.
 - **`AutoReporting`** — report renderers for console, Markdown, JSON, and CI-oriented formats.
 - **`AutoSharp`** — CLI host and command parsing; composes the shared projects and exposes validation/execution commands.
 - **`AutoMAUI.*`** — IDE-facing projects (.NET MAUI Blazor Hybrid host, package browser, designer, graph renderer, and repository manager).

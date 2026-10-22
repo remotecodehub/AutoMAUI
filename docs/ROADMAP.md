@@ -15,7 +15,7 @@ The order is dependency-driven, not numeric:
 2. [Issue #16 — Format versioning and compatibility](https://github.com/remotecodehub/AutoMAUI/issues/16) — **implemented / closed**
 3. [Issue #2 — Index JSON](https://github.com/remotecodehub/AutoMAUI/issues/2) — **implemented on `feature/index-json`; ready for review**
 4. [Issue #17 — AutoPackages.Abstractions and plugin authoring](https://github.com/remotecodehub/AutoMAUI/issues/17) — **implemented / closed; prerequisite delivered**
-5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7)
+5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented on `feature/service-packages`; ready for review**
 6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3)
 7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9)
 8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10)
@@ -125,18 +125,18 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #7 — Service packages
 
-**Status:** Open.
+**Status:** Implemented on `feature/service-packages`; ready for review.
 
-- [ ] Define the explicit service-package marker/metadata contract using #17's public SDK; do not introduce a competing marker/base contract.
-- [ ] Define package identity/version, target framework/runtime compatibility, service-contract version, and dependency conventions.
-- [ ] Define how service capabilities and type/member metadata are exposed to the designer/runtime.
-- [ ] Add validation and diagnostics for missing/invalid markers, incompatible contracts/frameworks, and dependency conflicts.
-- [ ] Provide a minimal SDK-authored sample package without private AutoMAUI implementation references.
-- [ ] Add tests for valid services, ordinary NuGet libraries, malformed metadata, and incompatible packages.
+- [x] Define the explicit service-package marker/metadata contract using #17's public SDK; do not introduce a competing marker/base contract.
+- [x] Define package identity/version, target framework/runtime compatibility, service-contract version, and dependency conventions.
+- [x] Define how service capabilities and type/member metadata are exposed to the designer/runtime.
+- [x] Add validation and diagnostics for missing/invalid markers, incompatible contracts/frameworks, and dependency conflicts.
+- [x] Provide a minimal SDK-authored sample package without private AutoMAUI implementation references.
+- [x] Add tests for valid services, ordinary NuGet libraries, malformed metadata, and incompatible packages.
 
-**Blocking dependencies:** #17's SDK contract is already available.
+**Blocking pending work:** None identified for Issue #7; acceptance criteria and regression suites are satisfied locally (409/409 automated tests passing). Validation of the GitHub Actions Step Summary output remains pending user review and remote `workflow_dispatch` execution.
 
-**Non-blocking follow-up:** Discovery, feed restore, caching, and loading belong to #8; actual invocation belongs to #13.
+**Non-blocking follow-up:** Discovery, feed restore, caching, and loading belong to #8; actual runtime invocation belongs to #13. Do not pull those runtime behaviors into package validation.
 
 ### Issue #3 — Automation scripts
 

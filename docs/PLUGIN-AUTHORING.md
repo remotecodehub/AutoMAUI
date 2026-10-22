@@ -240,5 +240,5 @@ dotnet nuget push ./artifacts/packages/MyCompany.TextService.1.0.0.nupkg --sourc
 1. **Executable Code:** Service plugins contain compiled .NET assemblies and execute arbitrary code. They do not run inside a restricted sandbox.
 2. **Credential Safety:** Never store NuGet API keys, feed credentials, or secrets in plugin assemblies, automation ZIPs, or package metadata.
 3. **Safe Path Enforcement:** Services should always resolve workspace paths using `IServiceExecutionContext.ResolveWorkspacePath` to avoid directory traversal.
-4. **Current Status & Scope:** Issue #17 establishes the authoring SDK, starter template, sample package, and public contract validation. Runtime feed restoration (Issue #8), manifest dependency declarations (Issue #2), service package validation (Issue #7), and execution lifecycle (Issue #13) are assigned to subsequent issues.
+4. **Current Status & Scope:** Issue #17 establishes the authoring SDK, starter template, sample package, and public contract validation. Issue #7 establishes service package inspection and validation without code execution (`ServicePackageValidator`). Runtime feed restoration and caching (Issue #8) and execution lifecycle (Issue #13) are assigned to subsequent issues.
 

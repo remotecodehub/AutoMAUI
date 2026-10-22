@@ -65,7 +65,7 @@ try {
     Write-Host "==> Generating aggregated coverage report..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
     $reportsArg = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
-    dotnet tool run reportgenerator "-reports:$reportsArg" "-targetdir:$reportDir" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;"
+    dotnet tool run reportgenerator "-reports:$reportsArg" "-targetdir:$reportDir" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages*;+AutoPackages.Abstractions*;"
     if ($LASTEXITCODE -ne 0) {
         Write-Error "ReportGenerator failed with exit code $LASTEXITCODE"
         exit $LASTEXITCODE
