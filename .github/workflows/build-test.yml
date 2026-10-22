@@ -182,8 +182,7 @@ jobs:
                 | **Release Build** | PASS | Compiled with 0 errors/warnings (Release mode) |
                 | **NuGet Packaging** | PASS | Produced valid ``.nupkg`` with compiled binary and documentation |
                 | **Nuspec Dependency Validation** | PASS | Verified dependency on ``AutoPackages.Abstractions`` in nuspec |
-                | **Template Cleanup** | PASS | Uninstalled template cleanly from runner environment |
-                "@
+                | **Template Cleanup** | PASS | Uninstalled template cleanly from runner environment |"
                 Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
               }
           }
