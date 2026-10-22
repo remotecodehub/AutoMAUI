@@ -101,5 +101,18 @@ public class PackagePathHelperTests
         Assert.Null(normalized);
         Assert.Contains(diagnostics, d => d.Code == DiagnosticCodes.UnsafePathInvalidSegment);
     }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("automation/", true)]
+    [InlineData(@"automation\", true)]
+    [InlineData("automation/graph.json", false)]
+    [InlineData("README.md", false)]
+    public void IsDirectoryEntry_IdentifiesDirectoriesCorrectly(string? raw, bool expected)
+    {
+        bool isDir = PackagePathHelper.IsDirectoryEntry(raw!);
+        Assert.Equal(expected, isDir);
+    }
 }
 

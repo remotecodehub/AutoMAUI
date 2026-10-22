@@ -160,5 +160,103 @@ public class PackageExtractorTests : IDisposable
         string updated = await File.ReadAllTextAsync(Path.Combine(_destDir, "index.json"));
         Assert.Contains("\"formatVersion\": \"0.1\"", updated);
     }
+
+    [Fact]
+    public async Task ExtractAsync_FromFilePath_ExtractsSuccessfully()
+    {
+        string zipPath = Path.Combine(Path.GetTempPath(), "ExtractFile_" + Guid.NewGuid() + ".zip");
+        try
+        {
+            await using (var fs = File.Create(zipPath))
+            {
+                await using var stream = TestArchiveHelper.CreateValidArchiveStream();
+                await stream.CopyToAsync(fs);
+            }
+
+            var extractor = new AutomationPackageExtractor();
+            await extractor.ExtractAsync(zipPath, _destDir);
+
+            Assert.True(File.Exists(Path.Combine(_destDir, "index.json")));
+        }
+        finally
+        {
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+        }
+    }
+
+    [Fact]
+    public async Task ExtractAsync_NonExistentZipPath_ThrowsFileNotFoundException()
+    {
+        string fakeZip = Path.Combine(Path.GetTempPath(), "Fake_" + Guid.NewGuid() + ".zip");
+        var extractor = new AutomationPackageExtractor();
+
+        await Assert.ThrowsAsync<FileNotFoundException>(async () =>
+        {
+            await extractor.ExtractAsync(fakeZip, _destDir);
+        });
+    }
+
+    [Fact]
+    public async Task ExtractAsync_WithExplicitDirectoryEntries_ExtractsSuccessfully()
+    {
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            archive.CreateEntry("subfolder/");
+            var e2 = archive.CreateEntry("subfolder/file.txt");
+            using (var w2 = new StreamWriter(e2.Open())) w2.Write("nested content");
+        });
+
+        var extractor = new AutomationPackageExtractor();
+        await extractor.ExtractAsync(stream, _destDir);
+
+        Assert.True(File.Exists(Path.Combine(_destDir, "index.json")));
+        Assert.True(File.Exists(Path.Combine(_destDir, "subfolder", "file.txt")));
+    }
+
+    [Fact]
+    public async Task ExtractAsync_CancellationRequested_ThrowsOperationCanceledExceptionAndCleansUp()
+    {
+        await using var stream = TestArchiveHelper.CreateValidArchiveStream();
+        var extractor = new AutomationPackageExtractor();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await extractor.ExtractAsync(stream, _destDir, cancellationToken: cts.Token);
+        });
+
+        Assert.False(File.Exists(Path.Combine(_destDir, "index.json")));
+    }
+
+    [Fact]
+    public async Task ExtractAsync_FailureDuringCopy_CleansUpCreatedFilesAndDirectories()
+    {
+        // Pre-create sub/conflict as a directory so that creating a file named sub/conflict throws UnauthorizedAccessException
+        string conflictDirPath = Path.Combine(_destDir, "sub", "conflict.txt");
+        Directory.CreateDirectory(conflictDirPath);
+
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            var e2 = archive.CreateEntry("sub/conflict.txt");
+            using (var w2 = new StreamWriter(e2.Open())) w2.Write("cannot overwrite directory with file");
+        });
+
+        var extractor = new AutomationPackageExtractor();
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            await extractor.ExtractAsync(stream, _destDir);
+        });
+
+        // Verify partial file (index.json) was rolled back and deleted
+        Assert.False(File.Exists(Path.Combine(_destDir, "index.json")));
+    }
 }
 

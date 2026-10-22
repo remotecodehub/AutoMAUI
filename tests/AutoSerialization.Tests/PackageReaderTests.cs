@@ -45,6 +45,54 @@ public class PackageReaderTests
     }
 
     [Fact]
+    public async Task InspectAsync_FromFilePath_InspectsSuccessfully()
+    {
+        string zipPath = Path.Combine(Path.GetTempPath(), "InspectFile_" + Guid.NewGuid() + ".zip");
+        try
+        {
+            await using (var fs = File.Create(zipPath))
+            {
+                await using var stream = TestArchiveHelper.CreateValidArchiveStream();
+                await stream.CopyToAsync(fs);
+            }
+
+            var metadata = await _reader.InspectAsync(zipPath);
+            Assert.Equal("0.1", metadata.FormatVersion);
+            Assert.Equal(1, metadata.EntryCount);
+        }
+        finally
+        {
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+        }
+    }
+
+    [Fact]
+    public async Task InspectAsync_NonExistentFile_ThrowsFileNotFoundException()
+    {
+        string fake = Path.Combine(Path.GetTempPath(), "FakeInspect_" + Guid.NewGuid() + ".zip");
+        await Assert.ThrowsAsync<FileNotFoundException>(async () =>
+        {
+            await _reader.InspectAsync(fake);
+        });
+    }
+
+    [Fact]
+    public async Task InspectAsync_WithDirectoryEntries_DetectsIsDirectory()
+    {
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            archive.CreateEntry("dir/");
+        });
+
+        var metadata = await _reader.InspectAsync(stream);
+        Assert.Equal(2, metadata.EntryCount);
+        Assert.Contains(metadata.Entries, e => e.Path == "dir/" && e.IsDirectory);
+    }
+
+    [Fact]
     public async Task InspectAsync_CancellationRequested_ThrowsOperationCanceledException()
     {
         await using var stream = TestArchiveHelper.CreateValidArchiveStream();

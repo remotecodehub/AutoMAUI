@@ -185,7 +185,22 @@ public sealed class AutomationPackageExtractor : IAutomationPackageExtractor
         try
         {
             var attributes = File.GetAttributes(path);
-            return (attributes & FileAttributes.ReparsePoint) != 0;
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return true;
+            }
+
+            if (Directory.Exists(path))
+            {
+                return new DirectoryInfo(path).LinkTarget != null;
+            }
+
+            if (File.Exists(path))
+            {
+                return new FileInfo(path).LinkTarget != null;
+            }
+
+            return false;
         }
         catch
         {

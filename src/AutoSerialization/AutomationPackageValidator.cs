@@ -271,30 +271,27 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         string indexJsonPath = Path.Combine(workspaceDirectory, "index.json");
         if (options.RequireIndexJson)
         {
-            if (!File.Exists(indexJsonPath))
-            {
-                // Check if casing differs
-                var existingFiles = Directory.GetFiles(workspaceDirectory, "*index.json*", SearchOption.TopDirectoryOnly);
-                var caseMismatch = existingFiles.FirstOrDefault(f => string.Equals(Path.GetFileName(f), "index.json", StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetFileName(f), "index.json", StringComparison.Ordinal));
+            var topFiles = Directory.GetFiles(workspaceDirectory, "*", SearchOption.TopDirectoryOnly);
+            var indexFile = topFiles.FirstOrDefault(f => string.Equals(Path.GetFileName(f), "index.json", StringComparison.Ordinal));
+            var caseMismatch = topFiles.FirstOrDefault(f => string.Equals(Path.GetFileName(f), "index.json", StringComparison.OrdinalIgnoreCase) && !string.Equals(Path.GetFileName(f), "index.json", StringComparison.Ordinal));
 
-                if (caseMismatch != null)
-                {
-                    result.AddError(
-                        DiagnosticCodes.MissingIndexJson,
-                        $"Workspace contains '{Path.GetFileName(caseMismatch)}' at root, but the manifest must be named exactly 'index.json'.",
-                        caseMismatch);
-                }
-                else
-                {
-                    result.AddError(
-                        DiagnosticCodes.MissingIndexJson,
-                        "Workspace directory is missing required root manifest 'index.json'.",
-                        indexJsonPath);
-                }
+            if (indexFile != null)
+            {
+                await ValidateIndexJsonFileAsync(indexFile, options, result, cancellationToken);
+            }
+            else if (caseMismatch != null)
+            {
+                result.AddError(
+                    DiagnosticCodes.MissingIndexJson,
+                    $"Workspace contains '{Path.GetFileName(caseMismatch)}' at root, but the manifest must be named exactly 'index.json'.",
+                    caseMismatch);
             }
             else
             {
-                await ValidateIndexJsonFileAsync(indexJsonPath, options, result, cancellationToken);
+                result.AddError(
+                    DiagnosticCodes.MissingIndexJson,
+                    "Workspace directory is missing required root manifest 'index.json'.",
+                    indexJsonPath);
             }
         }
 

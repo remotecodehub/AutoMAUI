@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using AutoCore;
+using NSubstitute;
 
 namespace AutoSerialization.Tests;
 
@@ -385,5 +386,290 @@ public class PackageValidatorTests
         {
             await _validator.ValidateArchiveAsync(stream, cancellationToken: cts.Token);
         });
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_UnreadableStream_ReturnsArchiveUnreadable()
+    {
+        var mockStream = NSubstitute.Substitute.For<Stream>();
+        mockStream.CanRead.Returns(false);
+
+        var result = await _validator.ValidateArchiveAsync(mockStream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.ArchiveUnreadable);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_WithDirectoryEntries_ValidatesSuccessfully()
+    {
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            archive.CreateEntry("automation/");
+            var e2 = archive.CreateEntry("automation/graph.json");
+            using (var w2 = new StreamWriter(e2.Open())) w2.Write("{}");
+        });
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public async Task ValidateArchiveAsync_DirectoryConflictsWithExistingFile_ReturnsFileDirectoryConflict()
+    {
+        await using var stream = TestArchiveHelper.CreateRawArchiveStream(archive =>
+        {
+            var e1 = archive.CreateEntry("index.json");
+            using (var w1 = new StreamWriter(e1.Open())) w1.Write("""{ "formatVersion": "0.1" }""");
+
+            var e2 = archive.CreateEntry("folder");
+            using (var w2 = new StreamWriter(e2.Open())) w2.Write("file content");
+
+            archive.CreateEntry("folder/");
+        });
+
+        var result = await _validator.ValidateArchiveAsync(stream);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.FileDirectoryConflict);
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_NonExistentDirectory_ReturnsArchiveNotFound()
+    {
+        string nonExistent = Path.Combine(Path.GetTempPath(), "NonExistent_" + Guid.NewGuid());
+
+        var result = await _validator.ValidateWorkspaceAsync(nonExistent);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.ArchiveNotFound);
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_ValidWorkspace_ReturnsValid()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsValid_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": "0.1" }""");
+            await File.WriteAllTextAsync(Path.Combine(ws, "README.md"), "# Valid");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.True(result.IsValid);
+            Assert.Empty(result.Errors);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_MissingIndexJson_ReturnsMissingIndexJson()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsNoIndex_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "README.md"), "# No index");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MissingIndexJson);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_CasedIndexJson_ReturnsMissingIndexJson()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsCasedIndex_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "Index.json"), """{ "formatVersion": "0.1" }""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MissingIndexJson);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_EmptyIndexJson_ReturnsInvalidIndexJson()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsEmptyIndex_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), "");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJson);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_MalformedJson_ReturnsInvalidIndexJson()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsMalformedIndex_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), "{ invalid json");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJson);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_RootNotObject_ReturnsInvalidIndexJsonShape()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsArrayRoot_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), "[]");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJsonShape);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_MissingFormatVersion_ReturnsMissingFormatVersion()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsNoVersion_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "name": "test" }""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MissingFormatVersion);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_NonStringFormatVersion_ReturnsInvalidIndexJson()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsNumVersion_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": 1 }""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.InvalidIndexJson);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_EmptyFormatVersion_ReturnsMissingFormatVersion()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsBlankVersion_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": "   " }""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.MissingFormatVersion);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_UnsupportedFormatVersion_ReturnsUnsupportedFormatVersion()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsBadVersion_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": "99.0" }""");
+
+            var result = await _validator.ValidateWorkspaceAsync(ws);
+
+            Assert.False(result.IsValid);
+            Assert.Contains(result.Errors, e => e.Code == DiagnosticCodes.UnsupportedFormatVersion);
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
+    }
+
+    [Fact]
+    public async Task ValidateWorkspaceAsync_CancellationRequested_ThrowsOperationCanceledException()
+    {
+        string ws = Path.Combine(Path.GetTempPath(), "WsCancel_" + Guid.NewGuid());
+        Directory.CreateDirectory(ws);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(ws, "index.json"), """{ "formatVersion": "0.1" }""");
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            {
+                await _validator.ValidateWorkspaceAsync(ws, cancellationToken: cts.Token);
+            });
+        }
+        finally
+        {
+            Directory.Delete(ws, true);
+        }
     }
 }

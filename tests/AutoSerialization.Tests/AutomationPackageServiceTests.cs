@@ -66,5 +66,35 @@ public class AutomationPackageServiceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_testExtractDir, "index.json")));
         Assert.True(File.Exists(Path.Combine(_testExtractDir, "automation", "graph.json")));
     }
-}
 
+    [Fact]
+    public async Task Service_StreamLifecycle_BuildValidateInspectExtract()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_testWorkspaceDir, "index.json"), """{ "formatVersion": "0.1" }""");
+        await File.WriteAllTextAsync(Path.Combine(_testWorkspaceDir, "README.md"), "# Streams");
+
+        var service = new AutomationPackageService();
+
+        // Build to stream
+        using var memoryStream = new MemoryStream();
+        await service.BuildFromDirectoryAsync(_testWorkspaceDir, memoryStream);
+        Assert.True(memoryStream.Length > 0);
+
+        // Validate stream
+        memoryStream.Position = 0;
+        var validation = await service.ValidateArchiveAsync(memoryStream);
+        Assert.True(validation.IsValid);
+
+        // Inspect stream
+        memoryStream.Position = 0;
+        var metadata = await service.InspectAsync(memoryStream);
+        Assert.Equal("0.1", metadata.FormatVersion);
+        Assert.Equal(2, metadata.EntryCount);
+
+        // Extract from stream
+        memoryStream.Position = 0;
+        await service.ExtractAsync(memoryStream, _testExtractDir);
+        Assert.True(File.Exists(Path.Combine(_testExtractDir, "index.json")));
+        Assert.True(File.Exists(Path.Combine(_testExtractDir, "README.md")));
+    }
+}

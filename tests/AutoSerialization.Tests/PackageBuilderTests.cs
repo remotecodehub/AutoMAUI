@@ -203,4 +203,64 @@ public class PackageBuilderTests : IDisposable
             await builder.BuildFromDirectoryAsync(_testWorkspaceDir, outStream, cancellationToken: cts.Token);
         });
     }
+
+    [Fact]
+    public async Task BuildFromDirectoryAsync_ToFile_CreatesDestinationDirectoryAndFile()
+    {
+        File.WriteAllText(Path.Combine(_testWorkspaceDir, "index.json"), """{ "formatVersion": "0.1" }""");
+
+        string deepDir = Path.Combine(Path.GetTempPath(), "Deep_" + Guid.NewGuid(), "SubDir");
+        string destZip = Path.Combine(deepDir, "package.zip");
+        _tempFiles.Add(destZip);
+
+        var builder = new AutomationPackageBuilder();
+        await builder.BuildFromDirectoryAsync(_testWorkspaceDir, destZip);
+
+        Assert.True(File.Exists(destZip));
+        using var archive = ZipFile.OpenRead(destZip);
+        Assert.NotNull(archive.GetEntry("index.json"));
+    }
+
+    [Fact]
+    public async Task BuildFromDirectoryAsync_NonExistentSource_ThrowsDirectoryNotFoundException()
+    {
+        string fakeDir = Path.Combine(Path.GetTempPath(), "FakeSource_" + Guid.NewGuid());
+        var builder = new AutomationPackageBuilder();
+
+        await using var ms = new MemoryStream();
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(async () =>
+        {
+            await builder.BuildFromDirectoryAsync(fakeDir, ms);
+        });
+    }
+
+    [Fact]
+    public async Task BuildFromDirectoryAsync_SkipValidation_BuildsEvenIfIndexMissing()
+    {
+        File.WriteAllText(Path.Combine(_testWorkspaceDir, "README.md"), "# No index");
+        var builder = new AutomationPackageBuilder();
+        var options = new PackageBuildOptions { ValidateBeforeBuilding = false };
+
+        await using var ms = new MemoryStream();
+        await builder.BuildFromDirectoryAsync(_testWorkspaceDir, ms, options);
+
+        ms.Position = 0;
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+        Assert.NotNull(archive.GetEntry("README.md"));
+    }
+
+    [Fact]
+    public async Task BuildFromDirectoryAsync_NonDeterministic_BuildsSuccessfully()
+    {
+        File.WriteAllText(Path.Combine(_testWorkspaceDir, "index.json"), """{ "formatVersion": "0.1" }""");
+        var builder = new AutomationPackageBuilder();
+        var options = new PackageBuildOptions { Deterministic = false };
+
+        await using var ms = new MemoryStream();
+        await builder.BuildFromDirectoryAsync(_testWorkspaceDir, ms, options);
+
+        ms.Position = 0;
+        using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+        Assert.NotNull(archive.GetEntry("index.json"));
+    }
 }

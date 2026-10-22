@@ -12,7 +12,7 @@ If implementation uncovers a necessary architectural change, update the relevant
 
 ## Prerequisites
 
-- **.NET SDK:** .NET 9.0 SDK or newer (.NET 9.0.x / 10.0.x).
+- **.NET SDK:** .NET 10.0 SDK (.NET 10.0.x).
 - **Supported Platforms:** Windows, Linux, and macOS.
 - **Solution Format:** XML solution format (`AutoMAUI.slnx`).
 
@@ -21,14 +21,15 @@ If implementation uncovers a necessary architectural change, update the relevant
 The standard sequence for local restoration, compilation, and testing uses standard .NET CLI commands from the repository root:
 
 ```bash
-# 1. Restore dependencies
+# 1. Restore local tools and dependencies
+dotnet tool restore
 dotnet restore AutoMAUI.slnx
 
 # 2. Build in Release configuration
 dotnet build AutoMAUI.slnx --configuration Release --no-restore
 
-# 3. Run automated tests in Release configuration
-dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal
+# 3. Run automated tests with TRX report and Cobertura coverage
+dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --report-trx --report-trx-filename test-results.trx --coverlet --coverlet-output-format cobertura
 ```
 
 ### Local Validation Scripts
@@ -65,11 +66,12 @@ The workflow runs automatically on:
 
 The workflow performs:
 1. Repository checkout (`actions/checkout@v4`).
-2. Installation of .NET 9.x SDK (`actions/setup-dotnet@v4`).
-3. Dependency restore (`dotnet restore AutoMAUI.slnx`).
+2. Installation of .NET 10.x SDK (`actions/setup-dotnet@v4`).
+3. Dependency restore (`dotnet tool restore` and `dotnet restore AutoMAUI.slnx`).
 4. Solution build in Release configuration (`dotnet build AutoMAUI.slnx --configuration Release --no-restore`).
-5. Execution of all tests, generating TRX reports (`dotnet test AutoMAUI.slnx --configuration Release --no-build ...`).
-6. Archival of test result artifacts (`actions/upload-artifact@v4`).
+5. Execution of all tests, generating TRX reports and Cobertura coverage (`dotnet test AutoMAUI.slnx --configuration Release --no-build ...`).
+6. Report generation via `reportgenerator` and extraction of genuine Line, Branch, and Method coverage metrics into GitHub Step Summary.
+7. Archival of test result artifacts (`actions/upload-artifact@v4`).
 
 ## Coding Conventions
 
