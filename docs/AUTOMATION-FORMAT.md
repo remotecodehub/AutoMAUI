@@ -30,22 +30,179 @@ automation.zip
    - Optional directories are never fabricated if they contain no files. Empty directories are not required for package validity.
    - When present, all file paths inside optional directories must satisfy the path normalization and safety rules.
 
-## Minimum index.json Manifest Contract (Issue #1 Boundary)
+## Root index.json Manifest Contract (Issue #2)
 
-Issue #2 defines the full manifest schema (including automation ID, entrypoints, dependencies, variables, secrets declarations, and execution settings).
+The root `index.json` manifest serves as the authoritative entrypoint and metadata specification for an automation package. It defines the automation identity, format compatibility, execution entrypoints, settings, dependencies on runtime service packages, variables, environment requirements, secrets declarations (without storing secret values), and bundled assets.
 
-For the package container contract (Issue #1), the manifest must satisfy these minimum structural requirements:
-1. **Location:** must exist at the archive root with exact name `index.json` (lowercase).
-2. **Encoding & Format:** must be a valid, readable JSON document encoded in UTF-8. An empty file (0 bytes) is rejected.
-3. **Root Shape:** the root JSON value must be an **Object** (`{}`). JSON arrays, strings, numbers, or primitives are rejected.
-4. **Format Version Field:** must declare a string property named `"formatVersion"`. Missing, empty, non-string, or unsupported version values are rejected with structured diagnostics.
+A formal JSON Schema is available at `schemas/v0.1/index.json` and distributed via URI `https://automaui.dev/schemas/v0.1/index.json`.
 
-Example minimal v0 `index.json`:
+### Schema and Field Reference
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `$schema` | string | Optional | URL referencing the manifest JSON schema. |
+| `formatVersion` | string | **Required** | Format version string formatted as `<major>.<minor>` (e.g. `"0.1"`). Checked against format version policy (Issue #16). |
+| `id` | string | **Required** | Unique package identifier (e.g. `"Acme.InvoiceProcessing"`). Alphanumeric with `.`, `-`, `_`, max 128 characters, no consecutive dots. |
+| `version` | string | **Required** | Package version string (e.g. `"1.0.0"`, `"2.1.0-preview.1"`). |
+| `name` | string | Optional | Human-readable title or display name. |
+| `description` | string | Optional | Human-readable summary of the automation. |
+| `authors` | string or string[] | Optional | Author or authors of the automation. |
+| `tags` | string[] | Optional | Descriptive tags for discovery and indexing. |
+| `entrypoint` | object or string | Optional | Primary execution entrypoint (e.g. `{"kind": "graph", "path": "automation/graph.json"}`). |
+| `entrypoints` | object[] | Optional | List of additional entrypoint references. |
+| `execution` | object | Optional | Execution settings (`timeoutSeconds`, `targetFramework`, `concurrency`, `settings`). |
+| `dependencies` | object[] or object | Optional | Runtime service package dependencies. |
+| `variables` | object[] or object | Optional | Typed automation variables (`name`, `type`, `defaultValue`, `required`, `description`). |
+| `environment` | object[] or object | Optional | Environment variables required at runtime (`name`, `required`, `defaultValue`, `description`). |
+| `secrets` | object[] or object | Optional | Secret references needed by the automation (`name`, `required`, `reference`, `description`). **Never stores secret values**. |
+| `assets` | object[] or object | Optional | Bundled static assets (`name`, `path`, `contentType`, `description`). |
+
+### Service Package Dependencies
+
+Dependencies declare runtime service packages required by the automation:
+- **Identifier:** `id` must be a valid NuGet package ID (e.g. `"MyCompany.AutoSharp.Services.Excel"`).
+- **Extensible & Neutral:** Third-party service packages are valid when they conform to the public SDK (Issue #17 and #7). There is **no hardcoded allowlist of approved vendors**.
+- **Version Constraints:** `version` supports exact versions (`"1.0.0"`), floating versions (`"1.0.*"`), operator expressions (`">= 1.0.0"`, `"^1.2.0"`), and interval ranges (`"[1.0.0, 2.0.0)"`, `"[1.0.0]"`).
+- **Source Feeds:** `source` may specify a repository feed URL or alias. It must never contain embedded credentials (e.g. `https://user:pass@host` is rejected with `PKG082`).
+- **Separation of Concerns:** `AutoPackages.Abstractions` is a build-time authoring SDK for plugin developers; declaring it as a runtime service dependency in `dependencies` is an error (`PKG065`).
+- **Validation Isolation:** Validating `index.json` never triggers package downloads, feed queries, restores, or code installation. Resolution belongs to Issue #8.
+
+### Entrypoints and Asset Resources
+
+- **Supported Entrypoints:** Supported kinds are `"graph"` and `"script"`. Unknown kinds are rejected (`PKG057: UnsupportedEntrypointKind`).
+- **Path Safety:** All entrypoint and asset paths must be safe relative paths within the package boundaries (rejecting `..`, absolute paths, drive letters, and UNC prefixes via `PackagePathHelper`).
+- **Container Verification:** When validated within an archive ZIP or workspace directory, referenced entrypoint and asset files are verified for existence (`PKG059: EntrypointNotFound`, `PKG088: AssetNotFound`).
+
+### Strict Secrets Isolation
+
+- The manifest declares what secrets are required by name and optional reference key in an external vault.
+- **Under no circumstances may a manifest contain secret values, passwords, API keys, or tokens.**
+- Any secret declaration or manifest property containing `value`, `secretValue`, `password`, `token`, `apiKey`, or credentials is rejected immediately with `PKG082: SecretValueNotAllowed`.
+- Secret resolution and injection occur strictly at runtime through execution context adapters (Issue #5).
+
+### Example Valid Manifest
+
 ```json
 {
-  "formatVersion": "0.1"
+  "$schema": "https://automaui.dev/schemas/v0.1/index.json",
+  "formatVersion": "0.1",
+  "id": "Acme.InvoiceProcessor",
+  "version": "1.0.0",
+  "name": "Invoice Processor",
+  "description": "Extracts invoice data and posts records to ERP.",
+  "authors": [ "Weslley Murdock" ],
+  "tags": [ "finance", "invoices" ],
+  "entrypoint": {
+    "kind": "graph",
+    "path": "automation/graph.json"
+  },
+  "execution": {
+    "timeoutSeconds": 1800,
+    "concurrency": 1,
+    "targetFramework": "net10.0"
+  },
+  "dependencies": [
+    {
+      "id": "Acme.AutoSharp.Services.Pdf",
+      "version": "[1.0.0, 2.0.0)",
+      "source": "https://api.nuget.org/v3/index.json"
+    }
+  ],
+  "variables": [
+    {
+      "name": "BatchSize",
+      "type": "int",
+      "defaultValue": 50,
+      "description": "Number of invoices to process per execution batch"
+    }
+  ],
+  "environment": [
+    {
+      "name": "ERP_BASE_URL",
+      "required": true,
+      "description": "Base URL of the target ERP API"
+    }
+  ],
+  "secrets": [
+    {
+      "name": "ErpApiKey",
+      "required": true,
+      "reference": "vault/erp/api-key",
+      "description": "API Key used to authenticate with the ERP"
+    }
+  ],
+  "assets": [
+    {
+      "name": "InvoiceTemplate",
+      "path": "assets/template.docx",
+      "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    }
+  ]
 }
 ```
+
+### Example Invalid Manifests
+
+1. **Manifest storing a secret value (Illegal):**
+```json
+{
+  "formatVersion": "0.1",
+  "id": "SecurityFailure",
+  "version": "1.0.0",
+  "secrets": [
+    {
+      "name": "ApiKey",
+      "value": "secret_credentials_here"
+    }
+  ]
+}
+```
+*Rejected with `PKG082: SecretValueNotAllowed`.*
+
+2. **Manifest declaring `AutoPackages.Abstractions` as service dependency:**
+```json
+{
+  "formatVersion": "0.1",
+  "id": "DependencyFailure",
+  "version": "1.0.0",
+  "dependencies": [
+    {
+      "id": "AutoPackages.Abstractions",
+      "version": "0.1.0"
+    }
+  ]
+}
+```
+*Rejected with `PKG065: SdkReferencedAsServiceDependency`.*
+
+3. **Manifest with invalid version constraint and conflicting dependencies:**
+```json
+{
+  "formatVersion": "0.1",
+  "id": "ConstraintFailure",
+  "version": "1.0.0",
+  "dependencies": [
+    { "id": "Plugin.A", "version": "[2.0.0, 1.0.0]" },
+    { "id": "Plugin.B", "version": "1.0.0" },
+    { "id": "plugin.b", "version": "2.0.0" }
+  ]
+}
+```
+*Rejected with `PKG061: InvalidDependencyVersion` and `PKG063: ConflictingDependency`.*
+
+4. **Manifest with unsafe entrypoint traversal path:**
+```json
+{
+  "formatVersion": "0.1",
+  "id": "TraversalFailure",
+  "version": "1.0.0",
+  "entrypoint": {
+    "kind": "graph",
+    "path": "../../../system/graph.json"
+  }
+}
+```
+*Rejected with `PKG058: InvalidEntrypointPath`.*
 
 ## Path Normalization and Safety Rules
 
@@ -194,6 +351,33 @@ A consumer may define non-contiguous supported versions (for example, supporting
 | `PKG016` | `UnsupportedOlderFormatVersion` | Format version is a previous version without an applicable migration. |
 | `PKG017` | `UnsupportedIntermediateFormatVersion` | Format version is an unsupported intermediate version between supported versions. |
 | `PKG018` | `InvalidFormatVersionConfiguration` | Consumer supported versions configuration is empty or contains malformed versions. |
+| `PKG050` | `MissingPackageIdentity` | Manifest is missing the required package `id` property. |
+| `PKG051` | `InvalidPackageIdentity` | Package `id` contains invalid characters or exceeds 128 characters. |
+| `PKG052` | `MissingPackageVersion` | Manifest is missing the required package `version` property. |
+| `PKG053` | `InvalidPackageVersion` | Package `version` string is malformed or invalid syntax. |
+| `PKG055` | `MissingEntrypoint` | Entrypoint was required but not declared. |
+| `PKG056` | `InvalidEntrypoint` | Entrypoint declaration is missing required `kind` or `path`. |
+| `PKG057` | `UnsupportedEntrypointKind` | Entrypoint specifies an unrecognized kind (supported are `graph`, `script`). |
+| `PKG058` | `InvalidEntrypointPath` | Entrypoint path violates path safety rules (absolute, traversal, drive letter). |
+| `PKG059` | `EntrypointNotFound` | Referenced entrypoint file was not found in the package container. |
+| `PKG060` | `InvalidDependency` | Dependency has missing or invalid package ID syntax. |
+| `PKG061` | `InvalidDependencyVersion` | Dependency version or range constraint is malformed. |
+| `PKG062` | `DuplicateDependency` | The same dependency package ID is declared multiple times with identical versions. |
+| `PKG063` | `ConflictingDependency` | Multiple conflicting version constraints declared for the same dependency. |
+| `PKG064` | `InvalidDependencySource` | Dependency source URL is malformed or not an absolute URI. |
+| `PKG065` | `SdkReferencedAsServiceDependency` | SDK `AutoPackages.Abstractions` declared as runtime service dependency instead of build SDK. |
+| `PKG070` | `InvalidExecutionSettings` | Execution settings contain invalid values (e.g. non-positive timeout or concurrency). |
+| `PKG072` | `InvalidVariableDeclaration` | Variable declaration has invalid name or unsupported type. |
+| `PKG073` | `DuplicateVariableDeclaration` | Variable name is declared more than once. |
+| `PKG074` | `InvalidEnvironmentDeclaration` | Environment variable name is malformed or invalid identifier. |
+| `PKG075` | `DuplicateEnvironmentDeclaration` | Environment variable is declared more than once. |
+| `PKG080` | `InvalidSecretDeclaration` | Secret name is malformed or invalid identifier. |
+| `PKG081` | `DuplicateSecretDeclaration` | Secret name is declared more than once. |
+| `PKG082` | `SecretValueNotAllowed` | Secret value or credentials stored in manifest or source URL (prohibited). |
+| `PKG085` | `InvalidAssetDeclaration` | Asset declaration is missing required `name` or `path`. |
+| `PKG086` | `InvalidAssetPath` | Asset path violates path safety rules (absolute, traversal, drive letter). |
+| `PKG087` | `DuplicateAssetDeclaration` | Asset name or relative path is declared more than once. |
+| `PKG088` | `AssetNotFound` | Referenced asset file was not found in the package container. |
 
 
 ## Service packages are separate from automation ZIPs

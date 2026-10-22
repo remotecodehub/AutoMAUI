@@ -97,4 +97,21 @@ public class AutomationPackageServiceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_testExtractDir, "index.json")));
         Assert.True(File.Exists(Path.Combine(_testExtractDir, "README.md")));
     }
+
+    [Fact]
+    public async Task Service_ValidateManifestAsync_ValidatesManifestCorrectly()
+    {
+        var service = new AutomationPackageService();
+        string manifestJson = """
+        {
+          "formatVersion": "0.1",
+          "id": "Service.Test",
+          "version": "1.0.0"
+        }
+        """;
+
+        var result = await service.ValidateManifestAsync(manifestJson);
+
+        Assert.True(result.IsValid);
+    }
 }

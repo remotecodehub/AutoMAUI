@@ -30,5 +30,13 @@ public interface IAutomationPackageValidator
         string workspaceDirectory,
         PackageValidationOptions? options = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates an automation manifest (index.json) content string.
+    /// </summary>
+    Task<PackageValidationResult> ValidateManifestAsync(
+        string indexJsonContent,
+        ManifestValidationOptions? options = null,
+        CancellationToken cancellationToken = default);
 }
 

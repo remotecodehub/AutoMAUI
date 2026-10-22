@@ -216,7 +216,22 @@ jobs:
           $trxFiles = @(Get-ChildItem -Path $resultsDir -Filter '*.trx' -File -Recurse -ErrorAction SilentlyContinue)
           $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter 'coverage.cobertura*.xml' -File -Recurse -ErrorAction SilentlyContinue)
 
+          $totalTests = 0
+          $passedTests = 0
+          $failedTests = 0
+          $skippedTests = 0
+
+          foreach ($trxFile in $trxFiles) {
+              [xml]$trxXml = Get-Content $trxFile.FullName
+              $counters = $trxXml.TestRun.ResultSummary.Counters
+              $totalTests += [int]$counters.total
+              $passedTests += [int]$counters.passed
+              $failedTests += [int]$counters.failed
+              if ($counters.skipped) { $skippedTests += [int]$counters.skipped }
+          }
+
           Add-Content -Path $summaryFile -Value "`n## Test and coverage artifacts`n"
+          Add-Content -Path $summaryFile -Value "- Tests executed: $totalTests (Passed: $passedTests, Failed: $failedTests, Skipped: $skippedTests)"
           Add-Content -Path $summaryFile -Value "- TRX files found: $($trxFiles.Count)"
           Add-Content -Path $summaryFile -Value "- Cobertura files found: $($coverageFiles.Count)"
 

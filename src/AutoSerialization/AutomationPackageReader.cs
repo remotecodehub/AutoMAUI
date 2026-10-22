@@ -36,6 +36,7 @@ public sealed class AutomationPackageReader : IAutomationPackageReader
         long totalUncompressed = 0;
         string? formatVersion = null;
         string? indexJsonRaw = null;
+        AutomationManifest? manifest = null;
 
         foreach (var entry in archive.Entries)
         {
@@ -68,6 +69,8 @@ public sealed class AutomationPackageReader : IAutomationPackageReader
                     {
                         formatVersion = versionProp.GetString();
                     }
+
+                    manifest = AutomationManifestSerializer.Deserialize(indexJsonRaw);
                 }
                 catch (JsonException)
                 {
@@ -80,6 +83,7 @@ public sealed class AutomationPackageReader : IAutomationPackageReader
         {
             FormatVersion = formatVersion,
             IndexJsonRaw = indexJsonRaw,
+            Manifest = manifest,
             Entries = entries,
             TotalCompressedBytes = totalCompressed,
             TotalUncompressedBytes = totalUncompressed

@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://automaui.dev/schemas/v0.1/index.json",
+  "title": "AutoMAUI Automation Manifest",
+  "description": "Authoritative root index.json manifest schema for AutoMAUI automation packages.",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "id",
+    "version"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "URL of the manifest JSON schema."
+    },
+    "formatVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "default": "0.1",
+      "description": "The automation format version string, formatted as <major>.<minor>."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_]+([A-Za-z0-9_.-]*[A-Za-z0-9_]+)?$",
+      "maxLength": 128,
+      "description": "Unique package identifier for the automation."
+    },
+    "version": {
+      "type": "string",
+      "description": "Semantic version of the automation package."
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable display name of the automation."
+    },
+    "description": {
+      "type": "string",
+      "description": "Human-readable description of the automation."
+    },
+    "authors": {
+      "oneOf": [
+        { "type": "string" },
+        { "type": "array", "items": { "type": "string" } }
+      ],
+      "description": "Author or list of authors of the automation."
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Descriptive tags for indexing and discovery."
+    },
+    "entrypoint": {
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "required": ["kind", "path"],
+          "properties": {
+            "kind": { "type": "string", "enum": ["graph", "script"] },
+            "path": { "type": "string" },
+            "id": { "type": "string" },
+            "description": { "type": "string" }
+          }
+        }
+      ],
+      "description": "Primary execution entrypoint (graph or script)."
+    },
+    "entrypoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "path"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["graph", "script"] },
+          "path": { "type": "string" },
+          "id": { "type": "string" },
+          "description": { "type": "string" }
+        }
+      },
+      "description": "Additional entrypoints declared by the automation."
+    },
+    "execution": {
+      "type": "object",
+      "properties": {
+        "timeoutSeconds": { "type": "integer", "minimum": 1 },
+        "targetFramework": { "type": "string" },
+        "concurrency": { "type": "integer", "minimum": 1 },
+        "settings": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      },
+      "description": "Execution settings and constraints."
+    },
+    "dependencies": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "version"],
+            "properties": {
+              "id": { "type": "string" },
+              "version": { "type": "string" },
+              "source": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["version"],
+                "properties": {
+                  "version": { "type": "string" },
+                  "source": { "type": "string" },
+                  "description": { "type": "string" }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "description": "Service package dependencies declared for execution."
+    },
+    "variables": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "type": { "type": "string", "default": "string" },
+              "defaultValue": {},
+              "description": { "type": "string" },
+              "required": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              {
+                "type": "object",
+                "properties": {
+                  "type": { "type": "string" },
+                  "defaultValue": {},
+                  "description": { "type": "string" },
+                  "required": { "type": "boolean" }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "description": "Declared variables used in the automation workflow."
+    },
+    "environment": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "description": { "type": "string" },
+              "required": { "type": "boolean" },
+              "defaultValue": { "type": "string" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "properties": {
+                  "description": { "type": "string" },
+                  "required": { "type": "boolean" },
+                  "defaultValue": { "type": "string" }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "description": "Declared environment variable requirements."
+    },
+    "secrets": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "description": { "type": "string" },
+              "required": { "type": "boolean" },
+              "reference": { "type": "string" }
+            },
+            "not": {
+              "anyOf": [
+                { "required": ["value"] },
+                { "required": ["secretValue"] },
+                { "required": ["password"] },
+                { "required": ["token"] },
+                { "required": ["apiKey"] }
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "description": { "type": "string" },
+              "required": { "type": "boolean" },
+              "reference": { "type": "string" }
+            },
+            "not": {
+              "anyOf": [
+                { "required": ["value"] },
+                { "required": ["secretValue"] },
+                { "required": ["password"] },
+                { "required": ["token"] },
+                { "required": ["apiKey"] }
+              ]
+            }
+          }
+        }
+      ],
+      "description": "Declared secret references without secret values."
+    },
+    "assets": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "path"],
+            "properties": {
+              "name": { "type": "string" },
+              "path": { "type": "string" },
+              "description": { "type": "string" },
+              "contentType": { "type": "string" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                  "path": { "type": "string" },
+                  "description": { "type": "string" },
+                  "contentType": { "type": "string" }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "description": "Declared static assets and bundled files."
+    }
+  },
+  "not": {
+    "anyOf": [
+      { "required": ["value"] },
+      { "required": ["secretValue"] },
+      { "required": ["password"] },
+      { "required": ["token"] },
+      { "required": ["apiKey"] }
+    ]
+  }
+}
+

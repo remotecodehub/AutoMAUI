@@ -43,6 +43,12 @@ public sealed class AutomationPackageService : IAutomationPackageService
         CancellationToken cancellationToken = default) =>
         _validator.ValidateWorkspaceAsync(workspaceDirectory, options, cancellationToken);
 
+    public Task<PackageValidationResult> ValidateManifestAsync(
+        string indexJsonContent,
+        ManifestValidationOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _validator.ValidateManifestAsync(indexJsonContent, options, cancellationToken);
+
     public Task BuildFromDirectoryAsync(
         string sourceDirectory,
         string destinationZipPath,
