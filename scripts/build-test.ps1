@@ -40,39 +40,8 @@ try {
         exit $LASTEXITCODE
     }
 
-    # 5. Run tests with TRX and Cobertura coverage
-    Write-Host "==> Running automated tests ($Configuration)..." -ForegroundColor Cyan
-    $testExitCode = 0
-    dotnet test AutoMAUI.slnx --configuration $Configuration --no-build --verbosity normal --report-trx --results-directory $resultsDir --coverlet --coverlet-output-format cobertura
-    if ($LASTEXITCODE -ne 0) {
-        $testExitCode = $LASTEXITCODE
-    }
-
-    # 6. Verify required artifacts
-    $trxFiles = @(Get-ChildItem -Path $resultsDir -Filter "*.trx" -File -Recurse -ErrorAction SilentlyContinue)
-    if ($trxFiles.Count -eq 0) {
-        Write-Error "Mandatory test report (TRX) was not generated under $resultsDir."
-        exit 1
-    }
-
-    $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter "coverage.cobertura*.xml" -File -Recurse -ErrorAction SilentlyContinue)
-    if ($coverageFiles.Count -eq 0) {
-        Write-Error "Mandatory coverage report (coverage.cobertura*.xml) was not generated under $resultsDir."
-        exit 1
-    }
-
-    # 7. Generate aggregated coverage report
-    Write-Host "==> Generating aggregated coverage report..." -ForegroundColor Cyan
-    New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
-    $reportsArg = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
-    dotnet tool run reportgenerator "-reports:$reportsArg" "-targetdir:$reportDir" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "ReportGenerator failed with exit code $LASTEXITCODE"
-        exit $LASTEXITCODE
-    }
-
-    # 8. Package public SDK and build/pack sample service
-    Write-Host "==> Packaging SDK and validating sample service..." -ForegroundColor Cyan
+    # 5. Package public SDK and build sample service fixture
+    Write-Host "==> Packaging SDK and building sample service fixture..." -ForegroundColor Cyan
     $pkgDir = Join-Path $resultsDir "Packages"
     New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
     dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration $Configuration --output $pkgDir --no-build
@@ -93,13 +62,46 @@ try {
         exit $LASTEXITCODE
     }
 
+    # 6. Run tests with TRX and Cobertura coverage
+    Write-Host "==> Running automated tests ($Configuration)..." -ForegroundColor Cyan
+    $testExitCode = 0
+    dotnet test AutoMAUI.slnx --configuration $Configuration --no-build --verbosity normal --report-trx --results-directory $resultsDir --coverlet --coverlet-output-format cobertura
+    if ($LASTEXITCODE -ne 0) {
+        $testExitCode = $LASTEXITCODE
+    }
+
+    # 7. Verify required artifacts
+    $trxFiles = @(Get-ChildItem -Path $resultsDir -Filter "*.trx" -File -Recurse -ErrorAction SilentlyContinue)
+    if ($trxFiles.Count -eq 0) {
+        Write-Error "Mandatory test report (TRX) was not generated under $resultsDir."
+        exit 1
+    }
+
+    $coverageFiles = @(Get-ChildItem -Path $resultsDir -Filter "coverage.cobertura*.xml" -File -Recurse -ErrorAction SilentlyContinue)
+    if ($coverageFiles.Count -eq 0) {
+        Write-Error "Mandatory coverage report (coverage.cobertura*.xml) was not generated under $resultsDir."
+        exit 1
+    }
+
+    # 8. Generate aggregated coverage report
+    Write-Host "==> Generating aggregated coverage report..." -ForegroundColor Cyan
+    New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
+    $reportsArg = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
+    dotnet tool run reportgenerator "-reports:$reportsArg" "-targetdir:$reportDir" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages*;+AutoPackages.Abstractions*;"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "ReportGenerator failed with exit code $LASTEXITCODE"
+        exit $LASTEXITCODE
+    }
+
+    # 9. Package sample service
+    Write-Host "==> Packaging sample service..." -ForegroundColor Cyan
     dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration $Configuration --output $pkgDir --no-build
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Sample service packing failed with exit code $LASTEXITCODE"
         exit $LASTEXITCODE
     }
 
-    # 9. Validate AutoPackages.ServiceStarter template as external consumer
+    # 10. Validate AutoPackages.ServiceStarter template as external consumer
     Write-Host "==> Validating AutoPackages.ServiceStarter template as external consumer..." -ForegroundColor Cyan
     $templateDir = Join-Path $repoRoot "templates/AutoPackages.ServiceStarter"
     $tempBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
@@ -203,7 +205,7 @@ try {
         }
     }
 
-    # 10. Parse metrics directly from Cobertura XML
+    # 11. Parse metrics directly from Cobertura XML
     $totalLines = 0
     $coveredLines = 0
     $totalBranches = 0
@@ -245,7 +247,7 @@ try {
         if ($counters.skipped) { $skipped += [int]$counters.skipped }
     }
 
-    # 11. Print structured summary to console
+    # 12. Print structured summary to console
     Write-Host ""
     Write-Host "==========================================================" -ForegroundColor Green
     Write-Host "                   TEST & COVERAGE SUMMARY                " -ForegroundColor Green

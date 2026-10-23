@@ -45,17 +45,10 @@ jobs:
           dotnet build AutoMAUI.slnx --configuration Release --no-restore
           if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
 
-      - name: Run automated tests (Release)
+      - name: Package SDK and prepare sample service fixture
         shell: pwsh
         run: |
           if (Test-Path $env:TEST_RESULTS_DIR) { Remove-Item -Recurse -Force $env:TEST_RESULTS_DIR }
-          New-Item -ItemType Directory -Force -Path $env:TEST_RESULTS_DIR | Out-Null
-          dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --report-trx --results-directory $env:TEST_RESULTS_DIR --coverlet --coverlet-output-format cobertura
-          if ($LASTEXITCODE -ne 0) { throw "dotnet test failed with exit code $LASTEXITCODE" }
-
-      - name: Package SDK and validate sample service
-        shell: pwsh
-        run: |
           $pkgDir = Join-Path $env:TEST_RESULTS_DIR 'Packages'
           New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
           dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration Release --output $pkgDir --no-build
@@ -66,8 +59,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "SampleTextService restore failed with exit code $LASTEXITCODE" }
           dotnet build samples/SampleTextService/SampleTextService.csproj --configuration Release --no-restore
           if ($LASTEXITCODE -ne 0) { throw "SampleTextService build failed with exit code $LASTEXITCODE" }
+
+      - name: Run automated tests (Release)
+        shell: pwsh
+        run: |
+          dotnet test AutoMAUI.slnx --configuration Release --no-build --verbosity normal --report-trx --results-directory $env:TEST_RESULTS_DIR --coverlet --coverlet-output-format cobertura
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test failed with exit code $LASTEXITCODE" }
+
+      - name: Package sample service
+        shell: pwsh
+        run: |
+          $pkgDir = Join-Path $env:TEST_RESULTS_DIR 'Packages'
           dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration Release --output $pkgDir --no-build
           if ($LASTEXITCODE -ne 0) { throw "SampleTextService pack failed with exit code $LASTEXITCODE" }
+          $samplePackage = Join-Path $pkgDir 'SampleTextService.1.0.0.nupkg'
+          if (-not (Test-Path $samplePackage)) { throw "Expected sample package was not produced: $samplePackage" }
 
       - name: Validate AutoPackages.ServiceStarter template as external consumer
         shell: pwsh
@@ -190,7 +196,7 @@ jobs:
           $reports = ($coverageFiles | ForEach-Object { $_.FullName }) -join ';'
           New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 
-          dotnet tool run reportgenerator "-reports:$reports" "-targetdir:$reportDir" '-reporttypes:MarkdownSummary;TextSummary;JsonSummary' '-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;'
+          dotnet tool run reportgenerator "-reports:$reports" "-targetdir:$reportDir" '-reporttypes:MarkdownSummary;TextSummary;JsonSummary' '-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages*;+AutoPackages.Abstractions*;'
           if ($LASTEXITCODE -ne 0) { 
               Write-Error "ReportGenerator failed with exit code $LASTEXITCODE."
               exit $LASTEXITCODE 

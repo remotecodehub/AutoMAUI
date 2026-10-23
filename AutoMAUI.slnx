@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/AutoCore/AutoCore.csproj" />
+    <Project Path="src/AutoPackages/AutoPackages.csproj" />
     <Project Path="src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj" />
     <Project Path="src/AutoSerialization/AutoSerialization.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AutoPackages.Tests/AutoPackages.Tests.csproj" />
     <Project Path="tests/AutoPackages.Abstractions.Tests/AutoPackages.Abstractions.Tests.csproj" />
     <Project Path="tests/AutoSerialization.Tests/AutoSerialization.Tests.csproj" />
   </Folder>

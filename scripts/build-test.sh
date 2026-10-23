@@ -24,11 +24,19 @@ dotnet restore AutoMAUI.slnx
 echo "==> Building solution ($CONFIGURATION)..."
 dotnet build AutoMAUI.slnx --configuration "$CONFIGURATION" --no-restore
 
-# 5. Run tests with TRX and Cobertura coverage
+# 5. Package public SDK and build sample service fixture
+echo "==> Packaging SDK and building sample service fixture..."
+PKG_DIR="$RESULTS_DIR/Packages"
+mkdir -p "$PKG_DIR"
+dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration "$CONFIGURATION" --output "$PKG_DIR" --no-build
+dotnet restore samples/SampleTextService/SampleTextService.csproj --source "$PKG_DIR" --source "https://api.nuget.org/v3/index.json"
+dotnet build samples/SampleTextService/SampleTextService.csproj --configuration "$CONFIGURATION" --no-restore
+
+# 6. Run tests with TRX and Cobertura coverage
 echo "==> Running automated tests ($CONFIGURATION)..."
 dotnet test AutoMAUI.slnx --configuration "$CONFIGURATION" --no-build --verbosity normal --report-trx --results-directory "$RESULTS_DIR" --coverlet --coverlet-output-format cobertura
 
-# 6. Verify required artifacts exist
+# 7. Verify required artifacts exist
 TRX_COUNT=$(find "$RESULTS_DIR" -maxdepth 1 -name "*.trx" | wc -l)
 if [ "$TRX_COUNT" -eq 0 ]; then
     echo "ERROR: Mandatory test report (*.trx) was not generated under $RESULTS_DIR." >&2
@@ -43,21 +51,16 @@ fi
 
 COVERAGE_REPORTS=$(echo "$COVERAGE_FILES" | paste -sd ';' -)
 
-# 7. Generate aggregated report
+# 8. Generate aggregated report
 echo "==> Generating aggregated coverage report..."
 mkdir -p "$REPORT_DIR"
-dotnet tool run reportgenerator "-reports:$COVERAGE_REPORTS" "-targetdir:$REPORT_DIR" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages.Abstractions*;"
+dotnet tool run reportgenerator "-reports:$COVERAGE_REPORTS" "-targetdir:$REPORT_DIR" "-reporttypes:MarkdownSummary;TextSummary;JsonSummary" "-classfilters:+AutoCore*;+AutoSerialization*;+AutoPackages*;+AutoPackages.Abstractions*;"
 
-# 8. Package public SDK and build/pack sample service
-echo "==> Packaging SDK and validating sample service..."
-PKG_DIR="$RESULTS_DIR/Packages"
-mkdir -p "$PKG_DIR"
-dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --configuration "$CONFIGURATION" --output "$PKG_DIR" --no-build
-dotnet restore samples/SampleTextService/SampleTextService.csproj --source "$PKG_DIR" --source "https://api.nuget.org/v3/index.json"
-dotnet build samples/SampleTextService/SampleTextService.csproj --configuration "$CONFIGURATION" --no-restore
+# 9. Package sample service
+echo "==> Packaging sample service..."
 dotnet pack samples/SampleTextService/SampleTextService.csproj --configuration "$CONFIGURATION" --output "$PKG_DIR" --no-build
 
-# 9. Validate AutoPackages.ServiceStarter template as external consumer
+# 10. Validate AutoPackages.ServiceStarter template as external consumer
 echo "==> Validating AutoPackages.ServiceStarter template as external consumer..."
 TEMPLATE_DIR="$REPO_ROOT/templates/AutoPackages.ServiceStarter"
 TMP_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t 'autopkg')"
@@ -114,7 +117,7 @@ cleanup_template
 trap - EXIT
 echo "    AutoPackages.ServiceStarter template validated successfully!"
 
-# 10. Display summary
+# 11. Display summary
 if [ -f "$REPORT_DIR/Summary.txt" ]; then
     cat "$REPORT_DIR/Summary.txt"
 fi
