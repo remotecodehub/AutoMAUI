@@ -17,7 +17,7 @@ The order is dependency-driven, not numeric:
 4. [Issue #17 — AutoPackages.Abstractions and plugin authoring](https://github.com/remotecodehub/AutoMAUI/issues/17) — **implemented / closed; prerequisite delivered**
 5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented on `feature/service-packages`; ready for review**
 6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented on `feature/automation-scripts`; ready for review**
-7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9)
+7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **active implementation target on `feature/automation-graph`**
 8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10)
 9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11)
 10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4)
@@ -154,7 +154,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #9 — Automation graph
 
-**Status:** Open.
+**Status:** Active implementation target on `feature/automation-graph`. The branch currently contains the completed prerequisites through Issue #3; graph implementation is the next scoped task.
 
 - [ ] Define the platform-independent graph document structure.
 - [ ] Define stable node identity and connectivity.
@@ -162,10 +162,11 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [ ] Define graph validation and diagnostics.
 - [ ] Define serialization boundaries and add model/validation tests.
 - [ ] Keep the graph independent from Cytoscape and UI concerns.
+- [ ] Do not mark Issue #9 complete until implementation and local test evidence exist.
 
-**Blocking dependencies:** Coordinate serialized entrypoints with #2 and script semantics with #3.
+**Blocking dependencies:** Coordinate serialized entrypoints with #2 and script semantics with #3. The graph model is a prerequisite for #10 and #11.
 
-**Non-blocking follow-up:** Visual designer integration is not a reason to couple the graph model to UI libraries.
+**Non-blocking follow-up:** Visual designer integration is not a reason to couple the graph model to UI libraries. Runtime scheduling/execution remains owned by #13.
 
 ### Issue #10 — Type system
 
