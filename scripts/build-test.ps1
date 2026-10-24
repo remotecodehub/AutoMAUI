@@ -7,6 +7,9 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $resultsDir = Join-Path $repoRoot "TestResults"
 $reportDir = Join-Path $resultsDir "Report"
+$minLineCoverage = if ($env:MIN_LINE_COVERAGE) { [double]::Parse($env:MIN_LINE_COVERAGE, [System.Globalization.CultureInfo]::InvariantCulture) } else { 85.0 }
+$minBranchCoverage = if ($env:MIN_BRANCH_COVERAGE) { [double]::Parse($env:MIN_BRANCH_COVERAGE, [System.Globalization.CultureInfo]::InvariantCulture) } else { 85.0 }
+$minMethodCoverage = if ($env:MIN_METHOD_COVERAGE) { [double]::Parse($env:MIN_METHOD_COVERAGE, [System.Globalization.CultureInfo]::InvariantCulture) } else { 85.0 }
 
 Push-Location $repoRoot
 
@@ -205,32 +208,98 @@ try {
         }
     }
 
-    # 11. Parse metrics directly from Cobertura XML
-    $totalLines = 0
-    $coveredLines = 0
-    $totalBranches = 0
-    $coveredBranches = 0
-    $totalMethodsCount = 0
-    $coveredMethodsCount = 0
+    # 11. Parse aggregated coverage metrics from ReportGenerator Summary.json (or fallback to Cobertura XML)
+    $jsonReport = Join-Path $reportDir "Summary.json"
+    $gateFailures = [System.Collections.Generic.List[string]]::new()
+    $assemblyBreakdownLines = [System.Collections.Generic.List[string]]::new()
 
-    foreach ($covFile in $coverageFiles) {
-        [xml]$covXml = Get-Content $covFile.FullName
-        $totalLines += [int]$covXml.coverage.'lines-valid'
-        $coveredLines += [int]$covXml.coverage.'lines-covered'
-        $totalBranches += [int]$covXml.coverage.'branches-valid'
-        $coveredBranches += [int]$covXml.coverage.'branches-covered'
+    if (Test-Path $jsonReport) {
+        $sumData = Get-Content -Raw $jsonReport | ConvertFrom-Json
+        $coveredLines = [int]$sumData.summary.coveredlines
+        $totalLines = [int]$sumData.summary.coverablelines
+        $exactLinePct = if ($totalLines -gt 0) { ($coveredLines / [double]$totalLines) * 100.0 } else { [double]$sumData.summary.linecoverage }
+        $coveredBranches = [int]$sumData.summary.coveredbranches
+        $totalBranches = [int]$sumData.summary.totalbranches
+        $exactBranchPct = if ($totalBranches -gt 0) { ($coveredBranches / [double]$totalBranches) * 100.0 } else { [double]$sumData.summary.branchcoverage }
+        $coveredMethodsCount = [int]$sumData.summary.coveredmethods
+        $totalMethodsCount = [int]$sumData.summary.totalmethods
+        $exactMethodPct = if ($totalMethodsCount -gt 0) { ($coveredMethodsCount / [double]$totalMethodsCount) * 100.0 } else { [double]$sumData.summary.methodcoverage }
 
-        $allMethods = @($covXml.SelectNodes("//method"))
-        $totalMethodsCount += $allMethods.Count
-        $coveredMethodsCount += @($allMethods | Where-Object {
-            $lines = $_.SelectNodes("lines/line")
-            ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
-        }).Count
+        foreach ($asm in $sumData.coverage.assemblies) {
+            $aCovLines = [int]$asm.coveredlines
+            $aTotLines = [int]$asm.coverablelines
+            $aExactLine = if ($aTotLines -gt 0) { ($aCovLines / [double]$aTotLines) * 100.0 } else { [double]$asm.coverage }
+            $pLinePct = [math]::Floor(($aExactLine + 1e-9) * 100.0) / 100.0
+
+            $aCovBranches = [int]$asm.coveredbranches
+            $aTotBranches = [int]$asm.totalbranches
+            $aExactBranch = if ($aTotBranches -gt 0) { ($aCovBranches / [double]$aTotBranches) * 100.0 } elseif ($null -ne $asm.branchcoverage) { [double]$asm.branchcoverage } else { 100.0 }
+            $pBranchPct = [math]::Floor(($aExactBranch + 1e-9) * 100.0) / 100.0
+
+            $aCovMethods = [int]$asm.coveredmethods
+            $aTotMethods = [int]$asm.totalmethods
+            $aExactMethod = if ($aTotMethods -gt 0) { ($aCovMethods / [double]$aTotMethods) * 100.0 } elseif ($null -ne $asm.methodcoverage) { [double]$asm.methodcoverage } else { 100.0 }
+            $pMethodPct = [math]::Floor(($aExactMethod + 1e-9) * 100.0) / 100.0
+
+            $asmPass = ($aExactLine -ge $minLineCoverage) -and ($aExactBranch -ge $minBranchCoverage) -and ($aExactMethod -ge $minMethodCoverage)
+            $asmStatus = if ($asmPass) { "PASS" } else { "FAIL" }
+            $assemblyBreakdownLines.Add(("   - {0,-26} Lines: {1,6}% | Branches: {2,6}% | Methods: {3,6}% | Min: {4}% | [{5}]" -f $asm.name, $pLinePct, $pBranchPct, $pMethodPct, $minLineCoverage, $asmStatus))
+
+            if ($aExactLine -lt $minLineCoverage) {
+                $gateFailures.Add("Assembly '$($asm.name)' Line coverage below minimum threshold: actual $pLinePct% < required $minLineCoverage%")
+            }
+            if ($aExactBranch -lt $minBranchCoverage) {
+                $gateFailures.Add("Assembly '$($asm.name)' Branch coverage below minimum threshold: actual $pBranchPct% < required $minBranchCoverage%")
+            }
+            if ($aExactMethod -lt $minMethodCoverage) {
+                $gateFailures.Add("Assembly '$($asm.name)' Method coverage below minimum threshold: actual $pMethodPct% < required $minMethodCoverage%")
+            }
+        }
+    }
+    else {
+        $totalLines = 0
+        $coveredLines = 0
+        $totalBranches = 0
+        $coveredBranches = 0
+        $totalMethodsCount = 0
+        $coveredMethodsCount = 0
+
+        foreach ($covFile in $coverageFiles) {
+            [xml]$covXml = Get-Content $covFile.FullName
+            $totalLines += [int]$covXml.coverage.'lines-valid'
+            $coveredLines += [int]$covXml.coverage.'lines-covered'
+            $totalBranches += [int]$covXml.coverage.'branches-valid'
+            $coveredBranches += [int]$covXml.coverage.'branches-covered'
+
+            $allMethods = @($covXml.SelectNodes("//method"))
+            $totalMethodsCount += $allMethods.Count
+            $coveredMethodsCount += @($allMethods | Where-Object {
+                $lines = $_.SelectNodes("lines/line")
+                ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
+            }).Count
+        }
+
+        $exactLinePct = if ($totalLines -gt 0) { ($coveredLines / [double]$totalLines) * 100.0 } else { 0.0 }
+        $exactBranchPct = if ($totalBranches -gt 0) { ($coveredBranches / [double]$totalBranches) * 100.0 } else { 0.0 }
+        $exactMethodPct = if ($totalMethodsCount -gt 0) { ($coveredMethodsCount / [double]$totalMethodsCount) * 100.0 } else { 0.0 }
     }
 
-    $linePct = if ($totalLines -gt 0) { [math]::Round(($coveredLines / $totalLines) * 100, 2) } else { 0 }
-    $branchPct = if ($totalBranches -gt 0) { [math]::Round(($coveredBranches / $totalBranches) * 100, 2) } else { 0 }
-    $methodPct = if ($totalMethodsCount -gt 0) { [math]::Round(($coveredMethodsCount / $totalMethodsCount) * 100, 2) } else { 0 }
+    $linePct = [math]::Floor(($exactLinePct + 1e-9) * 100.0) / 100.0
+    $branchPct = [math]::Floor(($exactBranchPct + 1e-9) * 100.0) / 100.0
+    $methodPct = [math]::Floor(($exactMethodPct + 1e-9) * 100.0) / 100.0
+
+    if ($exactLinePct -lt $minLineCoverage) {
+        $gateFailures.Add("Line coverage below minimum threshold: actual $linePct% < required $minLineCoverage%")
+    }
+    if ($exactBranchPct -lt $minBranchCoverage) {
+        $gateFailures.Add("Branch coverage below minimum threshold: actual $branchPct% < required $minBranchCoverage%")
+    }
+    if ($exactMethodPct -lt $minMethodCoverage) {
+        $gateFailures.Add("Method coverage below minimum threshold: actual $methodPct% < required $minMethodCoverage%")
+    }
+
+    $gatePassed = $gateFailures.Count -eq 0
+    $gateStatus = if ($gatePassed) { "PASS" } else { "FAIL" }
 
     # Parse test totals from TRX
     $totalTests = 0
@@ -258,37 +327,30 @@ try {
     Write-Host " Cobertura XML   : $($coverageFiles[0].FullName)"
     Write-Host " Aggregated Rep  : $(Join-Path $reportDir 'Summary.md')"
     Write-Host "----------------------------------------------------------"
-    Write-Host " Metric             Covered / Total     Percentage"
-    Write-Host " -----------------  -----------------   ----------"
-    Write-Host (" Line Coverage    : {0,5} / {1,-5}       {2,6}%" -f $coveredLines, $totalLines, $linePct)
-    Write-Host (" Branch Coverage  : {0,5} / {1,-5}       {2,6}%" -f $coveredBranches, $totalBranches, $branchPct)
-    Write-Host (" Method Coverage  : {0,5} / {1,-5}       {2,6}%" -f $coveredMethodsCount, $totalMethodsCount, $methodPct)
+    Write-Host " Metric             Covered / Total     Percentage   Min    Status"
+    Write-Host " -----------------  -----------------   ----------   ----   ------"
+    Write-Host (" Line Coverage    : {0,5} / {1,-5}       {2,6}%      {3}%   {4}" -f $coveredLines, $totalLines, $linePct, $minLineCoverage, $(if ($exactLinePct -ge $minLineCoverage) { "PASS" } else { "FAIL" }))
+    Write-Host (" Branch Coverage  : {0,5} / {1,-5}       {2,6}%      {3}%   {4}" -f $coveredBranches, $totalBranches, $branchPct, $minBranchCoverage, $(if ($exactBranchPct -ge $minBranchCoverage) { "PASS" } else { "FAIL" }))
+    Write-Host (" Method Coverage  : {0,5} / {1,-5}       {2,6}%      {3}%   {4}" -f $coveredMethodsCount, $totalMethodsCount, $methodPct, $minMethodCoverage, $(if ($exactMethodPct -ge $minMethodCoverage) { "PASS" } else { "FAIL" }))
+    Write-Host "----------------------------------------------------------"
+    Write-Host (" Coverage Gate   : Overall & Per-Assembly Status: {0}" -f $gateStatus) -ForegroundColor $(if ($gatePassed) { "Green" } else { "Red" })
     Write-Host "----------------------------------------------------------"
     Write-Host " Assembly Breakdown:"
-    $seenPackages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($covFile in $coverageFiles) {
-        [xml]$covXml = Get-Content $covFile.FullName
-        foreach ($pkg in $covXml.SelectNodes("//package")) {
-            if ($seenPackages.Add($pkg.name)) {
-                $pLinePct = [math]::Round(([double]$pkg.GetAttribute('line-rate')) * 100, 1)
-                $pBranchPct = [math]::Round(([double]$pkg.GetAttribute('branch-rate')) * 100, 1)
-
-                $pMethods = @($pkg.SelectNodes(".//method"))
-                $pCovMethods = @($pMethods | Where-Object {
-                    $lines = $_.SelectNodes("lines/line")
-                    ($lines | Where-Object { [int]$_.hits -gt 0 }).Count -gt 0 -or [double]$_.GetAttribute('line-rate') -gt 0
-                })
-                $pMethodPct = if ($pMethods.Count -gt 0) { [math]::Round(($pCovMethods.Count / $pMethods.Count) * 100, 1) } else { 0 }
-
-                Write-Host ("   - {0,-26} Lines: {1,4}% | Branches: {2,4}% | Methods: {3,4}%" -f $pkg.name, $pLinePct, $pBranchPct, $pMethodPct)
-            }
-        }
+    foreach ($line in $assemblyBreakdownLines) {
+        Write-Host $line
     }
     Write-Host "==========================================================" -ForegroundColor Green
 
     if ($testExitCode -ne 0) {
         Write-Error "Test execution completed with failures (exit code $testExitCode)."
         exit $testExitCode
+    }
+
+    if (-not $gatePassed) {
+        foreach ($failure in $gateFailures) {
+            Write-Error $failure
+        }
+        exit 1
     }
 
     Write-Host "==> Build and tests completed successfully!" -ForegroundColor Green

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://automaui.dev/schemas/v0.1/graph.json",
+  "$id": "https://automaui.tech/schemas/v0.1/graph.json",
   "title": "AutoMAUI Automation Graph Document",
   "description": "Authoritative JSON schema for the canonical, platform-independent AutoMAUI automation graph document (v0.1). The graph is the source of truth for automation workflows; it is independent of Cytoscape, MAUI, Blazor, MudBlazor, and any CI provider.",
   "type": "object",
@@ -201,6 +201,24 @@
                 "description": "Node ID to execute after the loop completes all iterations."
               }
             }
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Optional declarative input port type descriptors keyed by input port name (Issue #10).",
+            "additionalProperties": {
+              "$ref": "./types.json#/$defs/typeDescriptor"
+            }
+          },
+          "outputs": {
+            "type": "object",
+            "description": "Optional declarative output port type descriptors keyed by output port name (Issue #10).",
+            "additionalProperties": {
+              "$ref": "./types.json#/$defs/typeDescriptor"
+            }
+          },
+          "outputType": {
+            "$ref": "./types.json#/$defs/typeDescriptor",
+            "description": "Optional primary output type descriptor produced by this node (Issue #10)."
           }
         }
       }

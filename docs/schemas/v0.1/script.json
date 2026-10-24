@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://automaui.dev/schemas/v0.1/script.json",
+  "$id": "https://automaui.tech/schemas/v0.1/script.json",
   "title": "AutoMAUI Automation Script Document",
   "description": "Authoritative JSON schema for AutoMAUI automation script documents (v0.1).",
   "type": "object",

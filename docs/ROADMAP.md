@@ -13,12 +13,12 @@ The order is dependency-driven, not numeric:
 
 1. [Issue #1 — Automation ZIP](https://github.com/remotecodehub/AutoMAUI/issues/1) — **implemented / closed**
 2. [Issue #16 — Format versioning and compatibility](https://github.com/remotecodehub/AutoMAUI/issues/16) — **implemented / closed**
-3. [Issue #2 — Index JSON](https://github.com/remotecodehub/AutoMAUI/issues/2) — **implemented on `feature/index-json`; ready for review**
+3. [Issue #2 — Index JSON](https://github.com/remotecodehub/AutoMAUI/issues/2) — **implemented / closed**
 4. [Issue #17 — AutoPackages.Abstractions and plugin authoring](https://github.com/remotecodehub/AutoMAUI/issues/17) — **implemented / closed; prerequisite delivered**
-5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented on `feature/service-packages`; ready for review**
-6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented on `feature/automation-scripts`; ready for review**
-7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **implemented on `feature/automation-graph`; ready for review**
-8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10)
+5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented / closed**
+6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented / closed**
+7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **implemented / closed**
+8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10) — **implemented / reviewed; PR pending merge**
 9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11)
 10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4)
 11. [Issue #5 — Secrets](https://github.com/remotecodehub/AutoMAUI/issues/5)
@@ -65,7 +65,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #16 — Format versioning and compatibility
 
-**Status:** Implemented on `feature/format-versioning`; ready for review. Current format remains `0.1`.
+**Status:** Implemented and closed. Current format remains `0.1`; implementation and CI validation were delivered through merged PR #20.
 
 - [x] Define the `major.minor` version syntax and canonical representation.
 - [x] Add numeric version parsing/comparison; do not compare version strings lexicographically.
@@ -79,7 +79,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [x] Define and test behavior for an empty supported-version set and invalid entries in policy configuration: either reject invalid configuration explicitly or document/test a safe deterministic fallback.
 - [x] Re-run targeted tests and full Release build/test validation after the fixes; inspect the final diff.
 
-**Blocking pending work:** None identified for Issue #16; acceptance criteria and regression suites are satisfied.
+**Blocking pending work:** None identified; PR #20 was merged into `main`.
 
 **Non-blocking follow-up:**
 - [ ] No concrete historical migration is required while no real historical format version exists. Do not invent versions or migrations.
@@ -90,7 +90,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #2 — Index JSON
 
-**Status:** Implemented on `feature/index-json`; ready for review. Current format remains `0.1`.
+**Status:** Implemented and closed. PR #21 was merged into `main`.
 
 - [x] Define and document the complete root `index.json` schema and required fields.
 - [x] Define automation identity, entrypoints, graph/script references, and execution settings.
@@ -101,7 +101,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [x] Validate third-party service dependency declarations without a hardcoded first-party allowlist.
 - [x] Ensure manifest validation never restores or executes service packages.
 
-**Blocking pending work:** None identified for Issue #2; acceptance criteria and regression suites are satisfied.
+**Blocking pending work:** None identified; acceptance criteria and regression suites were satisfied and the implementation was merged through PR #21.
 
 **Non-blocking follow-up:** Actual service discovery/restore belongs to #8; runtime execution belongs to #13. Do not pull those implementations into manifest parsing.
 
@@ -125,7 +125,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #7 — Service packages
 
-**Status:** Implemented on `feature/service-packages`; ready for review.
+**Status:** Implemented and closed. PR #22 was merged into `main` after successful remote validation.
 
 - [x] Define the explicit service-package marker/metadata contract using #17's public SDK; do not introduce a competing marker/base contract.
 - [x] Define package identity/version, target framework/runtime compatibility, service-contract version, and dependency conventions.
@@ -134,13 +134,13 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [x] Provide a minimal SDK-authored sample package without private AutoMAUI implementation references.
 - [x] Add tests for valid services, ordinary NuGet libraries, malformed metadata, and incompatible packages.
 
-**Blocking pending work:** None identified for Issue #7; acceptance criteria and regression suites are satisfied locally (409/409 automated tests passing). Validation of the GitHub Actions Step Summary output remains pending user review and remote `workflow_dispatch` execution.
+**Blocking pending work:** None identified; PR #22 and its GitHub Actions `workflow_dispatch` validation were successful.
 
 **Non-blocking follow-up:** Discovery, feed restore, caching, and loading belong to #8; actual runtime invocation belongs to #13. Do not pull those runtime behaviors into package validation.
 
 ### Issue #3 — Automation scripts
 
-**Status:** Implemented on `feature/automation-scripts`; ready for review.
+**Status:** Implemented and closed. PR #23 was merged into `main`.
 
 - [x] Define the script document format.
 - [x] Define script-to-node mapping and script references from `index.json`.
@@ -148,13 +148,13 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [x] Define script validation rules and diagnostics.
 - [x] Add parser and serialization tests.
 
-**Blocking pending work:** None identified for Issue #3; acceptance criteria and regression suites are satisfied locally (505/505 automated tests passing). Validation of the GitHub Actions Step Summary output remains pending user review and remote `workflow_dispatch` execution.
+**Blocking pending work:** None identified; implementation evidence reports 505/505 automated tests passing and PR #23 was merged.
 
 **Non-blocking follow-up:** Canonical graph AST model and graph transformations belong to #9; type system evaluation belongs to #10; expression parsing and runtime evaluation belong to #11; runtime scheduling and execution belong to #13. Do not pull those implementations into script serialization.
 
 ### Issue #9 — Automation graph
 
-**Status:** Implemented on `feature/automation-graph`; ready for review.
+**Status:** Implemented and closed. PR #24 was merged into `main` after successful GitHub Actions `workflow_dispatch` validation.
 
 - [x] Define the platform-independent graph document structure.
 - [x] Define stable node identity and connectivity.
@@ -164,23 +164,29 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [x] Keep the graph independent from Cytoscape and UI concerns.
 - [x] Do not mark Issue #9 complete until implementation and local test evidence exist.
 
-**Blocking pending work:** None identified for Issue #9; acceptance criteria and regression suites are satisfied locally (625/625 automated tests passing). Validation of the GitHub Actions Step Summary output remains pending user review and remote `workflow_dispatch` execution.
+**Blocking pending work:** None identified; PR #24 merged and the recorded remote validation run passed with 625/625 tests.
 
 **Non-blocking follow-up:** Visual designer integration is not a reason to couple the graph model to UI libraries. Runtime scheduling/execution remains owned by #13. Type system evaluation belongs to #10; expressions belong to #11.
 
 ### Issue #10 — Type system
 
-**Status:** Open.
+**Status:** Implemented and reviewed on `feature/type-system`; PR is pending merge. Current branch head: `ceb1353bfe006051b08d016b03d115888ef0beab`.
 
-- [ ] Define primitive/structured value types and stable serialized identifiers.
-- [ ] Define type metadata for service/runtime values and schema evolution.
-- [ ] Define inputs/outputs, nullability, collections, assignability, and conversions.
-- [ ] Define representation and validation for custom types from third-party services using #17's public contracts.
-- [ ] Add graph/type tests for missing or incompatible plugin types.
+- [x] Define primitive/structured value types and stable serialized identifiers.
+- [x] Define type metadata for service/runtime values and schema evolution.
+- [x] Define inputs/outputs, nullability, collections, assignability, and conversions.
+- [x] Define representation and validation for custom types from third-party services using #17's public contracts.
+- [x] Add graph/type tests for missing or incompatible plugin types.
 
-**Blocking dependencies:** #9's graph/node model and #7's service metadata contract.
+**Blocking pending work:** None identified for the implementation itself; the reviewed branch records 799/799 automated tests passing and coverage above the required 85% gate. Remote `workflow_dispatch` validation for the current head remains pending and is the final CI review step before merge.
 
-**Non-blocking follow-up:** Unknown plugin types should produce diagnostics; do not make the graph schema depend on loaded plugin implementation assemblies or UI types.
+**Validation evidence:**
+- Overall coverage: 94.38% lines, 86.25% branches, 97.05% methods.
+- `AutoCore`, `AutoPackages`, `AutoPackages.Abstractions`, and `AutoSerialization` all satisfy at least 85% for lines, branches, and methods.
+- `.github/workflows/build-test.yml` defines a programmatic 85% quality gate for line, branch, and method coverage, including per-assembly enforcement, while preserving the existing ReportGenerator/GitHub Summary flow.
+- Dedicated tests cover primitives/nullability, collections/structured types, compatibility/conversions, graph integration, serialization, and security/isolation.
+
+**Non-blocking follow-up:** Unknown plugin types produce deterministic diagnostics (`TYP004`–`TYP010`) without loading plugin implementation assemblies or referencing UI types. Expression parsing/evaluation belongs to #11; variable scopes/lifetimes belong to #4; package discovery/loading belongs to #8; runtime execution belongs to #13.
 
 ### Issue #11 — Expressions
 

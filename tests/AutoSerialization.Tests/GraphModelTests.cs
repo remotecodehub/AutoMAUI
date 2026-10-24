@@ -54,7 +54,7 @@ public sealed class GraphModelTests
 
         var doc = new AutomationGraphDocument
         {
-            Schema = "https://automaui.dev/schemas/v0.1/graph.json",
+            Schema = "https://automaui.tech/schemas/v0.1/graph.json",
             FormatVersion = "0.1",
             Id = "invoice_workflow",
             Name = "Invoice Workflow",
@@ -65,7 +65,7 @@ public sealed class GraphModelTests
             Edges = edges
         };
 
-        Assert.Equal("https://automaui.dev/schemas/v0.1/graph.json", doc.Schema);
+        Assert.Equal("https://automaui.tech/schemas/v0.1/graph.json", doc.Schema);
         Assert.Equal("0.1", doc.FormatVersion);
         Assert.Equal("invoice_workflow", doc.Id);
         Assert.Equal("Invoice Workflow", doc.Name);

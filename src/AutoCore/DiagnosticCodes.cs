@@ -137,5 +137,25 @@ public static class DiagnosticCodes
     public const string SelfReferencingNode = "SCR023";
     public const string InvalidScriptEntrypoint = "SCR024";
     public const string MissingRequiredNodeProperty = "SCR025";
+
+    // Type system and graph type-checking diagnostics (Issue #10)
+    public const string MissingTypeIdentifier = "TYP001";
+    public const string InvalidTypeIdentifier = "TYP002";
+    public const string UnknownType = "TYP003";
+    public const string UnknownPluginType = "TYP004";
+    public const string IncompatibleType = "TYP005";
+    public const string IncompatibleNullability = "TYP006";
+    public const string IncompatibleCollectionType = "TYP007";
+    public const string IncompatibleCustomType = "TYP008";
+    public const string UnsupportedTypeVersion = "TYP009";
+    public const string MissingTypeMetadata = "TYP010";
+    public const string InvalidTypeMetadata = "TYP011";
+    public const string IncompatibleTypeSchema = "TYP012";
+    public const string TypeRemoved = "TYP013";
+    public const string TypePropertyRemoved = "TYP014";
+    public const string TypePropertyAddedRequired = "TYP015";
+    public const string TypePropertyTypeChanged = "TYP016";
+    public const string TypePropertyNullabilityChanged = "TYP017";
+    public const string InvalidPortTypeBinding = "TYP018";
 }
 

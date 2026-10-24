@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AutoCore\AutoCore.csproj" />
+    <ProjectReference Include="..\AutoPackages.Abstractions\AutoPackages.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

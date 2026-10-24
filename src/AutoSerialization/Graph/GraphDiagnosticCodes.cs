@@ -95,5 +95,46 @@ public static class GraphDiagnosticCodes
 
     /// <summary>A service reference in an action node is missing or invalid.</summary>
     public const string InvalidGraphServiceReference = DiagnosticCodes.InvalidGraphServiceReference;
+
+    // Type compatibility diagnostics (Issue #10)
+
+    /// <summary>A type identifier is missing or whitespace.</summary>
+    public const string MissingTypeIdentifier = DiagnosticCodes.MissingTypeIdentifier;
+
+    /// <summary>A type identifier is malformed or violates type syntax rules.</summary>
+    public const string InvalidTypeIdentifier = DiagnosticCodes.InvalidTypeIdentifier;
+
+    /// <summary>A referenced primitive or custom type is unknown.</summary>
+    public const string UnknownType = DiagnosticCodes.UnknownType;
+
+    /// <summary>A referenced plugin or custom structured type is not registered or unavailable.</summary>
+    public const string UnknownPluginType = DiagnosticCodes.UnknownPluginType;
+
+    /// <summary>An edge or assignment connects an output type to an incompatible input type.</summary>
+    public const string IncompatibleType = DiagnosticCodes.IncompatibleType;
+
+    /// <summary>A nullable or null value is connected to a non-nullable target.</summary>
+    public const string IncompatibleNullability = DiagnosticCodes.IncompatibleNullability;
+
+    /// <summary>Collection types have incompatible element types or nullability.</summary>
+    public const string IncompatibleCollectionType = DiagnosticCodes.IncompatibleCollectionType;
+
+    /// <summary>Custom/structured types are incompatible across services or type identities.</summary>
+    public const string IncompatibleCustomType = DiagnosticCodes.IncompatibleCustomType;
+
+    /// <summary>A structured type declares an unsupported or invalid schema version.</summary>
+    public const string UnsupportedTypeVersion = DiagnosticCodes.UnsupportedTypeVersion;
+
+    /// <summary>Required service or custom type metadata is missing.</summary>
+    public const string MissingTypeMetadata = DiagnosticCodes.MissingTypeMetadata;
+
+    /// <summary>A type descriptor or structured property definition is inconsistent or invalid.</summary>
+    public const string InvalidTypeMetadata = DiagnosticCodes.InvalidTypeMetadata;
+
+    /// <summary>A structured type schema is incompatible with the expected schema.</summary>
+    public const string IncompatibleTypeSchema = DiagnosticCodes.IncompatibleTypeSchema;
+
+    /// <summary>An edge or port binding specifies an unknown port or attempts to flow a void type.</summary>
+    public const string InvalidPortTypeBinding = DiagnosticCodes.InvalidPortTypeBinding;
 }
 

@@ -63,5 +63,31 @@ public sealed class GraphValidationOptions
     /// the source node's kind. Defaults to <c>true</c>.
     /// </summary>
     public bool ValidateEdgePorts { get; init; } = true;
+
+    /// <summary>
+    /// When <c>true</c>, validates node type hints, port type descriptors, service metadata types,
+    /// and edge value-flow type compatibility (Issue #10). Defaults to <c>true</c>.
+    /// </summary>
+    public bool ValidateTypes { get; init; } = true;
+
+    /// <summary>
+    /// Optional declarative <see cref="AutomationTypeRegistry"/> containing service descriptors,
+    /// structured type schemas, and declared variable types used during graph type validation (Issue #10).
+    /// </summary>
+    public AutomationTypeRegistry? TypeRegistry { get; init; }
+
+    /// <summary>
+    /// When <c>true</c>, action and service property nodes must have corresponding service metadata
+    /// registered in <see cref="TypeRegistry"/>; missing service/action/property metadata produces
+    /// a <see cref="TypeDiagnosticCodes.MissingTypeMetadata"/> error. Defaults to <c>false</c>.
+    /// </summary>
+    public bool RequireRegisteredServiceMetadata { get; init; } = false;
+
+    /// <summary>
+    /// When <c>true</c>, any custom structured type (<c>service/&lt;service-id&gt;/&lt;type-id&gt;</c>)
+    /// referenced by nodes or edges must be registered in <see cref="TypeRegistry"/>; unregistered
+    /// custom types produce a <see cref="TypeDiagnosticCodes.UnknownPluginType"/> error. Defaults to <c>false</c>.
+    /// </summary>
+    public bool RequireRegisteredCustomTypes { get; init; } = false;
 }
 

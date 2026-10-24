@@ -10,7 +10,7 @@ public static class AutomationManifestSchema
     /// <summary>
     /// Canonical URI for the AutoMAUI automation manifest format version 0.1 schema.
     /// </summary>
-    public const string SchemaUri = "https://automaui.dev/schemas/v0.1/index.json";
+    public const string SchemaUri = "https://automaui.tech/schemas/v0.1/index.json";
 
     private static string? _cachedSchemaJson;
 

@@ -42,11 +42,11 @@ AutoMAUI/
 
 ## Component Status and Responsibilities
 
-### Implemented Components (Issue #1, Issue #2, Issue #3, Issue #7, Issue #9, Issue #16, and Issue #17)
+### Implemented Components (Issue #1, Issue #2, Issue #3, Issue #7, Issue #9, Issue #10, Issue #16, and Issue #17)
 
 - **`AutoCore`** (`src/AutoCore/`)
   - Target Framework: `net10.0`.
-  - Responsibilities: Core shared contracts, diagnostic codes (`DiagnosticCodes`), diagnostic severity and records (`PackageDiagnostic`), validation results (`PackageValidationResult`), and package format version definitions (`PackageFormatVersion`).
+  - Responsibilities: Core shared contracts, diagnostic codes (`DiagnosticCodes`), diagnostic severity and records (`PackageDiagnostic`), validation results (`PackageValidationResult`), package format version definitions (`PackageFormatVersion`), and the coverage quality gate evaluator (`CoverageQualityGate`).
   - Dependencies: None (zero external dependencies).
 - **`AutoPackages.Abstractions`** (`src/AutoPackages.Abstractions/`)
   - Target Framework: `net10.0`.
@@ -59,8 +59,8 @@ AutoMAUI/
   - Dependencies: `AutoCore`, `AutoPackages.Abstractions`.
 - **`AutoSerialization`** (`src/AutoSerialization/`)
   - Target Framework: `net10.0`.
-  - Responsibilities: Automation manifest domain models and JSON schema (`AutomationManifest`, `index.schema.v0.1.json`), automation script models and schema (`AutomationScriptDocument`, `script.json`, Issue #3), canonical platform-independent automation graph models and schema (`AutomationGraphDocument`, `graph.json`, Issue #9), manifest/script/graph serialization and converter pipeline (`AutomationManifestSerializer`, `AutomationScriptSerializer`, `AutomationGraphSerializer`), standalone and package-level validation (`AutomationManifestValidator`, `AutomationScriptValidator`, `AutomationGraphValidator`, `AutomationPackageValidator`), dependency specification and version range checking (`PackageVersionRangeHelper`), ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
-  - Dependencies: References `AutoCore`. Built-in `System.IO.Compression` and `System.Text.Json`.
+  - Responsibilities: Automation manifest domain models and JSON schema (`AutomationManifest`, `index.schema.v0.1.json`), automation script models and schema (`AutomationScriptDocument`, `script.json`, Issue #3), canonical platform-independent automation graph models and schema (`AutomationGraphDocument`, `graph.json`, Issue #9), platform-independent automation type system models, compatibility/conversion evaluator, schema evolution evaluator, declarative type registry, and JSON schema (`AutomationTypeDescriptor`, `StructuredTypeDescriptor`, `AutomationTypeCompatibility`, `TypeSchemaEvolutionEvaluator`, `AutomationTypeRegistry`, `AutomationTypeSerializer`, `types.json`, Issue #10), manifest/script/graph serialization and converter pipeline (`AutomationManifestSerializer`, `AutomationScriptSerializer`, `AutomationGraphSerializer`), standalone and package-level validation (`AutomationManifestValidator`, `AutomationScriptValidator`, `AutomationGraphValidator`, `AutomationPackageValidator`), dependency specification and version range checking (`PackageVersionRangeHelper`), ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
+  - Dependencies: References `AutoCore` and `AutoPackages.Abstractions`. Built-in `System.IO.Compression` and `System.Text.Json`.
 - **`AutoPackages.Tests`** (`tests/AutoPackages.Tests/`)
   - Target Framework: `net10.0`.
   - Responsibilities: Unit and behavioral tests for service package validation, static assembly inspection without code execution, ordinary NuGet package classification, target framework compatibility, malformed metadata detection, dependency validation, and sample package verification.

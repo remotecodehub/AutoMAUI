@@ -8,6 +8,9 @@ cd "$REPO_ROOT"
 CONFIGURATION="${1:-Release}"
 RESULTS_DIR="$REPO_ROOT/TestResults"
 REPORT_DIR="$RESULTS_DIR/Report"
+MIN_LINE_COVERAGE="${MIN_LINE_COVERAGE:-85}"
+MIN_BRANCH_COVERAGE="${MIN_BRANCH_COVERAGE:-85}"
+MIN_METHOD_COVERAGE="${MIN_METHOD_COVERAGE:-85}"
 
 # 1. Clean previous results
 rm -rf "$RESULTS_DIR"
@@ -117,9 +120,56 @@ cleanup_template
 trap - EXIT
 echo "    AutoPackages.ServiceStarter template validated successfully!"
 
-# 11. Display summary
+# 11. Display summary and enforce Coverage Quality Gate (Lines, Branches, Methods >= 85% overall and per assembly)
 if [ -f "$REPORT_DIR/Summary.txt" ]; then
     cat "$REPORT_DIR/Summary.txt"
 fi
 
+LINE_COV_ACTUAL=$(awk '/Line coverage:/ { gsub(/%/, "", $3); print $3; exit }' "$REPORT_DIR/Summary.txt" 2>/dev/null || echo "")
+BRANCH_COV_ACTUAL=$(awk '/Branch coverage:/ { gsub(/%/, "", $3); print $3; exit }' "$REPORT_DIR/Summary.txt" 2>/dev/null || echo "")
+METHOD_COV_ACTUAL=$(awk '/Method coverage:/ { gsub(/%/, "", $3); print $3; exit }' "$REPORT_DIR/Summary.txt" 2>/dev/null || echo "")
+
+if [ -z "$LINE_COV_ACTUAL" ] || [ -z "$BRANCH_COV_ACTUAL" ] || [ -z "$METHOD_COV_ACTUAL" ]; then
+    echo "ERROR: Could not extract Line/Branch/Method coverage percentages from $REPORT_DIR/Summary.txt" >&2
+    exit 1
+fi
+
+GATE_FAILED=0
+
+check_metric() {
+    local label="$1"
+    local actual="$2"
+    local min="$3"
+    local passed
+    passed=$(awk -v a="$actual" -v m="$min" 'BEGIN { print (a + 0 >= m + 0) ? 1 : 0 }')
+    if [ "$passed" -ne 1 ]; then
+        echo "ERROR: ${label} coverage below minimum threshold: actual ${actual}% < required ${min}%" >&2
+        GATE_FAILED=1
+    fi
+}
+
+check_metric "Line" "$LINE_COV_ACTUAL" "$MIN_LINE_COVERAGE"
+check_metric "Branch" "$BRANCH_COV_ACTUAL" "$MIN_BRANCH_COVERAGE"
+check_metric "Method" "$METHOD_COV_ACTUAL" "$MIN_METHOD_COVERAGE"
+
+if [ -f "$REPORT_DIR/Summary.json" ]; then
+    echo "==> Assembly Coverage Breakdown:"
+    while IFS='|' read -r asm_name asm_line asm_branch asm_method; do
+        [ -z "$asm_name" ] && continue
+        echo "    - ${asm_name}: Lines ${asm_line}% | Branches ${asm_branch}% | Methods ${asm_method}% (Min: ${MIN_LINE_COVERAGE}%)"
+        check_metric "Assembly '${asm_name}' Line" "$asm_line" "$MIN_LINE_COVERAGE"
+        check_metric "Assembly '${asm_name}' Branch" "$asm_branch" "$MIN_BRANCH_COVERAGE"
+        check_metric "Assembly '${asm_name}' Method" "$asm_method" "$MIN_METHOD_COVERAGE"
+    done < <(awk '
+        match($0, /"name": "([^"]+)", "classes": [0-9]+, "coverage": ([0-9.]+).*?"branchcoverage": ([0-9.]+).*?"methodcoverage": ([0-9.]+)/, m) {
+            print m[1] "|" m[2] "|" m[3] "|" m[4]
+        }
+    ' "$REPORT_DIR/Summary.json")
+fi
+
+if [ "$GATE_FAILED" -ne 0 ]; then
+    exit 1
+fi
+
+echo "==> Coverage Quality Gate PASSED: Line ${LINE_COV_ACTUAL}%, Branch ${BRANCH_COV_ACTUAL}%, Method ${METHOD_COV_ACTUAL}% (all overall and per-assembly targets >= 85%)"
 echo "==> Build and tests completed successfully!"

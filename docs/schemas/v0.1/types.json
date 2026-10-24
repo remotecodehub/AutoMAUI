@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://automaui.tech/schemas/v0.1/types.json",
+  "title": "AutoMAUI Automation Type System Schema",
+  "description": "Authoritative JSON schema for platform-independent AutoMAUI type descriptors and structured type definitions (v0.1, Issue #10). Type identity is strictly separated from CLR type identity, assembly identity, and NuGet package identity.",
+  "$defs": {
+    "compactTypeString": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Canonical compact type expression such as 'string', 'int?', 'string[]', 'string?[]?', 'collection<int>', or 'service/<service-id>/<type-id>[@<schema-version>][?]'. Assembly-qualified CLR names are forbidden."
+    },
+    "expandedTypeDescriptor": {
+      "type": "object",
+      "required": ["typeId"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["primitive", "collection", "structured", "void", "null", "unknown"],
+          "description": "Structural classification of the automation type."
+        },
+        "typeId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical platform-independent type identifier (e.g. 'string', 'int', 'collection', 'service/Acme.Http/HttpResponse')."
+        },
+        "isNullable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether values of this type may be null."
+        },
+        "elementType": {
+          "$ref": "#/$defs/typeDescriptor",
+          "description": "Homogeneous element type when kind is 'collection'."
+        },
+        "serviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+          "description": "Logical service identifier owning the custom type when kind is 'structured'."
+        },
+        "typeName": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+          "description": "Unqualified type name within the service when kind is 'structured'."
+        },
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "description": "Optional <major>.<minor> schema version of the structured type."
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Optional extensible string metadata dictionary."
+        }
+      },
+      "additionalProperties": false
+    },
+    "typeDescriptor": {
+      "oneOf": [
+        { "$ref": "#/$defs/compactTypeString" },
+        { "$ref": "#/$defs/expandedTypeDescriptor" }
+      ],
+      "description": "An automation type descriptor represented either as a canonical compact string or an expanded JSON object."
+    },
+    "structuredTypePropertyDescriptor": {
+      "type": "object",
+      "required": ["name", "type"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+          "description": "Stable property or field identifier within the structured type."
+        },
+        "type": {
+          "$ref": "#/$defs/typeDescriptor",
+          "description": "Platform-independent type descriptor of the property."
+        },
+        "isRequired": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the property is required by the structured type schema."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional human-readable description of the property."
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Optional extensible metadata for the property."
+        }
+      },
+      "additionalProperties": false
+    },
+    "structuredTypeDescriptor": {
+      "type": "object",
+      "required": ["typeId", "serviceId", "typeName"],
+      "properties": {
+        "typeId": {
+          "type": "string",
+          "pattern": "^service/[A-Za-z_][A-Za-z0-9_.-]*/[A-Za-z_][A-Za-z0-9_.-]*$",
+          "description": "Canonical structured type identifier formatted as 'service/<service-id>/<type-id>'."
+        },
+        "serviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+          "description": "Stable service identifier that defines the structured type."
+        },
+        "typeName": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+          "description": "Stable type name within the service namespace."
+        },
+        "schemaVersion": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "default": "1.0",
+          "description": "Type schema version formatted as <major>.<minor>."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional human-readable description of the structured type."
+        },
+        "properties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/structuredTypePropertyDescriptor"
+          },
+          "description": "Ordered collection of properties belonging to the structured type."
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Optional extensible string metadata dictionary."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/typeDescriptor" },
+    { "$ref": "#/$defs/structuredTypeDescriptor" }
+  ]
+}
+

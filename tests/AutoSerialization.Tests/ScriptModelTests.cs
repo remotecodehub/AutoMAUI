@@ -64,7 +64,7 @@ public sealed class ScriptModelTests
 
         var doc = new AutomationScriptDocument
         {
-            Schema = "https://automaui.dev/schemas/v0.1/script.json",
+            Schema = "https://automaui.tech/schemas/v0.1/script.json",
             FormatVersion = "0.1",
             Id = "invoice_flow",
             Name = "Invoice Processing Flow",
@@ -76,7 +76,7 @@ public sealed class ScriptModelTests
             Transitions = transitions
         };
 
-        Assert.Equal("https://automaui.dev/schemas/v0.1/script.json", doc.Schema);
+        Assert.Equal("https://automaui.tech/schemas/v0.1/script.json", doc.Schema);
         Assert.Equal("0.1", doc.FormatVersion);
         Assert.Equal("invoice_flow", doc.Id);
         Assert.Equal("Invoice Processing Flow", doc.Name);
