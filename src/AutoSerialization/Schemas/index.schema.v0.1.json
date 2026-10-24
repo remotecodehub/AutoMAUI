@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://automaui.dev/schemas/v0.1/index.json",
+  "$id": "https://automaui.tech/schemas/v0.1/index.json",
   "title": "AutoMAUI Automation Manifest",
   "description": "Authoritative root index.json manifest schema for AutoMAUI automation packages.",
   "type": "object",

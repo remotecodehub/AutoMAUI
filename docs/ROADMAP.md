@@ -18,7 +18,7 @@ The order is dependency-driven, not numeric:
 5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented on `feature/service-packages`; ready for review**
 6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented on `feature/automation-scripts`; ready for review**
 7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **implemented on `feature/automation-graph`; ready for review**
-8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10)
+8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10) — **implemented on `feature/type-system`; ready for review**
 9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11)
 10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4)
 11. [Issue #5 — Secrets](https://github.com/remotecodehub/AutoMAUI/issues/5)
@@ -170,17 +170,17 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #10 — Type system
 
-**Status:** Open.
+**Status:** Implemented on `feature/type-system`; ready for review.
 
-- [ ] Define primitive/structured value types and stable serialized identifiers.
-- [ ] Define type metadata for service/runtime values and schema evolution.
-- [ ] Define inputs/outputs, nullability, collections, assignability, and conversions.
-- [ ] Define representation and validation for custom types from third-party services using #17's public contracts.
-- [ ] Add graph/type tests for missing or incompatible plugin types.
+- [x] Define primitive/structured value types and stable serialized identifiers.
+- [x] Define type metadata for service/runtime values and schema evolution.
+- [x] Define inputs/outputs, nullability, collections, assignability, and conversions.
+- [x] Define representation and validation for custom types from third-party services using #17's public contracts.
+- [x] Add graph/type tests for missing or incompatible plugin types.
 
-**Blocking dependencies:** #9's graph/node model and #7's service metadata contract.
+**Blocking pending work:** None identified for Issue #10; acceptance criteria, regression suites, and the 85% minimum coverage quality gate across Lines, Branches, and Methods (both overall and per tested assembly) are satisfied locally (799/799 automated tests passing; overall 94.38% lines, 86.25% branches, 97.05% methods; `AutoCore`, `AutoPackages`, `AutoPackages.Abstractions`, and `AutoSerialization` all >= 85% across all 3 metrics). Validation of the GitHub Actions Step Summary output and remote `workflow_dispatch` execution remains pending user review.
 
-**Non-blocking follow-up:** Unknown plugin types should produce diagnostics; do not make the graph schema depend on loaded plugin implementation assemblies or UI types.
+**Non-blocking follow-up:** Unknown plugin types produce deterministic diagnostics (`TYP004`–`TYP010`) without loading plugin implementation assemblies or referencing UI types. Expression parsing/evaluation belongs to #11; variable scopes/lifetimes belong to #4; package discovery/loading belongs to #8; runtime execution belongs to #13.
 
 ### Issue #11 — Expressions
 

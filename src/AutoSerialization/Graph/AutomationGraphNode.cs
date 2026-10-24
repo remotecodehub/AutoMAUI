@@ -96,6 +96,28 @@ public sealed record AutomationGraphNode
     public GraphControlFlow? ControlFlow { get; init; }
 
     // -----------------------------------------------------------------
+    // Type system metadata (Issue #10)
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Optional declarative input port type descriptors keyed by input port name (Issue #10).
+    /// Enables static value-flow validation on nodes independent of runtime execution.
+    /// </summary>
+    public IReadOnlyDictionary<string, AutomationTypeDescriptor>? Inputs { get; init; }
+
+    /// <summary>
+    /// Optional declarative output port type descriptors keyed by output port name (Issue #10).
+    /// Enables static value-flow validation on nodes independent of runtime execution.
+    /// </summary>
+    public IReadOnlyDictionary<string, AutomationTypeDescriptor>? Outputs { get; init; }
+
+    /// <summary>
+    /// Optional primary output type descriptor produced by this node (Issue #10).
+    /// Used when the node produces a single output value without requiring named output port maps.
+    /// </summary>
+    public AutomationTypeDescriptor? OutputType { get; init; }
+
+    // -----------------------------------------------------------------
     // Metadata — extensibility
     // -----------------------------------------------------------------
 

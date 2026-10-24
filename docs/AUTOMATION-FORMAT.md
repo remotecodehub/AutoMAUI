@@ -34,7 +34,7 @@ automation.zip
 
 The root `index.json` manifest serves as the authoritative entrypoint and metadata specification for an automation package. It defines the automation identity, format compatibility, execution entrypoints, settings, dependencies on runtime service packages, variables, environment requirements, secrets declarations (without storing secret values), and bundled assets.
 
-A formal JSON Schema is available at `schemas/v0.1/index.json` and distributed via URI `https://automaui.dev/schemas/v0.1/index.json`.
+A formal JSON Schema is available at `schemas/v0.1/index.json` and distributed via URI `https://automaui.tech/schemas/v0.1/index.json`.
 
 ### Schema and Field Reference
 
@@ -84,7 +84,7 @@ Dependencies declare runtime service packages required by the automation:
 
 ```json
 {
-  "$schema": "https://automaui.dev/schemas/v0.1/index.json",
+  "$schema": "https://automaui.tech/schemas/v0.1/index.json",
   "formatVersion": "0.1",
   "id": "Acme.InvoiceProcessor",
   "version": "1.0.0",
@@ -383,7 +383,7 @@ A consumer may define non-contiguous supported versions (for example, supporting
 
 Automation scripts are serialized, versionable, and platform-independent JSON documents that describe automated workflows. Scripts reside under the `automation/scripts/` directory (e.g. `automation/scripts/main.json`) and represent **automation intention**, not executable C# or arbitrary script source code.
 
-A formal JSON Schema is available at `docs/schemas/v0.1/script.json` and distributed via URI `https://automaui.dev/schemas/v0.1/script.json`.
+A formal JSON Schema is available at `docs/schemas/v0.1/script.json` and distributed via URI `https://automaui.tech/schemas/v0.1/script.json`.
 
 ### Schema and Field Reference
 
@@ -477,7 +477,7 @@ Manifest entrypoints declare scripts using `kind = "script"`:
 
 ```json
 {
-  "$schema": "https://automaui.dev/schemas/v0.1/script.json",
+  "$schema": "https://automaui.tech/schemas/v0.1/script.json",
   "formatVersion": "0.1",
   "id": "invoice_processor",
   "name": "Invoice Batch Processor",
@@ -647,7 +647,7 @@ The graph document is decoupled from:
 - **CI Providers:** neutral across GitHub Actions, Azure DevOps, GitLab CI, and local runners.
 - **Service Assemblies:** references service actions and properties by stable strings, without loading plugin binaries or invoking reflection during serialization or validation.
 
-A formal JSON Schema is available at `docs/schemas/v0.1/graph.json` and distributed via URI `https://automaui.dev/schemas/v0.1/graph.json`.
+A formal JSON Schema is available at `docs/schemas/v0.1/graph.json` and distributed via URI `https://automaui.tech/schemas/v0.1/graph.json`.
 
 ### Schema and Field Reference
 
@@ -679,6 +679,9 @@ Each discrete step in an automation graph has a stable identity and kind:
 | `property` | object | Conditional | Property reference required for `"property"` nodes (`propertyId`, `serviceId`, `capabilityId`, `typeHint`). |
 | `variable` | object | Conditional | Variable reference required for `"variableRead"` and `"variableWrite"` nodes (`variableName`, `typeHint`). |
 | `controlFlow` | object | Conditional | Branching and looping parameters for `"condition"` or `"loop"` nodes. |
+| `inputs` | object | Optional | Declarative input port type descriptors keyed by input port name (`AutomationTypeDescriptor`, Issue #10). |
+| `outputs` | object | Optional | Declarative output port type descriptors keyed by output port name (`AutomationTypeDescriptor`, Issue #10). |
+| `outputType` | string or object | Optional | Primary output type descriptor produced by the node (`AutomationTypeDescriptor`, Issue #10). |
 
 #### Edge Structure (`GraphEdge`)
 
@@ -781,7 +784,7 @@ Manifest entrypoints declare graph workflows using `kind = "graph"`:
 
 ```json
 {
-  "$schema": "https://automaui.dev/schemas/v0.1/graph.json",
+  "$schema": "https://automaui.tech/schemas/v0.1/graph.json",
   "formatVersion": "0.1",
   "id": "invoice_processor_graph",
   "name": "Invoice Batch Processing Graph",
@@ -863,6 +866,108 @@ Manifest entrypoints declare graph workflows using `kind = "graph"`:
   ]
 }
 ```
+
+## Automation Type System Contract (Issue #10)
+
+The AutoMAUI type system defines the platform-independent, serializable, and deterministic type model used across service properties, action parameters, action outputs, declared variables, graph nodes/edges, and future expressions (Issue #11).
+
+A formal JSON Schema is available at `docs/schemas/v0.1/types.json` and distributed via URI `https://automaui.tech/schemas/v0.1/types.json`.
+
+### Stable Type Identity Policy
+
+The type system enforces a strict architectural separation:
+
+```text
+type identity != CLR type identity != assembly identity != package identity
+```
+
+- **Assembly-Qualified Names Prohibited:** CLR assembly-qualified names such as `MyPlugin.Dto, MyPlugin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=...` or `System.String, mscorlib` are strictly forbidden as canonical type identities and rejected with `TYP002: InvalidTypeIdentifier`.
+- **Case-Insensitive Matching, Canonical Lowercase Primitives:** Built-in primitive identifiers are matched case-insensitively (`"STRING"`, `"String"`, `"string"`) and normalized to lowercase (`"string"`).
+- **Service-Qualified Custom Types:** Custom structured types exposed by service plugins are identified by `service/<service-id>/<type-id>[@<schema-version>]` (for example, `service/Acme.Orders/Invoice@1.0`). The identity remains stable even if the underlying plugin assembly or internal CLR class structure changes.
+
+### Supported Type Categories
+
+| Category | Canonical Syntax | `AutomationTypeKind` | Semantics | Description |
+|---|---|---|---|---|
+| **String** | `string`, `string?` | `Primitive` | Reference-semantic | UTF-8 text string. |
+| **32-bit Integer** | `int`, `int?` | `Primitive` | Value-semantic | Signed 32-bit integer. |
+| **64-bit Integer** | `long`, `long?` | `Primitive` | Value-semantic | Signed 64-bit integer. |
+| **Floating Point** | `double`, `double?` | `Primitive` | Value-semantic | Double-precision floating-point number. |
+| **Boolean** | `bool`, `bool?` | `Primitive` | Value-semantic | Logical boolean (`true` / `false`). |
+| **DateTime** | `datetime`, `datetime?` | `Primitive` | Value-semantic | ISO-8601 date/time value. |
+| **Binary Bytes** | `bytes`, `bytes?` | `Primitive` | Reference-semantic | Binary byte array (`byte[]`). |
+| **Universal Top Type** | `object`, `object?` | `Primitive` | Reference-semantic | Arbitrary structured or dynamic value. |
+| **Void** | `void` | `Void` | Absence of value | Represents actions with no return value. Cannot be nullable (`void?` is invalid) or used as an input/collection element. |
+| **Null Literal Type** | `null` | `Null` | Null literal | Represents the static type of a literal `null` reference, distinct from a nullable value type (`T?`). |
+| **Collection** | `T[]`, `T[]?`, `collection<T>` | `Collection` | Reference-semantic | Homogeneous collection with independent element nullability (`string?[]`) and collection nullability (`string[]?`). |
+| **Structured Custom Type** | `service/<service-id>/<type-id>[@<ver>][?]` | `Structured` | Reference-semantic | Declarative custom/plugin record described by `StructuredTypeDescriptor`. |
+
+### Explicit Nullability Policy
+
+Both value-semantic primitives (`int`, `long`, `double`, `bool`, `datetime`) and reference-semantic types (`string`, `bytes`, `object`, `T[]`, `service/...`) have explicit nullability controlled by `IsNullable`:
+
+- `T -> T`: **Assignable** (`Identity`)
+- `T -> T?`: **Assignable** (`Implicit` nullable widening)
+- `T? -> T`: **Not assignable** (`Explicit` narrowing; rejected on implicit value flow with `TYP006: IncompatibleNullability`)
+- `null -> T?`: **Assignable** (`Implicit`)
+- `null -> T`: **Not assignable** (`Unsupported`; rejected with `TYP006: IncompatibleNullability`)
+
+### Collection Compatibility Rules
+
+- `T[] -> T[]`: **Assignable** (`Identity`)
+- `T[] -> T[]?`: **Assignable** (`Implicit`)
+- `T[]? -> T[]`: **Not assignable** (`Explicit`, `TYP006: IncompatibleNullability`)
+- `T[] -> T?[]`: **Assignable** (`Implicit` element nullable widening)
+- `T?[] -> T[]`: **Not assignable** (`Explicit`, `TYP007: IncompatibleCollectionType`)
+- `string[] -> object[]` / `service/A/B[] -> object[]`: **Assignable** (`Implicit` reference-element covariance)
+- `int[] -> object[]` / `string[] -> int[]`: **Not assignable** (`Unsupported`, `TYP007: IncompatibleCollectionType`)
+
+### Assignability and Conversion Catalog
+
+`AutomationTypeCompatibility.Evaluate(sourceType, targetType)` deterministically classifies every pair of types into four conversion kinds:
+
+1. **`Identity` (`IsAssignable = true`):** Exact type, nullability, and version match (`string -> string`, `int[] -> int[]`).
+2. **`Implicit` (`IsAssignable = true`):** Safe, lossless automatic conversions permitted across graph edges and assignments:
+   - Nullable widening (`T -> T?`, `null -> T?`)
+   - Lossless numeric widening (`int -> long`, `int -> double`, `long -> double`, including to nullable targets `int -> long?`, `int? -> long?`)
+   - Universal top-type upcast (`T -> object`, `T -> object?`, `T? -> object?`)
+   - Reference-element collection covariance (`string[] -> object[]`)
+   - Backward-compatible structured type minor version (`service/A/T@1.2 -> service/A/T@1.0`)
+3. **`Explicit` (`IsAssignable = false`):** Recognized conversions that require an explicit conversion operation or future expression (Issue #11) and are rejected as implicit connections:
+   - Nullable narrowing (`T? -> T` -> `TYP006`)
+   - Numeric narrowing (`double -> int`, `double -> long`, `long -> int` -> `TYP005`)
+   - String parsing and formatting (`string -> int`, `string -> long`, `string -> double`, `string -> bool`, `string -> datetime`, and `int/long/double/bool/datetime -> string` -> `TYP005`)
+   - Downcast from `object` (`object -> string`, `object -> int`, `object -> service/A/T` -> `TYP005`)
+4. **`Unsupported` (`IsAssignable = false`):** Forbidden conversions (`int -> bool`, `bool -> int`, `bytes -> int`, `null -> string`, `string[] -> int[]`, `void -> T`).
+
+### Structured Type Schema Evolution
+
+`TypeSchemaEvolutionEvaluator.Evaluate(baseline, candidate)` evaluates evolution between versions of a `StructuredTypeDescriptor`:
+- **Identical / Compatible:** Adding optional or nullable properties or relaxing a required property to optional within the same major version (`1.0 -> 1.1`).
+- **Incompatible:** Removing a type (`TYP013`), removing a property (`TYP014`), adding a required non-nullable property without a default value (`TYP015`), incompatibly changing a property's type (`TYP016`) or nullability (`TYP017`), or changing the major schema version (`TYP009`).
+
+### Type System Diagnostic Codes Reference
+
+| Code | Name | Description |
+|---|---|---|
+| `TYP001` | `MissingTypeIdentifier` | Type descriptor or structured type is missing its required `typeId`. |
+| `TYP002` | `InvalidTypeIdentifier` | Type identifier is malformed or contains forbidden CLR assembly-qualified syntax. |
+| `TYP003` | `UnknownType` | Referenced primitive or built-in type identifier is not recognized. |
+| `TYP004` | `InvalidTypeMetadata` | Type descriptor or structured property metadata is inconsistent (e.g. `void?` or duplicate property). |
+| `TYP005` | `IncompatibleType` | Source type is not assignable to target type. |
+| `TYP006` | `IncompatibleNullability` | Nullable value (`T?`) or `null` cannot be assigned to a non-nullable target (`T`). |
+| `TYP007` | `IncompatibleCollectionType` | Collection or element types are incompatible between source and target. |
+| `TYP008` | `IncompatibleCustomType` | Structured custom types have different identities or incompatible schemas. |
+| `TYP009` | `UnsupportedTypeVersion` | Structured type schema version is malformed or incompatible with the target version. |
+| `TYP010` | `MissingTypeMetadata` | Required service, action, or property type metadata is missing from the registry. |
+| `TYP011` | `UnknownPluginType` | Referenced `service/<service-id>/<type-id>` is not registered in available type metadata. |
+| `TYP012` | `IncompatibleTypeSchema` | Structured type schema evolution check failed due to breaking changes. |
+| `TYP013` | `TypeRemoved` | Structured type was removed in the candidate schema. |
+| `TYP014` | `TypePropertyRemoved` | A property was removed from a structured type schema. |
+| `TYP015` | `TypePropertyAddedRequired` | A required non-nullable property without a default value was added to a structured type. |
+| `TYP016` | `TypePropertyTypeChanged` | A property on a structured type changed its type incompatibly. |
+| `TYP017` | `TypePropertyNullabilityChanged` | A property on a structured type changed its nullability incompatibly. |
+| `TYP018` | `InvalidPortTypeBinding` | An edge or port references a non-existent data port or attempts to bind `void` as a value. |
 
 ## Service packages are separate from automation ZIPs
 

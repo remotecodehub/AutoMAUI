@@ -349,6 +349,12 @@ public sealed class AutomationGraphValidator : IAutomationGraphValidator
 
         // Kind-specific required property validation
         ValidateNodeKindSpecificProperties(node, options, result);
+
+        // Type metadata validation (Issue #10)
+        if (options.ValidateTypes)
+        {
+            ValidateNodeTypeMetadata(node, options, result);
+        }
     }
 
     private static void ValidateNodeKindSpecificProperties(
@@ -696,7 +702,557 @@ public sealed class AutomationGraphValidator : IAutomationGraphValidator
                     $"to '{edge.TargetNodeId}' (port: {edge.TargetPort ?? "default"}) detected.",
                     edge.SourceNodeId);
             }
+
+            // Value-flow type compatibility validation (Issue #10)
+            if (options.ValidateTypes &&
+                nodeMap.TryGetValue(edge.SourceNodeId, out var srcNode) &&
+                nodeMap.TryGetValue(edge.TargetNodeId, out var tgtNode))
+            {
+                ValidateEdgeValueFlowTypes(edge, srcNode, tgtNode, options, result);
+            }
         }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — type metadata & value-flow validation (Issue #10)
+    // -----------------------------------------------------------------
+
+    private static readonly HashSet<string> ControlFlowSourcePorts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        GraphPortNames.Next,
+        GraphPortNames.Then,
+        GraphPortNames.Else,
+        GraphPortNames.Body,
+        GraphPortNames.Completed
+    };
+
+    private static void ValidateNodeTypeMetadata(
+        AutomationGraphNode node,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        var registry = options.TypeRegistry ?? new AutomationTypeRegistry();
+
+        // 1. Validate explicit OutputType if present
+        if (node.OutputType != null)
+        {
+            registry.ValidateTypeDescriptorInto(
+                node.OutputType,
+                options.RequireRegisteredCustomTypes,
+                $"{node.Id}.outputType",
+                result);
+        }
+
+        // 2. Validate explicit Inputs map if present
+        if (node.Inputs != null)
+        {
+            foreach (var kvp in node.Inputs)
+            {
+                string portPath = $"{node.Id}.inputs.{kvp.Key}";
+                if (kvp.Value != null && kvp.Value.Kind == AutomationTypeKind.Void)
+                {
+                    result.AddError(
+                        TypeDiagnosticCodes.InvalidPortTypeBinding,
+                        $"Input port '{kvp.Key}' on node '{node.Id}' cannot declare type 'void'.",
+                        portPath);
+                }
+                else
+                {
+                    registry.ValidateTypeDescriptorInto(
+                        kvp.Value,
+                        options.RequireRegisteredCustomTypes,
+                        portPath,
+                        result);
+                }
+            }
+        }
+
+        // 3. Validate explicit Outputs map if present
+        if (node.Outputs != null)
+        {
+            foreach (var kvp in node.Outputs)
+            {
+                string portPath = $"{node.Id}.outputs.{kvp.Key}";
+                registry.ValidateTypeDescriptorInto(
+                    kvp.Value,
+                    options.RequireRegisteredCustomTypes,
+                    portPath,
+                    result);
+            }
+        }
+
+        // 4. Property node TypeHint & service property metadata
+        if (node.Property != null)
+        {
+            AutomationTypeDescriptor? parsedHint = null;
+            if (!string.IsNullOrWhiteSpace(node.Property.TypeHint))
+            {
+                parsedHint = AutomationTypeDescriptor.ParseOrUnknown(node.Property.TypeHint);
+                if (parsedHint.Kind == AutomationTypeKind.Void)
+                {
+                    result.AddError(
+                        TypeDiagnosticCodes.InvalidTypeMetadata,
+                        $"Property node '{node.Id}' cannot declare typeHint 'void'.",
+                        $"{node.Id}.property.typeHint");
+                }
+                else
+                {
+                    registry.ValidateTypeDescriptorInto(
+                        parsedHint,
+                        options.RequireRegisteredCustomTypes,
+                        $"{node.Id}.property.typeHint",
+                        result);
+                }
+            }
+
+            if (options.TypeRegistry != null &&
+                !string.IsNullOrWhiteSpace(node.Property.ServiceId) &&
+                !string.IsNullOrWhiteSpace(node.Property.PropertyId))
+            {
+                if (options.TypeRegistry.TryGetService(node.Property.ServiceId, out _))
+                {
+                    if (!options.TypeRegistry.TryResolveServicePropertyType(
+                            node.Property.ServiceId,
+                            node.Property.PropertyId,
+                            out var svcPropType,
+                            out var propDiag) && propDiag != null)
+                    {
+                        result.AddDiagnostic(propDiag);
+                    }
+                    else if (svcPropType != null)
+                    {
+                        if (options.RequireRegisteredCustomTypes)
+                        {
+                            options.TypeRegistry.ValidateTypeDescriptorInto(
+                                svcPropType,
+                                true,
+                                $"{node.Id}.property",
+                                result);
+                        }
+
+                        if (parsedHint != null && parsedHint.Kind != AutomationTypeKind.Unknown)
+                        {
+                            var compat = AutomationTypeCompatibility.Evaluate(svcPropType, parsedHint);
+                            if (!compat.IsAssignable)
+                            {
+                                result.AddError(
+                                    compat.DiagnosticCode ?? TypeDiagnosticCodes.IncompatibleType,
+                                    $"Property node '{node.Id}' typeHint '{parsedHint.ToCanonicalString()}' is incompatible with service property '{node.Property.ServiceId}.{node.Property.PropertyId}' of type '{svcPropType.ToCanonicalString()}': {compat.Message}",
+                                    node.Id);
+                            }
+                        }
+                    }
+                }
+                else if (options.RequireRegisteredServiceMetadata)
+                {
+                    result.AddError(
+                        TypeDiagnosticCodes.MissingTypeMetadata,
+                        $"Property node '{node.Id}' references service '{node.Property.ServiceId}', which is not registered in available service metadata.",
+                        node.Id);
+                }
+            }
+        }
+
+        // 5. Variable node TypeHint & registered variable metadata
+        if (node.Variable != null)
+        {
+            AutomationTypeDescriptor? parsedHint = null;
+            if (!string.IsNullOrWhiteSpace(node.Variable.TypeHint))
+            {
+                parsedHint = AutomationTypeDescriptor.ParseOrUnknown(node.Variable.TypeHint);
+                if (parsedHint.Kind == AutomationTypeKind.Void)
+                {
+                    result.AddError(
+                        TypeDiagnosticCodes.InvalidTypeMetadata,
+                        $"Variable node '{node.Id}' cannot declare typeHint 'void'.",
+                        $"{node.Id}.variable.typeHint");
+                }
+                else
+                {
+                    registry.ValidateTypeDescriptorInto(
+                        parsedHint,
+                        options.RequireRegisteredCustomTypes,
+                        $"{node.Id}.variable.typeHint",
+                        result);
+                }
+            }
+
+            if (options.TypeRegistry != null &&
+                !string.IsNullOrWhiteSpace(node.Variable.VariableName) &&
+                options.TypeRegistry.TryGetVariableType(node.Variable.VariableName, out var registeredVarType) &&
+                registeredVarType != null &&
+                parsedHint != null &&
+                parsedHint.Kind != AutomationTypeKind.Unknown)
+            {
+                bool isWrite = string.Equals(node.Kind, GraphNodeKinds.VariableWrite, StringComparison.OrdinalIgnoreCase);
+                var compat = isWrite
+                    ? AutomationTypeCompatibility.Evaluate(parsedHint, registeredVarType)
+                    : AutomationTypeCompatibility.Evaluate(registeredVarType, parsedHint);
+
+                if (!compat.IsAssignable)
+                {
+                    result.AddError(
+                        compat.DiagnosticCode ?? TypeDiagnosticCodes.IncompatibleType,
+                        $"Variable node '{node.Id}' typeHint '{parsedHint.ToCanonicalString()}' is incompatible with declared variable '{node.Variable.VariableName}' of type '{registeredVarType.ToCanonicalString()}': {compat.Message}",
+                        node.Id);
+                }
+            }
+        }
+
+        // 6. Action node service & action metadata validation
+        if (string.Equals(node.Kind, GraphNodeKinds.Action, StringComparison.OrdinalIgnoreCase) &&
+            node.Service != null &&
+            !string.IsNullOrWhiteSpace(node.Service.ServiceId) &&
+            !string.IsNullOrWhiteSpace(node.Service.ActionId) &&
+            options.TypeRegistry != null)
+        {
+            if (options.TypeRegistry.TryGetService(node.Service.ServiceId, out var svc) && svc != null)
+            {
+                var action = svc.Actions?.FirstOrDefault(a =>
+                    string.Equals(a.Id, node.Service.ActionId, StringComparison.OrdinalIgnoreCase));
+
+                if (action == null)
+                {
+                    result.AddError(
+                        TypeDiagnosticCodes.MissingTypeMetadata,
+                        $"Action node '{node.Id}' references action '{node.Service.ActionId}', which was not found on service '{node.Service.ServiceId}'.",
+                        node.Id);
+                }
+                else if (options.RequireRegisteredCustomTypes)
+                {
+                    if (action.Parameters != null)
+                    {
+                        foreach (var param in action.Parameters)
+                        {
+                            var paramType = AutomationTypeDescriptor.FromPublicTypeDescriptor(param.Type);
+                            options.TypeRegistry.ValidateTypeDescriptorInto(
+                                paramType,
+                                true,
+                                $"{node.Id}.parameters.{param.Name}",
+                                result);
+                        }
+                    }
+
+                    if (action.Output != null)
+                    {
+                        var outType = AutomationTypeDescriptor.FromPublicTypeDescriptor(action.Output.Type);
+                        options.TypeRegistry.ValidateTypeDescriptorInto(
+                            outType,
+                            true,
+                            $"{node.Id}.output",
+                            result);
+                    }
+                }
+            }
+            else if (options.RequireRegisteredServiceMetadata)
+            {
+                result.AddError(
+                    TypeDiagnosticCodes.MissingTypeMetadata,
+                    $"Action node '{node.Id}' references service '{node.Service.ServiceId}', which is not registered in available service metadata.",
+                    node.Id);
+            }
+        }
+    }
+
+    private static void ValidateEdgeValueFlowTypes(
+        GraphEdge edge,
+        AutomationGraphNode sourceNode,
+        AutomationGraphNode targetNode,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        // Skip pure control-flow edges (e.g., next, then, else, body, completed)
+        if (!string.IsNullOrWhiteSpace(edge.SourcePort) && ControlFlowSourcePorts.Contains(edge.SourcePort))
+        {
+            return;
+        }
+
+        // Control-flow source nodes without explicit output types represent control-flow transitions
+        if (IsPureControlFlowNode(sourceNode) &&
+            sourceNode.OutputType == null &&
+            (sourceNode.Outputs == null || sourceNode.Outputs.Count == 0))
+        {
+            return;
+        }
+
+        var sourceType = TryResolveNodeOutputType(sourceNode, edge.SourcePort, options, result);
+        var targetType = TryResolveNodeInputType(targetNode, edge.TargetPort, sourceType, options, result);
+
+        if (sourceType == null || targetType == null)
+        {
+            return;
+        }
+
+        // An unported edge (sourcePort == null && targetPort == null) from a void action is treated as sequential control-flow
+        // unless the user explicitly specified data ports.
+        if (sourceType.Kind == AutomationTypeKind.Void &&
+            string.IsNullOrWhiteSpace(edge.SourcePort) &&
+            string.IsNullOrWhiteSpace(edge.TargetPort))
+        {
+            return;
+        }
+
+        var compat = AutomationTypeCompatibility.Evaluate(sourceType, targetType);
+        if (!compat.IsAssignable)
+        {
+            result.AddError(
+                compat.DiagnosticCode ?? TypeDiagnosticCodes.IncompatibleType,
+                $"Incompatible value flow on edge from '{edge.SourceNodeId}' (type '{sourceType.ToCanonicalString()}') to '{edge.TargetNodeId}' (type '{targetType.ToCanonicalString()}'): {compat.Message}",
+                $"{edge.SourceNodeId}->{edge.TargetNodeId}");
+        }
+    }
+
+    private static bool IsPureControlFlowNode(AutomationGraphNode node) =>
+        string.Equals(node.Kind, GraphNodeKinds.Sequence, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(node.Kind, GraphNodeKinds.Condition, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(node.Kind, GraphNodeKinds.Loop, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(node.Kind, GraphNodeKinds.Return, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(node.Kind, GraphNodeKinds.Terminate, StringComparison.OrdinalIgnoreCase);
+
+    private static AutomationTypeDescriptor? TryResolveNodeOutputType(
+        AutomationGraphNode node,
+        string? sourcePort,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        // 1. Explicit node Outputs dictionary
+        if (node.Outputs != null && node.Outputs.Count > 0)
+        {
+            if (!string.IsNullOrWhiteSpace(sourcePort))
+            {
+                foreach (var kvp in node.Outputs)
+                {
+                    if (string.Equals(kvp.Key, sourcePort, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return kvp.Value;
+                    }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(sourcePort) ||
+                string.Equals(sourcePort, GraphPortNames.Output, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(sourcePort, GraphPortNames.Value, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(sourcePort, "result", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var kvp in node.Outputs)
+                {
+                    if (string.Equals(kvp.Key, GraphPortNames.Output, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(kvp.Key, GraphPortNames.Value, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(kvp.Key, "result", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return kvp.Value;
+                    }
+                }
+
+                if (node.Outputs.Count == 1)
+                {
+                    return node.Outputs.Values.First();
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(sourcePort))
+            {
+                result.AddError(
+                    TypeDiagnosticCodes.InvalidPortTypeBinding,
+                    $"Output port '{sourcePort}' was not found on node '{node.Id}'.",
+                    $"{node.Id}.{sourcePort}");
+                return null;
+            }
+        }
+
+        // 2. Explicit primary OutputType on node
+        if (node.OutputType != null)
+        {
+            return node.OutputType;
+        }
+
+        // 3. Property node
+        if (string.Equals(node.Kind, GraphNodeKinds.Property, StringComparison.OrdinalIgnoreCase) && node.Property != null)
+        {
+            if (options.TypeRegistry != null &&
+                !string.IsNullOrWhiteSpace(node.Property.ServiceId) &&
+                !string.IsNullOrWhiteSpace(node.Property.PropertyId) &&
+                options.TypeRegistry.TryResolveServicePropertyType(
+                    node.Property.ServiceId,
+                    node.Property.PropertyId,
+                    out var svcPropType,
+                    out _))
+            {
+                return svcPropType;
+            }
+
+            if (!string.IsNullOrWhiteSpace(node.Property.TypeHint))
+            {
+                return AutomationTypeDescriptor.ParseOrUnknown(node.Property.TypeHint);
+            }
+        }
+
+        // 4. Variable node
+        if ((string.Equals(node.Kind, GraphNodeKinds.VariableRead, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(node.Kind, GraphNodeKinds.VariableWrite, StringComparison.OrdinalIgnoreCase)) &&
+            node.Variable != null)
+        {
+            if (!string.IsNullOrWhiteSpace(node.Variable.TypeHint))
+            {
+                return AutomationTypeDescriptor.ParseOrUnknown(node.Variable.TypeHint);
+            }
+
+            if (options.TypeRegistry != null &&
+                !string.IsNullOrWhiteSpace(node.Variable.VariableName) &&
+                options.TypeRegistry.TryGetVariableType(node.Variable.VariableName, out var varType))
+            {
+                return varType;
+            }
+        }
+
+        // 5. Action node resolved via ServiceDescriptor
+        if (string.Equals(node.Kind, GraphNodeKinds.Action, StringComparison.OrdinalIgnoreCase) &&
+            node.Service != null &&
+            !string.IsNullOrWhiteSpace(node.Service.ServiceId) &&
+            !string.IsNullOrWhiteSpace(node.Service.ActionId) &&
+            options.TypeRegistry != null &&
+            options.TypeRegistry.TryGetService(node.Service.ServiceId, out _))
+        {
+            if (options.TypeRegistry.TryResolveActionOutputType(
+                    node.Service.ServiceId,
+                    node.Service.ActionId,
+                    sourcePort,
+                    out var actionOutType,
+                    out var outDiag))
+            {
+                return actionOutType;
+            }
+
+            if (outDiag != null)
+            {
+                result.AddDiagnostic(outDiag);
+            }
+        }
+
+        return null;
+    }
+
+    private static AutomationTypeDescriptor? TryResolveNodeInputType(
+        AutomationGraphNode node,
+        string? targetPort,
+        AutomationTypeDescriptor? resolvedSourceType,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        // 1. Explicit node Inputs dictionary
+        if (node.Inputs != null && node.Inputs.Count > 0)
+        {
+            if (!string.IsNullOrWhiteSpace(targetPort))
+            {
+                foreach (var kvp in node.Inputs)
+                {
+                    if (string.Equals(kvp.Key, targetPort, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return kvp.Value;
+                    }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(targetPort) ||
+                string.Equals(targetPort, GraphPortNames.Input, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(targetPort, GraphPortNames.Value, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var kvp in node.Inputs)
+                {
+                    if (string.Equals(kvp.Key, GraphPortNames.Input, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(kvp.Key, GraphPortNames.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return kvp.Value;
+                    }
+                }
+
+                if (node.Inputs.Count == 1)
+                {
+                    return node.Inputs.Values.First();
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(targetPort))
+            {
+                result.AddError(
+                    TypeDiagnosticCodes.InvalidPortTypeBinding,
+                    $"Input port '{targetPort}' was not found on node '{node.Id}'.",
+                    $"{node.Id}.{targetPort}");
+                return null;
+            }
+        }
+
+        // 2. VariableWrite node
+        if (string.Equals(node.Kind, GraphNodeKinds.VariableWrite, StringComparison.OrdinalIgnoreCase) &&
+            node.Variable != null)
+        {
+            if (options.TypeRegistry != null &&
+                !string.IsNullOrWhiteSpace(node.Variable.VariableName) &&
+                options.TypeRegistry.TryGetVariableType(node.Variable.VariableName, out var varType))
+            {
+                return varType;
+            }
+
+            if (!string.IsNullOrWhiteSpace(node.Variable.TypeHint))
+            {
+                return AutomationTypeDescriptor.ParseOrUnknown(node.Variable.TypeHint);
+            }
+        }
+
+        // 3. Property node (if targeted as a property write)
+        if (string.Equals(node.Kind, GraphNodeKinds.Property, StringComparison.OrdinalIgnoreCase) &&
+            node.Property != null)
+        {
+            if (options.TypeRegistry != null &&
+                !string.IsNullOrWhiteSpace(node.Property.ServiceId) &&
+                !string.IsNullOrWhiteSpace(node.Property.PropertyId) &&
+                options.TypeRegistry.TryResolveServicePropertyType(
+                    node.Property.ServiceId,
+                    node.Property.PropertyId,
+                    out var svcPropType,
+                    out _))
+            {
+                return svcPropType;
+            }
+
+            if (!string.IsNullOrWhiteSpace(node.Property.TypeHint))
+            {
+                return AutomationTypeDescriptor.ParseOrUnknown(node.Property.TypeHint);
+            }
+        }
+
+        // 4. Action node resolved via ServiceDescriptor
+        if (string.Equals(node.Kind, GraphNodeKinds.Action, StringComparison.OrdinalIgnoreCase) &&
+            node.Service != null &&
+            !string.IsNullOrWhiteSpace(node.Service.ServiceId) &&
+            !string.IsNullOrWhiteSpace(node.Service.ActionId) &&
+            options.TypeRegistry != null &&
+            options.TypeRegistry.TryGetService(node.Service.ServiceId, out _))
+        {
+            // If both ports are null and the source action returns void, treat as sequential control-flow
+            if (resolvedSourceType?.Kind == AutomationTypeKind.Void &&
+                string.IsNullOrWhiteSpace(targetPort))
+            {
+                return null;
+            }
+
+            if (options.TypeRegistry.TryResolveActionInputType(
+                    node.Service.ServiceId,
+                    node.Service.ActionId,
+                    targetPort,
+                    out var actionInType,
+                    out var inDiag))
+            {
+                return actionInType;
+            }
+
+            if (inDiag != null && (!string.IsNullOrWhiteSpace(targetPort) || resolvedSourceType != null))
+            {
+                result.AddDiagnostic(inDiag);
+            }
+        }
+
+        return null;
     }
 
     private static void ValidateEdgeSourcePort(

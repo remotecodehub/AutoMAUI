@@ -56,7 +56,19 @@ Package load/unload must have explicit lifecycle rules. Assembly isolation and u
 
 ### AutoSerialization
 
-AutoSerialization owns the ZIP layout, `index.json` manifest validation, format versioning and compatibility enforcement, and graph serialization. Format versioning is strictly independent of runtime, application, and plugin NuGet versions; format compatibility is verified deterministically prior to execution. Serialization must not depend on Cytoscape UI state.
+AutoSerialization owns the ZIP layout, `index.json` manifest validation, format versioning and compatibility enforcement, graph serialization, and the platform-independent automation type system (Issue #10). Format versioning is strictly independent of runtime, application, and plugin NuGet versions; format compatibility is verified deterministically prior to execution. Serialization and type checking must not depend on Cytoscape UI state or load plugin assemblies.
+
+### Type System (Issue #10)
+
+The AutoMAUI type system defines a platform-independent, serializable, and deterministic model for representing and validating values across service properties, method parameters, method outputs, declared variables, graph nodes/edges, and future expressions (Issue #11).
+
+Key architectural invariants of the type system:
+- **Separation of Identities:** `type identity != CLR type identity != assembly identity != package identity`. Assembly-qualified CLR names (such as `MyPlugin.Dto, MyPlugin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=...`) are strictly forbidden as canonical type identities.
+- **Primitive and Built-in Types:** `string`, `int`, `long`, `double`, `bool`, `datetime`, `bytes`, `object`, `void`, and the `null` literal type.
+- **Explicit Nullability:** Distinguishes non-nullable types (`T`), nullable types (`T?`), and the `null` literal type (`null`) across both value-semantic (`int`, `long`, `double`, `bool`, `datetime`) and reference-semantic (`string`, `bytes`, `object`, collections, structured types) categories without executing runtime values.
+- **Collections:** Homogeneous collections (`T[]` / `collection<T>`) with independent collection nullability (`T[]?`) and element nullability (`T?[]`), supporting reference-element covariance to `object[]` while preserving value-element invariance.
+- **Structured Custom Types:** Service-qualified custom types (`service/<service-id>/<type-id>[@<schema-version>]`) described declaratively via `StructuredTypeDescriptor` and `StructuredTypePropertyDescriptor`, with deterministic schema evolution evaluation (`TypeSchemaEvolutionEvaluator`).
+- **Public SDK Integration:** Maps seamlessly to and from `PublicTypeDescriptor` and `ServiceDescriptor` in `AutoPackages.Abstractions` via `AutomationTypeDescriptor` and `AutomationTypeRegistry`, without duplicating the public SDK or executing/loading third-party assemblies.
 
 ### AutoReporting
 

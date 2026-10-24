@@ -73,7 +73,7 @@ public sealed class ScriptSerializerTests
     {
         var original = new AutomationScriptDocument
         {
-            Schema = "https://automaui.dev/schemas/v0.1/script.json",
+            Schema = "https://automaui.tech/schemas/v0.1/script.json",
             FormatVersion = "0.1",
             Id = "invoice_pipeline",
             Name = "Invoice Processing Pipeline",

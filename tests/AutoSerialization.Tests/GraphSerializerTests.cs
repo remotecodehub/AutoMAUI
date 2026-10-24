@@ -343,7 +343,7 @@ public sealed class GraphSerializerTests
     private static AutomationGraphDocument CreateFullGraph() =>
         new()
         {
-            Schema = "https://automaui.dev/schemas/v0.1/graph.json",
+            Schema = "https://automaui.tech/schemas/v0.1/graph.json",
             FormatVersion = "0.1",
             Id = "full_invoice_graph",
             Name = "Invoice Processing Graph",
