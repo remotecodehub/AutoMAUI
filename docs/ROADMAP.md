@@ -19,7 +19,7 @@ The order is dependency-driven, not numeric:
 6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented / closed**
 7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **implemented / closed**
 8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10) — **implemented / closed**
-9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11) — **implemented / locally validated on `feature/expressions`; remote validation pending**
+9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11) — **implemented / closed**
 10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4)
 11. [Issue #5 — Secrets](https://github.com/remotecodehub/AutoMAUI/issues/5)
 12. [Issue #6 — Assets](https://github.com/remotecodehub/AutoMAUI/issues/6)
