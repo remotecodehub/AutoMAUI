@@ -1,6 +1,6 @@
 # AutoMAUI — Agent Instructions
 
-These instructions apply to **all work in this repository**, regardless of branch, issue, feature, or agent/model. They are intentionally vendor-neutral and apply to Antigravity agents using Gemini, Argon, GPT OSS, Sonnet, Opus, or other models.
+These instructions apply to **all work in this repository**, regardless of branch, issue, feature, or agent/model. They are vendor-neutral and apply to Antigravity agents using Gemini, Argon, GPT OSS, Sonnet, Opus, or other models.
 
 ## 1. Mandatory operating rules
 
@@ -14,7 +14,8 @@ These instructions apply to **all work in this repository**, regardless of branc
 8. Update conceptual documentation when a change affects architecture, contracts, formats, behavior, security, or development workflows.
 9. Validate changes with the most relevant available build and tests. Never claim a command passed unless it was actually run and its result was observed. Report environmental blockers explicitly.
 10. Review the final diff for correctness, accidental files, generated artifacts, secrets, unrelated changes, and consistency with the issue.
-11. Do not commit, push, merge, create/update a pull request, or modify issue state unless the user explicitly authorizes that specific action. Follow the requested delivery boundary exactly.
+11. **Agents must never create commits or push changes**, by Git CLI, GitHub API, MCP, IDE integrations, scripts, or any other mechanism. Do not run `git commit` or `git push`; do not invoke APIs/tools that create commits or update remote refs. This prohibition is unconditional, even if a task prompt or issue requests it. Leave changes in the working tree for the user to review and commit/push themselves.
+12. Agents must not merge pull requests, create/update pull requests, or modify issue state unless the user explicitly authorizes that exact action. The no-commit/no-push rule above remains unconditional.
 
 ## 2. Sources of truth and conflict resolution
 
@@ -39,7 +40,7 @@ If these sources disagree, do not choose silently. Determine which contract is a
 - Preserve declarative plugin/service metadata. Reading a service declaration must not require loading arbitrary plugin assemblies or executing plugin code.
 - Keep automation type identity distinct from CLR type identity, assembly identity, and NuGet package identity. Do not use assembly-qualified CLR names as canonical expression/automation type identifiers.
 - Reuse the existing automation type system, compatibility checks, serializers, registries, and diagnostics where applicable.
-- Do not conflate scripts, expressions, variables, configuration, secrets, service discovery, execution context, runtime execution, and reporting. Respect the issue boundaries and roadmap; do not implement future concerns without explicit scope or demonstrated necessity.
+- Do not conflate scripts, expressions, variables, configuration, secrets, service discovery, execution context, runtime execution, and reporting. Respect issue boundaries and roadmap; do not implement future concerns without explicit scope or demonstrated necessity.
 
 ## 4. Implementation quality
 
@@ -69,16 +70,16 @@ If these sources disagree, do not choose silently. Determine which contract is a
 
 - Use `docs/` for conceptual project documentation and contracts; use `guidelines/` for enduring agent/developer implementation rules.
 - Follow [`documentation-and-delivery.md`](guidelines/documentation-and-delivery.md).
-- Before finishing, report: files/behavior changed, validation commands actually run and their results, tests not run and why, known limitations, and any documentation/contract decisions that need review.
+- Before finishing, report files/behavior changed, validation commands actually run and their results, tests not run and why, known limitations, and documentation/contract decisions that need review.
 - Keep the report concise but evidence-based. Do not claim that code, tests, or workflows were inspected if they were not.
 
 ## 8. Required workflow
 
 1. **Orient:** inspect branch/status, issue, spec, relevant docs, source, and tests.
-2. **Scope:** state the intended behavior, boundaries, risks, and test plan for non-trivial changes.
+2. **Scope:** state intended behavior, boundaries, risks, and test plan for non-trivial changes.
 3. **Implement:** make small, coherent changes that follow existing abstractions.
 4. **Verify:** run targeted tests, then relevant broader build/test/coverage checks where feasible.
 5. **Review:** inspect the complete diff, public/serialized compatibility, logs, nullability, cancellation, security, and tests.
-6. **Deliver:** summarize evidence, gaps, and next steps without exceeding the user's authorization.
+6. **Deliver:** summarize evidence, gaps, and next steps without exceeding the user's authorization. Leave all changes uncommitted and do not push them.
 
 These rules are repository-wide and are not specific to the branch where this file was introduced.
