@@ -81,5 +81,16 @@ public sealed class PackageValidationOptions
     /// Custom options for manifest validation. If null, derived from package validation options.
     /// </summary>
     public ManifestValidationOptions? ManifestOptions { get; init; }
+
+    /// <summary>
+    /// Whether to validate and deserialize referenced script documents (.json) when entrypoints specify kind "script".
+    /// Default is false to preserve backwards compatibility with minimal container tests that contain dummy/non-JSON script entries.
+    /// </summary>
+    public bool ValidateScriptDocuments { get; init; } = false;
+
+    /// <summary>
+    /// Custom options for script validation when <see cref="ValidateScriptDocuments"/> is enabled.
+    /// </summary>
+    public ScriptValidationOptions? ScriptOptions { get; init; }
 }
 

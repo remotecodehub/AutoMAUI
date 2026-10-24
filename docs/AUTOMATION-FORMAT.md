@@ -379,6 +379,263 @@ A consumer may define non-contiguous supported versions (for example, supporting
 | `PKG087` | `DuplicateAssetDeclaration` | Asset name or relative path is declared more than once. |
 | `PKG088` | `AssetNotFound` | Referenced asset file was not found in the package container. |
 
+## Automation Scripts Document Contract (Issue #3)
+
+Automation scripts are serialized, versionable, and platform-independent JSON documents that describe automated workflows. Scripts reside under the `automation/scripts/` directory (e.g. `automation/scripts/main.json`) and represent **automation intention**, not executable C# or arbitrary script source code.
+
+A formal JSON Schema is available at `docs/schemas/v0.1/script.json` and distributed via URI `https://automaui.dev/schemas/v0.1/script.json`.
+
+### Schema and Field Reference
+
+#### Script Document (Root)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `$schema` | string | Optional | URL referencing the script JSON schema. |
+| `formatVersion` | string | **Required** | Format version string formatted as `<major>.<minor>` (e.g. `"0.1"`). Subordinate to the package format version. |
+| `id` | string | **Required** | Unique identifier for this script. Valid identifier regex: `^[A-Za-z_][A-Za-z0-9_.-]*$`. |
+| `name` | string | Optional | Human-readable title or display name. |
+| `description` | string | Optional | Human-readable summary of the script workflow. |
+| `version` | string | Optional | Semantic version of the script document. |
+| `entrypointNodeId`| string | Optional | Identifier of the initial node to execute. Defaults to first node or lowest `order`. |
+| `variables` | object[] | Optional | Local variables scoped to this script (`name`, `type`, `defaultValue`, `description`). |
+| `nodes` | object[] | **Required** | Discrete automation nodes/steps composing the workflow (minItems: 1). |
+| `transitions` | object[] | Optional | Directed transitions connecting nodes (`fromNodeId`, `toNodeId`, `port`, `condition`). |
+
+#### Node Structure (`AutomationScriptNode`)
+
+Each discrete step in an automation script directly maps to a node in the future canonical automation graph (Issue #9):
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | **Required** | Stable identifier within the script. Valid identifier regex: `^[A-Za-z_][A-Za-z0-9_.-]*$`. |
+| `name` | string | Optional | Human-readable display label. |
+| `description` | string | Optional | Human-readable description of what this step does. |
+| `kind` | string | **Required** | Node kind: `"action"`, `"condition"`, `"loop"`, `"sequence"`, `"variable"`, `"return"`, or `"terminate"`. |
+| `order` | integer | Optional | Explicit sequential sequence index (e.g. `1`, `2`, `3`). |
+| `next` | string | Optional | Identifier of the next node to execute in linear sequential flow. |
+| `dependsOn` | string[] | Optional | List of upstream node IDs that must complete prior to this node executing (DAG dependencies). |
+| `service` | object or string | Conditional | Service package reference required for `"action"` nodes (`serviceId`, `actionId`, `capabilityId`). |
+| `parameters` | object | Optional | Key-value dictionary of inputs/parameters passed to this node. |
+| `outputs` | object[] or string[] | Optional | Output declarations or variable assignments produced by this node. |
+| `controlFlow` | object | Conditional | Branching or loop parameters for `"condition"` or `"loop"` nodes. |
+
+### Script-to-Node Mapping
+
+1. **Identity:** Each node has a stable `id` that uniquely identifies the node across editor sessions, graph transformations, and execution logs.
+2. **Action / Service Mapping:** Nodes with `kind = "action"` specify `service` identifying the target service package (`serviceId`) and action method (`actionId`).
+3. **Data-Flow Inputs:** Parameters in `parameters` can be provided as:
+   - Literal constants: `"key": "value"` or `"key": 42` or `"key": true`
+   - Node output references: `"key": { "nodeId": "step1", "output": "result" }`
+   - Variable references: `"key": { "variable": "BatchSize" }`
+   - Secret references: `"key": { "secret": "ErpApiKey" }` (named references only; secret values are strictly prohibited)
+   - Asset references: `"key": { "asset": "templates/invoice.docx" }`
+   - Expressions: `"key": { "expression": "count > 0" }` (minimal placeholder for Issue #11)
+4. **Data-Flow Outputs:** Outputs in `outputs` declare output port names and optional variable assignments via `assignToVariable`.
+5. **Control-Flow Mapping:**
+   - **Sequential Execution:** Configured via `order` sequence indices, `next` references, or natural array order.
+   - **Dependency Graph:** Declared via `dependsOn` listing prerequisite node IDs.
+   - **Branching / Conditions:** Nodes with `kind = "condition"` define `controlFlow.condition` and targets (`thenNodeId`, `elseNodeId`, or `branches`).
+   - **Loops / Repetition:** Nodes with `kind = "loop"` define `controlFlow.loopKind` (`"forEach"`, `"while"`, `"repeat"`), `collection`, and `bodyNodeId` / `completedNodeId`.
+   - **Directed Transitions:** Global `transitions` specify explicit graph edges between source and destination nodes with logical ports (`"next"`, `"then"`, `"else"`, `"body"`, `"completed"`).
+
+### Integration with `index.json`
+
+Manifest entrypoints declare scripts using `kind = "script"`:
+
+```json
+{
+  "entrypoint": {
+    "kind": "script",
+    "path": "automation/scripts/main.json",
+    "description": "Primary automation script entrypoint"
+  }
+}
+```
+
+- When validated against a workspace or ZIP archive, `path` is verified for path safety and file existence (`PKG058`, `PKG059`).
+- `AutomationPackageService.LoadScriptFromArchiveAsync` and `LoadScriptFromWorkspaceAsync` resolve, validate, and deserialize the referenced script.
+- Package validation with `PackageValidationOptions.ValidateScriptDocuments = true` automatically validates the script content.
+
+### Security and Isolation
+
+- Script validation is purely structural and semantic.
+- Validation **never executes scripts, commands, or nodes**.
+- Validation **never restores NuGet packages or loads service code**.
+- **No secret values:** Script documents must never store credentials, passwords, tokens, or API keys (`PKG082: SecretValueNotAllowed`). Named secret references (`{ "secret": "SecretName" }`) resolve exclusively at runtime through the execution context (Issue #5).
+- Separation of phases is strictly preserved: **parse/validate -> resolve -> load -> execute**.
+
+### Architectural Boundaries with Issues #9 and #13
+
+- **Issue #3 (Automation scripts):** Owns the serialized script document contract, script-to-node representation, ordering and control-flow syntax, manifest entrypoint resolution, validation rules, diagnostics, parser, and serializer.
+- **Issue #9 (Automation graph):** Defines the canonical graph/AST model and graph transformations. Scripts map 1:1 to graph nodes and edges without requiring the full graph model or UI components.
+- **Issue #10 (Type system):** Evaluates parameter and port type compatibility.
+- **Issue #11 (Expressions):** Parses and evaluates expression syntax.
+- **Issue #13 (Execution runtime):** Schedules and executes validated nodes; Issue #3 defines representation, not runtime execution or scheduling.
+
+### Example Valid Script Document
+
+```json
+{
+  "$schema": "https://automaui.dev/schemas/v0.1/script.json",
+  "formatVersion": "0.1",
+  "id": "invoice_processor",
+  "name": "Invoice Batch Processor",
+  "description": "Extracts line items from invoices and posts approved records to ERP.",
+  "version": "1.0.0",
+  "entrypointNodeId": "extract_pdf",
+  "variables": [
+    {
+      "name": "ExtractedTotal",
+      "type": "decimal",
+      "defaultValue": 0.0,
+      "description": "Total amount extracted from invoice"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "extract_pdf",
+      "name": "Extract Invoice Data",
+      "kind": "action",
+      "order": 1,
+      "next": "check_approval",
+      "service": {
+        "serviceId": "Acme.AutoSharp.Services.Pdf",
+        "actionId": "ExtractInvoice"
+      },
+      "parameters": {
+        "invoicePath": "assets/sample_invoice.pdf",
+        "ocrApiKey": { "secret": "OcrApiKey" }
+      },
+      "outputs": [
+        {
+          "name": "total",
+          "type": "decimal",
+          "assignToVariable": "ExtractedTotal"
+        }
+      ]
+    },
+    {
+      "id": "check_approval",
+      "name": "Check Approval Threshold",
+      "kind": "condition",
+      "order": 2,
+      "dependsOn": [ "extract_pdf" ],
+      "controlFlow": {
+        "condition": "ExtractedTotal < 5000.0",
+        "thenNodeId": "post_erp",
+        "elseNodeId": "request_manager_approval"
+      }
+    },
+    {
+      "id": "post_erp",
+      "name": "Post Record to ERP",
+      "kind": "action",
+      "order": 3,
+      "service": {
+        "serviceId": "Acme.AutoSharp.Services.Erp",
+        "actionId": "CreateInvoice"
+      },
+      "parameters": {
+        "amount": { "variable": "ExtractedTotal" }
+      },
+      "next": "finish"
+    },
+    {
+      "id": "request_manager_approval",
+      "name": "Request Manager Approval",
+      "kind": "action",
+      "order": 3,
+      "service": {
+        "serviceId": "Acme.AutoSharp.Services.Notification",
+        "actionId": "SendEmail"
+      },
+      "next": "finish"
+    },
+    {
+      "id": "finish",
+      "name": "Workflow Complete",
+      "kind": "return",
+      "order": 4
+    }
+  ],
+  "transitions": [
+    { "fromNodeId": "extract_pdf", "toNodeId": "check_approval", "port": "next" },
+    { "fromNodeId": "check_approval", "toNodeId": "post_erp", "port": "then" },
+    { "fromNodeId": "check_approval", "toNodeId": "request_manager_approval", "port": "else" }
+  ]
+}
+```
+
+### Example Invalid Scripts
+
+1. **Script with circular dependencies (`SCR016`):**
+```json
+{
+  "formatVersion": "0.1",
+  "id": "circular_script",
+  "nodes": [
+    { "id": "nodeA", "kind": "action", "service": "A/1", "dependsOn": ["nodeB"] },
+    { "id": "nodeB", "kind": "action", "service": "A/2", "dependsOn": ["nodeA"] }
+  ]
+}
+```
+*Rejected with `SCR016: CircularDependencyDetected`.*
+
+2. **Script referencing non-existent nodes (`SCR015`):**
+```json
+{
+  "formatVersion": "0.1",
+  "id": "broken_ref_script",
+  "nodes": [
+    { "id": "step1", "kind": "action", "service": "A/1", "next": "ghost_step" }
+  ]
+}
+```
+*Rejected with `SCR015: NodeReferenceNotFound`.*
+
+3. **Script containing embedded secret credentials (`PKG082`):**
+```json
+{
+  "formatVersion": "0.1",
+  "id": "leaked_secret_script",
+  "apiKey": "sk_live_1234567890",
+  "nodes": [
+    { "id": "step1", "kind": "action", "service": "A/1" }
+  ]
+}
+```
+*Rejected with `PKG082: SecretValueNotAllowed`.*
+
+### Script Diagnostic Codes Reference
+
+| Code | Name | Description |
+|---|---|---|
+| `SCR001` | `InvalidScriptJson` | Script contains malformed JSON syntax or deserialization failed. |
+| `SCR002` | `EmptyScriptDocument` | Script document text is empty or whitespace. |
+| `SCR003` | `InvalidScriptDocumentShape` | Script document root is not a JSON object. |
+| `SCR004` | `MissingScriptFormatVersion` | Property `formatVersion` is missing or whitespace in script document. |
+| `SCR005` | `UnsupportedScriptFormatVersion` | Script `formatVersion` is unsupported or future version. |
+| `SCR006` | `InvalidScriptFormatVersion` | Script `formatVersion` string is malformed or invalid syntax. |
+| `SCR007` | `MissingScriptIdentity` | Script is missing required identifier `id`. |
+| `SCR008` | `InvalidScriptIdentity` | Script identifier `id` contains invalid characters or violates regex. |
+| `SCR009` | `MissingScriptNodes` | Script `nodes` array is missing or empty. |
+| `SCR010` | `MissingNodeIdentity` | A node in the script is missing its required `id`. |
+| `SCR011` | `InvalidNodeIdentity` | A node `id` contains invalid characters or violates regex. |
+| `SCR012` | `DuplicateNodeIdentity` | Multiple nodes declare the same identifier (case-insensitive collision). |
+| `SCR013` | `MissingNodeKind` | A node is missing required property `kind`. |
+| `SCR014` | `InvalidNodeKind` | A node declares an unrecognized or unsupported `kind`. |
+| `SCR015` | `NodeReferenceNotFound` | A node references another node that does not exist in the script. |
+| `SCR016` | `CircularDependencyDetected` | Circular dependency detected in node dependencies (`dependsOn` or `next`). |
+| `SCR017` | `InvalidExecutionOrder` | Sequential `order` indices contradict declared execution dependencies. |
+| `SCR018` | `InconsistentControlFlow` | Control flow configuration is inconsistent (missing condition, branch target, or body). |
+| `SCR019` | `InvalidNodeParameter` | Node parameter mapping is malformed or invalid. |
+| `SCR020` | `InvalidServiceReference` | Action node specifies missing, empty, or undeclared service/action reference. |
+| `SCR021` | `InvalidScriptVariable` | Script variable has invalid identifier name or unsupported type. |
+| `SCR022` | `DuplicateScriptVariable` | Duplicate script variable name declared. |
+| `SCR023` | `SelfReferencingNode` | A node references itself as dependency, next, or branch target. |
+| `SCR024` | `InvalidScriptEntrypoint` | Script `entrypointNodeId` points to a non-existent node. |
+| `SCR025` | `MissingRequiredNodeProperty` | A required property for a specific node kind is missing. |
 
 ## Service packages are separate from automation ZIPs
 

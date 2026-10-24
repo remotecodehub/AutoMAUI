@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://automaui.dev/schemas/v0.1/script.json",
+  "title": "AutoMAUI Automation Script Document",
+  "description": "Authoritative JSON schema for AutoMAUI automation script documents (v0.1).",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "id",
+    "nodes"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "URL of the script JSON schema."
+    },
+    "formatVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "default": "0.1",
+      "description": "The format version string, formatted as <major>.<minor> (subordinate to package formatVersion)."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+      "maxLength": 128,
+      "description": "Unique identifier for this automation script."
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable display name of the automation script."
+    },
+    "description": {
+      "type": "string",
+      "description": "Human-readable description of what this automation script performs."
+    },
+    "version": {
+      "type": "string",
+      "description": "Semantic version of the script document."
+    },
+    "entrypointNodeId": {
+      "type": "string",
+      "description": "Identifier of the starting node to execute in this script."
+    },
+    "variables": {
+      "type": "array",
+      "description": "Local variables declared within this script.",
+      "items": {
+        "type": "object",
+        "required": ["name", "type"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": { "type": "string" },
+          "defaultValue": {},
+          "required": { "type": "boolean" },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "description": "Ordered collection of discrete automation nodes/steps.",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "kind"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+            "description": "Stable unique identifier for this node."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the node."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of what this node does."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["action", "condition", "loop", "sequence", "variable", "return", "terminate"],
+            "description": "Node kind defining its execution behavior."
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Optional sequential execution index."
+          },
+          "next": {
+            "type": "string",
+            "description": "Identifier of the next node to execute sequentially."
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Node identifiers that must complete prior to this node executing (DAG dependencies)."
+          },
+          "service": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["serviceId", "actionId"],
+                "properties": {
+                  "serviceId": { "type": "string" },
+                  "actionId": { "type": "string" },
+                  "capabilityId": { "type": "string" }
+                }
+              }
+            ],
+            "description": "Service reference when kind is 'action'."
+          },
+          "parameters": {
+            "type": "object",
+            "description": "Parameters and input values passed to this node."
+          },
+          "outputs": {
+            "type": "array",
+            "description": "Output declarations produced by this node.",
+            "items": {
+              "oneOf": [
+                { "type": "string" },
+                {
+                  "type": "object",
+                  "required": ["name"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "type": { "type": "string" },
+                    "assignToVariable": { "type": "string" },
+                    "description": { "type": "string" }
+                  }
+                }
+              ]
+            }
+          },
+          "controlFlow": {
+            "type": "object",
+            "description": "Branching and looping control-flow settings.",
+            "properties": {
+              "condition": { "type": "string" },
+              "thenNodeId": { "type": "string" },
+              "elseNodeId": { "type": "string" },
+              "branches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["case", "targetNodeId"],
+                  "properties": {
+                    "case": { "type": "string" },
+                    "targetNodeId": { "type": "string" },
+                    "description": { "type": "string" }
+                  }
+                }
+              },
+              "loopKind": {
+                "type": "string",
+                "enum": ["forEach", "while", "repeat"]
+              },
+              "collection": { "type": "string" },
+              "itemVariable": { "type": "string" },
+              "indexVariable": { "type": "string" },
+              "bodyNodeId": { "type": "string" },
+              "completedNodeId": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "description": "Explicit directed transitions/edges connecting nodes in the script.",
+      "items": {
+        "type": "object",
+        "required": ["fromNodeId", "toNodeId"],
+        "properties": {
+          "fromNodeId": { "type": "string" },
+          "toNodeId": { "type": "string" },
+          "port": { "type": "string" },
+          "condition": { "type": "string" }
+        }
+      }
+    }
+  }
+}
+

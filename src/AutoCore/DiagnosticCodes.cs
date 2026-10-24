@@ -82,5 +82,32 @@ public static class DiagnosticCodes
     public const string ExtractionDestinationEscaped = "PKG040";
     public const string ExtractionConflict = "PKG041";
     public const string ExtractionFailed = "PKG042";
+
+    // Script document and node diagnostics (Issue #3)
+    public const string InvalidScriptJson = "SCR001";
+    public const string EmptyScriptDocument = "SCR002";
+    public const string InvalidScriptDocumentShape = "SCR003";
+    public const string MissingScriptFormatVersion = "SCR004";
+    public const string UnsupportedScriptFormatVersion = "SCR005";
+    public const string InvalidScriptFormatVersion = "SCR006";
+    public const string MissingScriptIdentity = "SCR007";
+    public const string InvalidScriptIdentity = "SCR008";
+    public const string MissingScriptNodes = "SCR009";
+    public const string MissingNodeIdentity = "SCR010";
+    public const string InvalidNodeIdentity = "SCR011";
+    public const string DuplicateNodeIdentity = "SCR012";
+    public const string MissingNodeKind = "SCR013";
+    public const string InvalidNodeKind = "SCR014";
+    public const string NodeReferenceNotFound = "SCR015";
+    public const string CircularDependencyDetected = "SCR016";
+    public const string InvalidExecutionOrder = "SCR017";
+    public const string InconsistentControlFlow = "SCR018";
+    public const string InvalidNodeParameter = "SCR019";
+    public const string InvalidServiceReference = "SCR020";
+    public const string InvalidScriptVariable = "SCR021";
+    public const string DuplicateScriptVariable = "SCR022";
+    public const string SelfReferencingNode = "SCR023";
+    public const string InvalidScriptEntrypoint = "SCR024";
+    public const string MissingRequiredNodeProperty = "SCR025";
 }
 

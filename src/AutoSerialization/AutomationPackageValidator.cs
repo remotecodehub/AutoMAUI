@@ -241,7 +241,13 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                 }
                 else
                 {
-                    await ValidateIndexJsonEntryAsync(rootIndexEntry, options, result, cancellationToken, path => filePaths.Contains(path));
+                    await ValidateIndexJsonEntryAsync(
+                        rootIndexEntry,
+                        options,
+                        result,
+                        cancellationToken,
+                        path => filePaths.Contains(path),
+                        path => archive.GetEntry(path)?.Open());
                 }
             }
         }
@@ -277,7 +283,17 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
 
             if (indexFile != null)
             {
-                await ValidateIndexJsonFileAsync(indexFile, options, result, cancellationToken, path => File.Exists(Path.Combine(workspaceDirectory, path)));
+                await ValidateIndexJsonFileAsync(
+                    indexFile,
+                    options,
+                    result,
+                    cancellationToken,
+                    path => File.Exists(Path.Combine(workspaceDirectory, path)),
+                    path =>
+                    {
+                        string fullPath = Path.Combine(workspaceDirectory, path);
+                        return File.Exists(fullPath) ? File.OpenRead(fullPath) : null;
+                    });
             }
             else if (caseMismatch != null)
             {
@@ -343,12 +359,24 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         return Task.FromResult(res);
     }
 
+    public Task<PackageValidationResult> ValidateScriptAsync(
+        string scriptJsonContent,
+        ScriptValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var validator = new AutomationScriptValidator();
+        var res = validator.Validate(scriptJsonContent, options);
+        return Task.FromResult(res);
+    }
+
     private static async Task ValidateIndexJsonEntryAsync(
         ZipArchiveEntry entry,
         PackageValidationOptions options,
         PackageValidationResult result,
         CancellationToken cancellationToken,
-        Func<string, bool>? fileExists = null)
+        Func<string, bool>? fileExists = null,
+        Func<string, Stream?>? openFileStream = null)
     {
         if (entry.Length == 0)
         {
@@ -363,7 +391,7 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         {
             await using var stream = entry.Open();
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            ValidateIndexJsonDocument(doc, options, result, entry.FullName, fileExists);
+            await ValidateIndexJsonDocumentAsync(doc, options, result, entry.FullName, cancellationToken, fileExists, openFileStream);
         }
         catch (JsonException ex)
         {
@@ -379,7 +407,8 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         PackageValidationOptions options,
         PackageValidationResult result,
         CancellationToken cancellationToken,
-        Func<string, bool>? fileExists = null)
+        Func<string, bool>? fileExists = null,
+        Func<string, Stream?>? openFileStream = null)
     {
         var fileInfo = new FileInfo(filePath);
         if (fileInfo.Length == 0)
@@ -395,7 +424,7 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         {
             await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            ValidateIndexJsonDocument(doc, options, result, filePath, fileExists);
+            await ValidateIndexJsonDocumentAsync(doc, options, result, filePath, cancellationToken, fileExists, openFileStream);
         }
         catch (JsonException ex)
         {
@@ -406,12 +435,14 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         }
     }
 
-    private static void ValidateIndexJsonDocument(
+    private static async Task ValidateIndexJsonDocumentAsync(
         JsonDocument doc,
         PackageValidationOptions options,
         PackageValidationResult result,
         string sourcePath,
-        Func<string, bool>? fileExists = null)
+        CancellationToken cancellationToken,
+        Func<string, bool>? fileExists = null,
+        Func<string, Stream?>? openFileStream = null)
     {
         if (doc.RootElement.ValueKind != JsonValueKind.Object)
         {
@@ -479,6 +510,104 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
             foreach (var diag in manifestResult.Diagnostics)
             {
                 result.AddDiagnostic(diag);
+            }
+
+            if (options.ValidateScriptDocuments && openFileStream != null && manifestResult.IsValid)
+            {
+                await ValidateReferencedScriptDocumentsAsync(doc, options, result, openFileStream, cancellationToken);
+            }
+        }
+    }
+
+    private static async Task ValidateReferencedScriptDocumentsAsync(
+        JsonDocument manifestDoc,
+        PackageValidationOptions options,
+        PackageValidationResult result,
+        Func<string, Stream?> openFileStream,
+        CancellationToken cancellationToken)
+    {
+        var scriptPaths = new List<string>();
+
+        if (manifestDoc.RootElement.TryGetProperty("entrypoint", out var epProp))
+        {
+            if (epProp.ValueKind == JsonValueKind.Object)
+            {
+                string kind = epProp.TryGetProperty("kind", out var kp) ? kp.GetString() ?? "" : "";
+                string path = epProp.TryGetProperty("path", out var pp) ? pp.GetString() ?? "" : "";
+                if (string.Equals(kind, "script", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(path))
+                {
+                    scriptPaths.Add(path);
+                }
+            }
+            else if (epProp.ValueKind == JsonValueKind.String)
+            {
+                string path = epProp.GetString() ?? "";
+                if (path.StartsWith("automation/scripts/", StringComparison.OrdinalIgnoreCase) ||
+                    path.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase) ||
+                    path.Contains("/scripts/", StringComparison.OrdinalIgnoreCase))
+                {
+                    scriptPaths.Add(path);
+                }
+            }
+        }
+
+        if (manifestDoc.RootElement.TryGetProperty("entrypoints", out var epsProp) && epsProp.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in epsProp.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object)
+                {
+                    string kind = item.TryGetProperty("kind", out var kp) ? kp.GetString() ?? "" : "";
+                    string path = item.TryGetProperty("path", out var pp) ? pp.GetString() ?? "" : "";
+                    if (string.Equals(kind, "script", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(path))
+                    {
+                        scriptPaths.Add(path);
+                    }
+                }
+            }
+        }
+
+        var scriptValidator = new AutomationScriptValidator();
+        foreach (var scriptRelPath in scriptPaths)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!PackagePathHelper.ValidateAndNormalizePath(scriptRelPath, out var normalizedPath, out _) || normalizedPath == null)
+            {
+                continue;
+            }
+
+            // Only validate JSON script documents
+            if (!normalizedPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Stream? scriptStream = null;
+            try
+            {
+                scriptStream = openFileStream(normalizedPath);
+                if (scriptStream != null)
+                {
+                    using (scriptStream)
+                    using (var reader = new StreamReader(scriptStream))
+                    {
+                        string scriptJson = await reader.ReadToEndAsync(cancellationToken);
+                        var scriptOptions = options.ScriptOptions ?? new ScriptValidationOptions { SourcePath = normalizedPath };
+                        var scriptValidation = scriptValidator.Validate(scriptJson, scriptOptions);
+                        foreach (var diag in scriptValidation.Diagnostics)
+                        {
+                            result.AddDiagnostic(diag);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or JsonException)
+            {
+                result.AddError(
+                    ScriptDiagnosticCodes.InvalidScriptJson,
+                    $"Failed to read or parse referenced script '{normalizedPath}': {ex.Message}",
+                    normalizedPath);
             }
         }
     }

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using AutoCore;
 
 namespace AutoSerialization;
@@ -48,6 +49,100 @@ public sealed class AutomationPackageService : IAutomationPackageService
         ManifestValidationOptions? options = null,
         CancellationToken cancellationToken = default) =>
         _validator.ValidateManifestAsync(indexJsonContent, options, cancellationToken);
+
+    public Task<PackageValidationResult> ValidateScriptAsync(
+        string scriptJsonContent,
+        ScriptValidationOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _validator.ValidateScriptAsync(scriptJsonContent, options, cancellationToken);
+
+    public async Task<(AutomationScriptDocument? Script, PackageValidationResult Diagnostics)> LoadScriptFromArchiveAsync(
+        string archivePath,
+        string scriptRelativePath,
+        ScriptValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scriptRelativePath);
+        options ??= new ScriptValidationOptions { SourcePath = scriptRelativePath };
+
+        var diagnostics = new PackageValidationResult();
+
+        if (!PackagePathHelper.ValidateAndNormalizePath(scriptRelativePath, out var normalizedPath, out var pathDiags))
+        {
+            foreach (var d in pathDiags) diagnostics.AddDiagnostic(d);
+            return (null, diagnostics);
+        }
+
+        if (!File.Exists(archivePath))
+        {
+            diagnostics.AddError(DiagnosticCodes.ArchiveNotFound, $"Archive not found at '{archivePath}'.", archivePath);
+            return (null, diagnostics);
+        }
+
+        using var zip = ZipFile.OpenRead(archivePath);
+        var entry = zip.GetEntry(normalizedPath!);
+        if (entry == null)
+        {
+            diagnostics.AddError(DiagnosticCodes.EntrypointNotFound, $"Script '{normalizedPath}' was not found in the archive.", normalizedPath!);
+            return (null, diagnostics);
+        }
+
+        using var stream = entry.Open();
+        using var reader = new StreamReader(stream);
+        string json = await reader.ReadToEndAsync(cancellationToken);
+
+        var validator = new AutomationScriptValidator();
+        var validation = validator.Validate(json, options);
+        foreach (var d in validation.Diagnostics) diagnostics.AddDiagnostic(d);
+
+        if (!validation.IsValid)
+        {
+            return (null, diagnostics);
+        }
+
+        var script = AutomationScriptSerializer.Deserialize(json);
+        return (script, diagnostics);
+    }
+
+    public async Task<(AutomationScriptDocument? Script, PackageValidationResult Diagnostics)> LoadScriptFromWorkspaceAsync(
+        string workspaceDirectory,
+        string scriptRelativePath,
+        ScriptValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(scriptRelativePath);
+        options ??= new ScriptValidationOptions { SourcePath = scriptRelativePath };
+
+        var diagnostics = new PackageValidationResult();
+
+        if (!PackagePathHelper.ValidateAndNormalizePath(scriptRelativePath, out var normalizedPath, out var pathDiags))
+        {
+            foreach (var d in pathDiags) diagnostics.AddDiagnostic(d);
+            return (null, diagnostics);
+        }
+
+        string fullPath = Path.Combine(workspaceDirectory, normalizedPath!);
+        if (!File.Exists(fullPath))
+        {
+            diagnostics.AddError(DiagnosticCodes.EntrypointNotFound, $"Script '{normalizedPath}' was not found in workspace at '{fullPath}'.", normalizedPath!);
+            return (null, diagnostics);
+        }
+
+        string json = await File.ReadAllTextAsync(fullPath, cancellationToken);
+        var validator = new AutomationScriptValidator();
+        var validation = validator.Validate(json, options);
+        foreach (var d in validation.Diagnostics) diagnostics.AddDiagnostic(d);
+
+        if (!validation.IsValid)
+        {
+            return (null, diagnostics);
+        }
+
+        var script = AutomationScriptSerializer.Deserialize(json);
+        return (script, diagnostics);
+    }
 
     public Task BuildFromDirectoryAsync(
         string sourceDirectory,
