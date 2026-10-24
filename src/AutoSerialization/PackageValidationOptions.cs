@@ -92,5 +92,16 @@ public sealed class PackageValidationOptions
     /// Custom options for script validation when <see cref="ValidateScriptDocuments"/> is enabled.
     /// </summary>
     public ScriptValidationOptions? ScriptOptions { get; init; }
+
+    /// <summary>
+    /// Whether to validate and deserialize referenced graph documents (.json) when entrypoints specify kind "graph".
+    /// Default is false to preserve backwards compatibility with minimal container tests that contain dummy/non-JSON graph entries.
+    /// </summary>
+    public bool ValidateGraphDocuments { get; init; } = false;
+
+    /// <summary>
+    /// Custom options for graph validation when <see cref="ValidateGraphDocuments"/> is enabled.
+    /// </summary>
+    public GraphValidationOptions? GraphOptions { get; init; }
 }
 

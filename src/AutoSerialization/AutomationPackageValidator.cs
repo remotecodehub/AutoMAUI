@@ -370,6 +370,17 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
         return Task.FromResult(res);
     }
 
+    public Task<PackageValidationResult> ValidateGraphAsync(
+        string graphJsonContent,
+        GraphValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var validator = new AutomationGraphValidator();
+        var res = validator.Validate(graphJsonContent, options);
+        return Task.FromResult(res);
+    }
+
     private static async Task ValidateIndexJsonEntryAsync(
         ZipArchiveEntry entry,
         PackageValidationOptions options,
@@ -516,6 +527,11 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
             {
                 await ValidateReferencedScriptDocumentsAsync(doc, options, result, openFileStream, cancellationToken);
             }
+
+            if (options.ValidateGraphDocuments && openFileStream != null && manifestResult.IsValid)
+            {
+                await ValidateReferencedGraphDocumentsAsync(doc, options, result, openFileStream, cancellationToken);
+            }
         }
     }
 
@@ -607,6 +623,100 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                 result.AddError(
                     ScriptDiagnosticCodes.InvalidScriptJson,
                     $"Failed to read or parse referenced script '{normalizedPath}': {ex.Message}",
+                    normalizedPath);
+            }
+        }
+    }
+
+    private static async Task ValidateReferencedGraphDocumentsAsync(
+        JsonDocument manifestDoc,
+        PackageValidationOptions options,
+        PackageValidationResult result,
+        Func<string, Stream?> openFileStream,
+        CancellationToken cancellationToken)
+    {
+        var graphPaths = new List<string>();
+
+        if (manifestDoc.RootElement.TryGetProperty("entrypoint", out var epProp))
+        {
+            if (epProp.ValueKind == JsonValueKind.Object)
+            {
+                string kind = epProp.TryGetProperty("kind", out var kp) ? kp.GetString() ?? "" : "";
+                string path = epProp.TryGetProperty("path", out var pp) ? pp.GetString() ?? "" : "";
+                if (string.Equals(kind, "graph", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(path))
+                {
+                    graphPaths.Add(path);
+                }
+            }
+            else if (epProp.ValueKind == JsonValueKind.String)
+            {
+                string path = epProp.GetString() ?? "";
+                if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                    !path.StartsWith("automation/scripts/", StringComparison.OrdinalIgnoreCase) &&
+                    !path.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase) &&
+                    !path.Contains("/scripts/", StringComparison.OrdinalIgnoreCase))
+                {
+                    graphPaths.Add(path);
+                }
+            }
+        }
+
+        if (manifestDoc.RootElement.TryGetProperty("entrypoints", out var epsProp) && epsProp.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in epsProp.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object)
+                {
+                    string kind = item.TryGetProperty("kind", out var kp) ? kp.GetString() ?? "" : "";
+                    string path = item.TryGetProperty("path", out var pp) ? pp.GetString() ?? "" : "";
+                    if (string.Equals(kind, "graph", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(path))
+                    {
+                        graphPaths.Add(path);
+                    }
+                }
+            }
+        }
+
+        var graphValidator = new AutomationGraphValidator();
+        foreach (var graphRelPath in graphPaths)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!PackagePathHelper.ValidateAndNormalizePath(graphRelPath, out var normalizedPath, out _) || normalizedPath == null)
+            {
+                continue;
+            }
+
+            // Only validate JSON graph documents
+            if (!normalizedPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Stream? graphStream = null;
+            try
+            {
+                graphStream = openFileStream(normalizedPath);
+                if (graphStream != null)
+                {
+                    using (graphStream)
+                    using (var reader = new StreamReader(graphStream))
+                    {
+                        string graphJson = await reader.ReadToEndAsync(cancellationToken);
+                        var graphOptions = options.GraphOptions ?? new GraphValidationOptions { SourcePath = normalizedPath };
+                        var graphValidation = graphValidator.Validate(graphJson, graphOptions);
+                        foreach (var diag in graphValidation.Diagnostics)
+                        {
+                            result.AddDiagnostic(diag);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or JsonException)
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.InvalidGraphJson,
+                    $"Failed to read or parse referenced graph '{normalizedPath}': {ex.Message}",
                     normalizedPath);
             }
         }

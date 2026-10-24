@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://automaui.dev/schemas/v0.1/graph.json",
+  "title": "AutoMAUI Automation Graph Document",
+  "description": "Authoritative JSON schema for the canonical, platform-independent AutoMAUI automation graph document (v0.1). The graph is the source of truth for automation workflows; it is independent of Cytoscape, MAUI, Blazor, MudBlazor, and any CI provider.",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "id",
+    "nodes"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional URL of the graph JSON schema for tooling support."
+    },
+    "formatVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "default": "0.1",
+      "description": "The format version string, formatted as <major>.<minor>. Subordinate to the package formatVersion policy."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+      "maxLength": 128,
+      "description": "Stable, unique identifier for this automation graph document."
+    },
+    "name": {
+      "type": "string",
+      "description": "Optional human-readable display name of the automation graph."
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional human-readable description of what this automation graph performs."
+    },
+    "version": {
+      "type": "string",
+      "description": "Optional semantic version of the graph definition."
+    },
+    "entrypointNodeId": {
+      "type": "string",
+      "description": "Identifier of the starting node for graph execution. Defaults to the first node when absent."
+    },
+    "nodes": {
+      "type": "array",
+      "description": "Collection of discrete typed nodes composing this automation graph. Each node has a stable, unique identifier and kind-specific payload.",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "kind"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$",
+            "description": "Stable, unique node identifier within the graph. Independent of visual position, Cytoscape element IDs, DOM IDs, or any UI detail."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional human-readable display name for this node."
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional description of what this node does."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "action",
+              "property",
+              "variableRead",
+              "variableWrite",
+              "sequence",
+              "condition",
+              "loop",
+              "return",
+              "terminate"
+            ],
+            "description": "Node kind identifier. Determines the required payload fields and execution semantics."
+          },
+          "service": {
+            "type": "object",
+            "description": "Service and action reference for action nodes. Required when kind is 'action'.",
+            "required": ["serviceId", "actionId"],
+            "properties": {
+              "serviceId": {
+                "type": "string",
+                "description": "Stable package/service identifier (e.g. 'Acme.AutoSharp.Services.Pdf')."
+              },
+              "capabilityId": {
+                "type": "string",
+                "description": "Optional capability or category identifier within the service."
+              },
+              "actionId": {
+                "type": "string",
+                "description": "Action or method identifier within the service or capability."
+              }
+            },
+            "additionalProperties": false
+          },
+          "property": {
+            "type": "object",
+            "description": "Property reference for property nodes. Required when kind is 'property'.",
+            "required": ["propertyId"],
+            "properties": {
+              "serviceId": {
+                "type": "string",
+                "description": "Optional service identifier that owns this property."
+              },
+              "capabilityId": {
+                "type": "string",
+                "description": "Optional capability identifier within the service."
+              },
+              "propertyId": {
+                "type": "string",
+                "description": "Stable property identifier as declared by the service package author."
+              },
+              "typeHint": {
+                "type": "string",
+                "description": "Optional type hint for the property value. Interpreted by the type system (Issue #10)."
+              }
+            },
+            "additionalProperties": false
+          },
+          "variable": {
+            "type": "object",
+            "description": "Variable reference for variableRead and variableWrite nodes.",
+            "required": ["variableName"],
+            "properties": {
+              "variableName": {
+                "type": "string",
+                "description": "Stable variable name as declared in the automation manifest or script."
+              },
+              "typeHint": {
+                "type": "string",
+                "description": "Optional type hint for the variable value. Interpreted by the type system (Issue #10)."
+              }
+            },
+            "additionalProperties": false
+          },
+          "controlFlow": {
+            "type": "object",
+            "description": "Control-flow configuration for condition, loop, and sequence nodes.",
+            "properties": {
+              "condition": {
+                "type": "string",
+                "description": "Condition expression placeholder. Evaluation belongs to Issue #11."
+              },
+              "thenNodeId": {
+                "type": "string",
+                "description": "Target node when condition evaluates to true."
+              },
+              "elseNodeId": {
+                "type": "string",
+                "description": "Target node when condition evaluates to false."
+              },
+              "branches": {
+                "type": "array",
+                "description": "Multi-branch targets for match/switch control flow.",
+                "items": {
+                  "type": "object",
+                  "required": ["case", "targetNodeId"],
+                  "properties": {
+                    "case": {
+                      "type": "string",
+                      "description": "Branch case label or match value."
+                    },
+                    "targetNodeId": {
+                      "type": "string",
+                      "description": "Target node ID for this branch."
+                    },
+                    "description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "loopKind": {
+                "type": "string",
+                "enum": ["forEach", "while", "repeat"],
+                "description": "Loop variant for loop nodes."
+              },
+              "collection": {
+                "type": "string",
+                "description": "Collection expression or variable name to iterate over (forEach loops)."
+              },
+              "itemVariable": {
+                "type": "string",
+                "description": "Variable name holding the current iteration item (forEach loops)."
+              },
+              "indexVariable": {
+                "type": "string",
+                "description": "Variable name holding the current iteration index (forEach loops)."
+              },
+              "bodyNodeId": {
+                "type": "string",
+                "description": "Node ID of the loop body — the first node executed on each iteration. Back-edges from the body to the loop node are structurally valid for loop nodes."
+              },
+              "completedNodeId": {
+                "type": "string",
+                "description": "Node ID to execute after the loop completes all iterations."
+              }
+            }
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "description": "Directed edges connecting nodes in the graph. Edges carry semantic port identifiers derived from execution domain semantics, not visual Cytoscape anchor positions.",
+      "items": {
+        "type": "object",
+        "required": ["sourceNodeId", "targetNodeId"],
+        "properties": {
+          "sourceNodeId": {
+            "type": "string",
+            "description": "Source node identifier."
+          },
+          "sourcePort": {
+            "type": "string",
+            "description": "Logical port name on the source node (e.g. 'output', 'then', 'else', 'body', 'completed')."
+          },
+          "targetNodeId": {
+            "type": "string",
+            "description": "Target node identifier."
+          },
+          "targetPort": {
+            "type": "string",
+            "description": "Logical port name on the target node (e.g. 'input', 'value')."
+          },
+          "label": {
+            "type": "string",
+            "description": "Optional human-readable label for this edge."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}
+

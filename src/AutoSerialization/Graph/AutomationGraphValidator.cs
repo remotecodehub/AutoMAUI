@@ -1,0 +1,977 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using AutoCore;
+
+namespace AutoSerialization;
+
+/// <summary>
+/// Implements deterministic, side-effect-free validation of automation graph documents.
+/// Validates document structure, node identity and kinds, edge connectivity, control-flow consistency,
+/// and reference integrity — without executing code, loading assemblies, or accessing secrets.
+/// </summary>
+public sealed class AutomationGraphValidator : IAutomationGraphValidator
+{
+    private static readonly Regex IdentifierRegex = new(
+        @"^[A-Za-z_][A-Za-z0-9_.-]*$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly HashSet<string> DisallowedSecretFieldNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "value", "secretValue", "password", "token", "apiKey", "credential", "secret"
+    };
+
+    // -----------------------------------------------------------------
+    // Public overloads
+    // -----------------------------------------------------------------
+
+    /// <inheritdoc/>
+    public PackageValidationResult Validate(
+        AutomationGraphDocument graph,
+        GraphValidationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        options ??= new GraphValidationOptions();
+
+        var result = new PackageValidationResult();
+
+        // 1. Format version
+        ValidateFormatVersion(graph.FormatVersion, options, result);
+
+        // 2. Graph identity
+        ValidateGraphIdentity(graph, options, result);
+
+        // 3. Nodes collection
+        if (graph.Nodes == null || graph.Nodes.Count == 0)
+        {
+            if (options.RequireNodes)
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.MissingGraphNodes,
+                    "Graph document does not contain any nodes. At least one node is required.",
+                    options.SourcePath);
+            }
+
+            // Cannot validate connectivity without nodes — return early
+            return result;
+        }
+
+        // 4. Node identity and uniqueness
+        var nodeMap = BuildNodeMap(graph.Nodes, options, result);
+
+        // 5. Node kinds and kind-specific properties
+        var allowedKinds = options.AllowedNodeKinds ?? GraphNodeKinds.All;
+        foreach (var node in graph.Nodes)
+        {
+            if (string.IsNullOrWhiteSpace(node.Id)) continue; // already reported
+            ValidateNode(node, allowedKinds, options, result);
+        }
+
+        // 6. Entrypoint
+        ValidateEntrypoint(graph, nodeMap, options, result);
+
+        // 7. Control-flow node reference validation
+        ValidateControlFlowReferences(graph.Nodes, nodeMap, options, result);
+
+        // 8. Edges
+        if (graph.Edges != null && graph.Edges.Count > 0)
+        {
+            ValidateEdges(graph.Edges, nodeMap, options, result);
+        }
+
+        // 9. Structural cycle detection
+        // Note: cycles through loop-body edges are permitted (they represent the loop back-edge).
+        // Only cycles through non-loop edges on the dependsOn / sequential path are flagged.
+        // For graph v0 we check for cycles only in non-loop control-flow edges.
+        DetectProhibitedCycles(graph, nodeMap, options, result);
+
+        return result;
+    }
+
+    /// <inheritdoc/>
+    public PackageValidationResult Validate(
+        string graphJsonText,
+        GraphValidationOptions? options = null)
+    {
+        options ??= new GraphValidationOptions();
+        var result = new PackageValidationResult();
+
+        if (string.IsNullOrWhiteSpace(graphJsonText))
+        {
+            result.AddError(
+                GraphDiagnosticCodes.EmptyGraphDocument,
+                "Graph document is empty or whitespace.",
+                options.SourcePath);
+            return result;
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(graphJsonText, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+        }
+        catch (JsonException ex)
+        {
+            result.AddError(
+                GraphDiagnosticCodes.InvalidGraphJson,
+                $"Graph document contains invalid JSON: {ex.Message}",
+                options.SourcePath);
+            return result;
+        }
+
+        using (doc)
+        {
+            return Validate(doc, options);
+        }
+    }
+
+    /// <inheritdoc/>
+    public PackageValidationResult Validate(
+        JsonDocument document,
+        GraphValidationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        options ??= new GraphValidationOptions();
+
+        var result = new PackageValidationResult();
+
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            result.AddError(
+                GraphDiagnosticCodes.InvalidGraphDocumentShape,
+                $"Graph document root must be a JSON object, but found {document.RootElement.ValueKind}.",
+                options.SourcePath);
+            return result;
+        }
+
+        // Structural check for forbidden secret values in raw JSON
+        CheckJsonElementForSecretValues(document.RootElement, options, result);
+
+        try
+        {
+            string rawJson = document.RootElement.GetRawText();
+            var graph = AutomationGraphSerializer.Deserialize(rawJson);
+            var semanticResult = Validate(graph, options);
+            foreach (var diag in semanticResult.Diagnostics)
+            {
+                result.AddDiagnostic(diag);
+            }
+        }
+        catch (JsonException ex)
+        {
+            result.AddError(
+                GraphDiagnosticCodes.InvalidGraphJson,
+                $"Failed to deserialize automation graph: {ex.Message}",
+                options.SourcePath);
+        }
+
+        return result;
+    }
+
+    // -----------------------------------------------------------------
+    // Private — format version
+    // -----------------------------------------------------------------
+
+    private static void ValidateFormatVersion(
+        string formatVersion,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        if (!options.ValidateFormatVersion) return;
+
+        if (string.IsNullOrWhiteSpace(formatVersion))
+        {
+            result.AddError(
+                GraphDiagnosticCodes.MissingGraphFormatVersion,
+                "Graph document is missing required property 'formatVersion'.",
+                options.SourcePath);
+            return;
+        }
+
+        var compat = PackageFormatPolicy.CheckCompatibility(
+            formatVersion,
+            options.SupportedFormatVersions,
+            options.Migrators,
+            options.SourcePath);
+
+        if (!compat.IsCompatible && compat.Diagnostic != null)
+        {
+            // Map generic format version diagnostic codes to graph-specific codes
+            string code = compat.Diagnostic.Code switch
+            {
+                DiagnosticCodes.MissingFormatVersion => GraphDiagnosticCodes.MissingGraphFormatVersion,
+                DiagnosticCodes.UnsupportedFormatVersion => GraphDiagnosticCodes.UnsupportedGraphFormatVersion,
+                DiagnosticCodes.InvalidFormatVersion => GraphDiagnosticCodes.InvalidGraphFormatVersion,
+                DiagnosticCodes.UnsupportedOlderFormatVersion => GraphDiagnosticCodes.UnsupportedGraphFormatVersion,
+                DiagnosticCodes.UnsupportedIntermediateFormatVersion => GraphDiagnosticCodes.UnsupportedGraphFormatVersion,
+                _ => compat.Diagnostic.Code
+            };
+
+            result.AddError(code, compat.Diagnostic.Message, compat.Diagnostic.Path);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — graph identity
+    // -----------------------------------------------------------------
+
+    private static void ValidateGraphIdentity(
+        AutomationGraphDocument graph,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        if (string.IsNullOrWhiteSpace(graph.Id))
+        {
+            result.AddError(
+                GraphDiagnosticCodes.MissingGraphIdentity,
+                "Graph document is missing required identifier 'id'.",
+                options.SourcePath);
+        }
+        else if (!IdentifierRegex.IsMatch(graph.Id))
+        {
+            result.AddError(
+                GraphDiagnosticCodes.InvalidGraphIdentity,
+                $"Graph identifier '{graph.Id}' is invalid. Identifier must contain only letters, numbers, underscores, hyphens, and dots.",
+                graph.Id);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — node map (identity + uniqueness)
+    // -----------------------------------------------------------------
+
+    private static Dictionary<string, AutomationGraphNode> BuildNodeMap(
+        IReadOnlyList<AutomationGraphNode> nodes,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        var nodeMap = new Dictionary<string, AutomationGraphNode>(StringComparer.Ordinal);
+        var seenCaseInsensitive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var node in nodes)
+        {
+            if (string.IsNullOrWhiteSpace(node.Id))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.MissingGraphNodeIdentity,
+                    "A node in the graph is missing its required identifier 'id'.",
+                    options.SourcePath);
+                continue;
+            }
+
+            if (!IdentifierRegex.IsMatch(node.Id))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.InvalidGraphNodeIdentity,
+                    $"Node identifier '{node.Id}' is invalid. Node identifiers must contain only letters, numbers, underscores, hyphens, and dots.",
+                    node.Id);
+                continue;
+            }
+
+            if (!nodeMap.TryAdd(node.Id, node))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.DuplicateGraphNodeIdentity,
+                    $"Duplicate node identifier '{node.Id}' found in graph document.",
+                    node.Id);
+            }
+            else if (!seenCaseInsensitive.Add(node.Id))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.DuplicateGraphNodeIdentity,
+                    $"Node identifier '{node.Id}' conflicts with another node differing only in casing.",
+                    node.Id);
+            }
+
+            // Check for secret values in additional data
+            if (node.AdditionalData != null)
+            {
+                foreach (var kvp in node.AdditionalData)
+                {
+                    if (DisallowedSecretFieldNames.Contains(kvp.Key))
+                    {
+                        result.AddError(
+                            DiagnosticCodes.SecretValueNotAllowed,
+                            $"Graph node '{node.Id}' must not store secret values or credentials (property '{kvp.Key}' found).",
+                            node.Id);
+                    }
+                }
+            }
+        }
+
+        return nodeMap;
+    }
+
+    // -----------------------------------------------------------------
+    // Private — node kind and kind-specific validation
+    // -----------------------------------------------------------------
+
+    private static void ValidateNode(
+        AutomationGraphNode node,
+        IReadOnlySet<string> allowedKinds,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        if (string.IsNullOrWhiteSpace(node.Kind))
+        {
+            result.AddError(
+                GraphDiagnosticCodes.MissingGraphNodeKind,
+                $"Node '{node.Id}' is missing required property 'kind'.",
+                node.Id);
+            return;
+        }
+
+        // Kind validation
+        bool isKnownKind = allowedKinds.Contains(node.Kind);
+        bool isBuiltInKind = GraphNodeKinds.All.Contains(node.Kind);
+
+        if (!isKnownKind)
+        {
+            if (!options.AllowUnknownNodeKinds)
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.InvalidGraphNodeKind,
+                    $"Node '{node.Id}' specifies unrecognized kind '{node.Kind}'. Supported kinds: {string.Join(", ", allowedKinds)}.",
+                    node.Id);
+            }
+            else
+            {
+                result.AddWarning(
+                    GraphDiagnosticCodes.InvalidGraphNodeKind,
+                    $"Node '{node.Id}' specifies an unknown kind '{node.Kind}'. This kind is not part of the standard built-in set.",
+                    node.Id);
+            }
+            return; // Cannot validate kind-specific required fields for an unknown kind
+        }
+
+        // Kind-specific required property validation
+        ValidateNodeKindSpecificProperties(node, options, result);
+    }
+
+    private static void ValidateNodeKindSpecificProperties(
+        AutomationGraphNode node,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        // Action nodes require a service reference
+        if (string.Equals(node.Kind, GraphNodeKinds.Action, StringComparison.OrdinalIgnoreCase))
+        {
+            if (node.Service == null)
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.InvalidGraphServiceReference,
+                    $"Action node '{node.Id}' must specify a 'service' reference.",
+                    node.Id);
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(node.Service.ServiceId))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.InvalidGraphServiceReference,
+                        $"Action node '{node.Id}' service reference must specify a non-empty 'serviceId'.",
+                        node.Id);
+                }
+
+                if (string.IsNullOrWhiteSpace(node.Service.ActionId))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.InvalidGraphServiceReference,
+                        $"Action node '{node.Id}' service reference must specify a non-empty 'actionId'.",
+                        node.Id);
+                }
+            }
+        }
+
+        // Property nodes require a property reference
+        if (string.Equals(node.Kind, GraphNodeKinds.Property, StringComparison.OrdinalIgnoreCase))
+        {
+            if (node.Property == null || string.IsNullOrWhiteSpace(node.Property.PropertyId))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.MissingRequiredGraphNodeProperty,
+                    $"Property node '{node.Id}' must specify a 'property' reference with a non-empty 'propertyId'.",
+                    node.Id);
+            }
+        }
+
+        // Variable read/write nodes require a variable reference
+        if (string.Equals(node.Kind, GraphNodeKinds.VariableRead, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(node.Kind, GraphNodeKinds.VariableWrite, StringComparison.OrdinalIgnoreCase))
+        {
+            if (node.Variable == null || string.IsNullOrWhiteSpace(node.Variable.VariableName))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.MissingRequiredGraphNodeProperty,
+                    $"Variable node '{node.Id}' (kind: {node.Kind}) must specify a 'variable' reference with a non-empty 'variableName'.",
+                    node.Id);
+            }
+        }
+
+        // Condition nodes require a controlFlow with a condition expression and at least one branch target
+        if (string.Equals(node.Kind, GraphNodeKinds.Condition, StringComparison.OrdinalIgnoreCase))
+        {
+            if (node.ControlFlow == null || string.IsNullOrWhiteSpace(node.ControlFlow.Condition))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.InconsistentGraphControlFlow,
+                    $"Condition node '{node.Id}' must declare a 'condition' expression in its controlFlow configuration.",
+                    node.Id);
+            }
+
+            if (node.ControlFlow != null)
+            {
+                bool hasTarget =
+                    !string.IsNullOrWhiteSpace(node.ControlFlow.ThenNodeId) ||
+                    !string.IsNullOrWhiteSpace(node.ControlFlow.ElseNodeId) ||
+                    (node.ControlFlow.Branches != null && node.ControlFlow.Branches.Count > 0);
+
+                if (!hasTarget)
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.InconsistentGraphControlFlow,
+                        $"Condition node '{node.Id}' must specify at least one branch target ('thenNodeId', 'elseNodeId', or 'branches').",
+                        node.Id);
+                }
+            }
+        }
+
+        // Loop nodes require a controlFlow with a bodyNodeId
+        if (string.Equals(node.Kind, GraphNodeKinds.Loop, StringComparison.OrdinalIgnoreCase))
+        {
+            if (node.ControlFlow == null || string.IsNullOrWhiteSpace(node.ControlFlow.BodyNodeId))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.InconsistentGraphControlFlow,
+                    $"Loop node '{node.Id}' must specify a 'bodyNodeId' in its controlFlow configuration.",
+                    node.Id);
+            }
+
+            if (node.ControlFlow != null && !string.IsNullOrWhiteSpace(node.ControlFlow.LoopKind))
+            {
+                if (!GraphNodeKinds.LoopKinds.Contains(node.ControlFlow.LoopKind))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.InconsistentGraphControlFlow,
+                        $"Loop node '{node.Id}' specifies unsupported loopKind '{node.ControlFlow.LoopKind}'. Supported: {string.Join(", ", GraphNodeKinds.LoopKinds)}.",
+                        node.Id);
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — entrypoint
+    // -----------------------------------------------------------------
+
+    private static void ValidateEntrypoint(
+        AutomationGraphDocument graph,
+        Dictionary<string, AutomationGraphNode> nodeMap,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        if (!string.IsNullOrEmpty(graph.EntrypointNodeId))
+        {
+            if (!nodeMap.ContainsKey(graph.EntrypointNodeId))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.InvalidGraphEntrypoint,
+                    $"Graph specifies entrypointNodeId '{graph.EntrypointNodeId}', but no node with this identifier exists in the graph.",
+                    graph.EntrypointNodeId);
+            }
+        }
+        else if (options.RequireEntrypointNode)
+        {
+            result.AddError(
+                GraphDiagnosticCodes.InvalidGraphEntrypoint,
+                "Graph document is missing the required entrypointNodeId.",
+                options.SourcePath);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — control-flow node reference validation
+    // -----------------------------------------------------------------
+
+    private static void ValidateControlFlowReferences(
+        IReadOnlyList<AutomationGraphNode> nodes,
+        Dictionary<string, AutomationGraphNode> nodeMap,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        foreach (var node in nodes)
+        {
+            if (string.IsNullOrWhiteSpace(node.Id)) continue;
+            if (node.ControlFlow == null) continue;
+
+            var cf = node.ControlFlow;
+
+            // ThenNodeId
+            if (!string.IsNullOrEmpty(cf.ThenNodeId))
+            {
+                if (string.Equals(cf.ThenNodeId, node.Id, StringComparison.Ordinal))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.SelfReferencingGraphNode,
+                        $"Node '{node.Id}' cannot specify itself as thenNodeId.",
+                        node.Id);
+                }
+                else if (!nodeMap.ContainsKey(cf.ThenNodeId))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.GraphNodeReferenceNotFound,
+                        $"Node '{node.Id}' references non-existent thenNodeId '{cf.ThenNodeId}'.",
+                        node.Id);
+                }
+            }
+
+            // ElseNodeId
+            if (!string.IsNullOrEmpty(cf.ElseNodeId))
+            {
+                if (string.Equals(cf.ElseNodeId, node.Id, StringComparison.Ordinal))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.SelfReferencingGraphNode,
+                        $"Node '{node.Id}' cannot specify itself as elseNodeId.",
+                        node.Id);
+                }
+                else if (!nodeMap.ContainsKey(cf.ElseNodeId))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.GraphNodeReferenceNotFound,
+                        $"Node '{node.Id}' references non-existent elseNodeId '{cf.ElseNodeId}'.",
+                        node.Id);
+                }
+            }
+
+            // BodyNodeId (loop body)
+            if (!string.IsNullOrEmpty(cf.BodyNodeId))
+            {
+                if (string.Equals(cf.BodyNodeId, node.Id, StringComparison.Ordinal))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.SelfReferencingGraphNode,
+                        $"Loop node '{node.Id}' cannot specify itself as bodyNodeId.",
+                        node.Id);
+                }
+                else if (!nodeMap.ContainsKey(cf.BodyNodeId))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.GraphNodeReferenceNotFound,
+                        $"Loop node '{node.Id}' references non-existent bodyNodeId '{cf.BodyNodeId}'.",
+                        node.Id);
+                }
+            }
+
+            // CompletedNodeId
+            if (!string.IsNullOrEmpty(cf.CompletedNodeId))
+            {
+                if (string.Equals(cf.CompletedNodeId, node.Id, StringComparison.Ordinal))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.SelfReferencingGraphNode,
+                        $"Loop node '{node.Id}' cannot specify itself as completedNodeId.",
+                        node.Id);
+                }
+                else if (!nodeMap.ContainsKey(cf.CompletedNodeId))
+                {
+                    result.AddError(
+                        GraphDiagnosticCodes.GraphNodeReferenceNotFound,
+                        $"Loop node '{node.Id}' references non-existent completedNodeId '{cf.CompletedNodeId}'.",
+                        node.Id);
+                }
+            }
+
+            // Branches
+            if (cf.Branches != null)
+            {
+                foreach (var branch in cf.Branches)
+                {
+                    if (!string.IsNullOrEmpty(branch.TargetNodeId))
+                    {
+                        if (string.Equals(branch.TargetNodeId, node.Id, StringComparison.Ordinal))
+                        {
+                            result.AddError(
+                                GraphDiagnosticCodes.SelfReferencingGraphNode,
+                                $"Branch in node '{node.Id}' cannot target itself.",
+                                node.Id);
+                        }
+                        else if (!nodeMap.ContainsKey(branch.TargetNodeId))
+                        {
+                            result.AddError(
+                                GraphDiagnosticCodes.GraphNodeReferenceNotFound,
+                                $"Branch in node '{node.Id}' references non-existent target node '{branch.TargetNodeId}'.",
+                                node.Id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — edge validation
+    // -----------------------------------------------------------------
+
+    private static void ValidateEdges(
+        IReadOnlyList<GraphEdge> edges,
+        Dictionary<string, AutomationGraphNode> nodeMap,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        // Track seen edges for duplicate detection: (sourceNodeId, sourcePort, targetNodeId, targetPort)
+        var seenEdges = new HashSet<(string, string?, string, string?)>();
+
+        foreach (var edge in edges)
+        {
+            // Required: sourceNodeId
+            if (string.IsNullOrWhiteSpace(edge.SourceNodeId))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.MissingEdgeSource,
+                    "An edge is missing its required 'sourceNodeId'.",
+                    options.SourcePath);
+                continue;
+            }
+
+            // Required: targetNodeId
+            if (string.IsNullOrWhiteSpace(edge.TargetNodeId))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.MissingEdgeTarget,
+                    $"Edge from '{edge.SourceNodeId}' is missing its required 'targetNodeId'.",
+                    edge.SourceNodeId);
+                continue;
+            }
+
+            // Self-reference check
+            if (string.Equals(edge.SourceNodeId, edge.TargetNodeId, StringComparison.Ordinal))
+            {
+                // Self-loops are not permitted unless they are loop body back-edges
+                // (loop body back-edges are represented as edges from the body to the loop node).
+                // A direct self-loop on the same node is always prohibited.
+                result.AddError(
+                    GraphDiagnosticCodes.SelfReferencingGraphNode,
+                    $"Edge cannot connect node '{edge.SourceNodeId}' to itself.",
+                    edge.SourceNodeId);
+                continue;
+            }
+
+            // Source node existence
+            if (!nodeMap.ContainsKey(edge.SourceNodeId))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.EdgeSourceNotFound,
+                    $"Edge references non-existent source node '{edge.SourceNodeId}'.",
+                    edge.SourceNodeId);
+            }
+
+            // Target node existence
+            if (!nodeMap.ContainsKey(edge.TargetNodeId))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.EdgeTargetNotFound,
+                    $"Edge references non-existent target node '{edge.TargetNodeId}'.",
+                    edge.TargetNodeId);
+            }
+
+            // Port validation (optional, only when both nodes exist and ValidateEdgePorts is set)
+            if (options.ValidateEdgePorts &&
+                nodeMap.TryGetValue(edge.SourceNodeId, out var sourceNode) &&
+                !string.IsNullOrEmpty(edge.SourcePort))
+            {
+                ValidateEdgeSourcePort(edge, sourceNode, options, result);
+            }
+
+            // Duplicate edge detection
+            var edgeKey = (edge.SourceNodeId, edge.SourcePort, edge.TargetNodeId, edge.TargetPort);
+            if (!seenEdges.Add(edgeKey))
+            {
+                result.AddError(
+                    GraphDiagnosticCodes.DuplicateEdge,
+                    $"Duplicate edge from '{edge.SourceNodeId}' (port: {edge.SourcePort ?? "default"}) " +
+                    $"to '{edge.TargetNodeId}' (port: {edge.TargetPort ?? "default"}) detected.",
+                    edge.SourceNodeId);
+            }
+        }
+    }
+
+    private static void ValidateEdgeSourcePort(
+        GraphEdge edge,
+        AutomationGraphNode sourceNode,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        // Port semantics are defined per-kind:
+        // condition → then | else | (branch labels)
+        // loop → body | completed
+        // action/property/variableRead/variableWrite → output | value
+        // sequence/return/terminate → next | value
+
+        bool portValid = true;
+        string kindLower = sourceNode.Kind ?? string.Empty;
+
+        if (string.Equals(kindLower, GraphNodeKinds.Condition, StringComparison.OrdinalIgnoreCase))
+        {
+            portValid = string.Equals(edge.SourcePort, GraphPortNames.Then, StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(edge.SourcePort, GraphPortNames.Else, StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(edge.SourcePort, GraphPortNames.Output, StringComparison.OrdinalIgnoreCase);
+        }
+        else if (string.Equals(kindLower, GraphNodeKinds.Loop, StringComparison.OrdinalIgnoreCase))
+        {
+            portValid = string.Equals(edge.SourcePort, GraphPortNames.Body, StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(edge.SourcePort, GraphPortNames.Completed, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!portValid)
+        {
+            result.AddWarning(
+                GraphDiagnosticCodes.InvalidEdgePort,
+                $"Edge source port '{edge.SourcePort}' on node '{edge.SourceNodeId}' (kind: {sourceNode.Kind}) " +
+                $"may not be semantically valid for this node kind.",
+                edge.SourceNodeId);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — cycle detection
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Detects prohibited structural cycles in the graph.
+    /// Cycles through explicit loop-body back-edges are permitted, as they represent the loop iteration.
+    /// All other back-edges that form cycles in the non-loop control-flow graph are flagged.
+    /// </summary>
+    private static void DetectProhibitedCycles(
+        AutomationGraphDocument graph,
+        Dictionary<string, AutomationGraphNode> nodeMap,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        bool hasEdges = graph.Edges != null && graph.Edges.Count > 0;
+        bool hasControlFlow = graph.Nodes != null && graph.Nodes.Any(n => n.ControlFlow != null);
+        if (!hasEdges && !hasControlFlow) return;
+
+        // Build the set of loop-sanctioned back-edges:
+        // Any edge from a node INSIDE a loop body BACK to a loop node is sanctioned.
+        // We identify loop nodes and their declared body node IDs.
+        var loopBodyEdges = BuildLoopSanctionedEdgeSet(graph, nodeMap);
+
+        // Build an adjacency list excluding the sanctioned loop back-edges
+        var adjacency = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var nodeId in nodeMap.Keys)
+        {
+            adjacency[nodeId] = new List<string>();
+        }
+
+        // Add edges from control-flow references (thenNodeId, elseNodeId, bodyNodeId, completedNodeId, branches)
+        if (graph.Nodes != null)
+        {
+            foreach (var node in graph.Nodes)
+            {
+                if (string.IsNullOrWhiteSpace(node.Id)) continue;
+                if (node.ControlFlow == null) continue;
+
+                var cf = node.ControlFlow;
+                AddEdgeIfValid(adjacency, node.Id, cf.ThenNodeId, nodeMap, loopBodyEdges);
+                AddEdgeIfValid(adjacency, node.Id, cf.ElseNodeId, nodeMap, loopBodyEdges);
+                AddEdgeIfValid(adjacency, node.Id, cf.CompletedNodeId, nodeMap, loopBodyEdges);
+
+                // Body back-edges from loop body to loop are sanctioned; loop→body edges are forward edges
+                if (!string.IsNullOrEmpty(cf.BodyNodeId) && nodeMap.ContainsKey(cf.BodyNodeId))
+                {
+                    // Only add loop→body as a forward edge if it's not a sanctioned back-edge
+                    var key = (node.Id, cf.BodyNodeId);
+                    if (!loopBodyEdges.Contains(key))
+                    {
+                        adjacency[node.Id].Add(cf.BodyNodeId);
+                    }
+                }
+
+                if (cf.Branches != null)
+                {
+                    foreach (var branch in cf.Branches)
+                    {
+                        AddEdgeIfValid(adjacency, node.Id, branch.TargetNodeId, nodeMap, loopBodyEdges);
+                    }
+                }
+            }
+        }
+
+        // Add explicit graph edges (excluding sanctioned back-edges)
+        if (graph.Edges != null)
+        {
+            foreach (var edge in graph.Edges)
+            {
+                if (string.IsNullOrWhiteSpace(edge.SourceNodeId) || string.IsNullOrWhiteSpace(edge.TargetNodeId)) continue;
+                if (!nodeMap.ContainsKey(edge.SourceNodeId) || !nodeMap.ContainsKey(edge.TargetNodeId)) continue;
+
+                var key = (edge.SourceNodeId, edge.TargetNodeId);
+                if (loopBodyEdges.Contains(key)) continue;
+
+                if (!adjacency.ContainsKey(edge.SourceNodeId))
+                    adjacency[edge.SourceNodeId] = new List<string>();
+
+                if (!adjacency[edge.SourceNodeId].Contains(edge.TargetNodeId))
+                    adjacency[edge.SourceNodeId].Add(edge.TargetNodeId);
+            }
+        }
+
+        // DFS-based cycle detection
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var inStack = new HashSet<string>(StringComparer.Ordinal);
+        var stackPath = new List<string>();
+
+        foreach (var nodeId in nodeMap.Keys)
+        {
+            if (visited.Contains(nodeId)) continue;
+
+            if (HasCycleInAdjacency(nodeId, adjacency, visited, inStack, stackPath, out var cyclePath))
+            {
+                result.AddError(
+                    DiagnosticCodes.CircularDependencyDetected,
+                    $"Prohibited structural cycle detected in graph: {string.Join(" -> ", cyclePath)}.",
+                    nodeId);
+                return; // Report first cycle only
+            }
+        }
+    }
+
+    private static HashSet<(string, string)> BuildLoopSanctionedEdgeSet(
+        AutomationGraphDocument graph,
+        Dictionary<string, AutomationGraphNode> nodeMap)
+    {
+        // A sanctioned back-edge is: any edge that flows FROM the loop body back TO the loop node.
+        // We determine this by finding all loop nodes and collecting their body entry points.
+        // The sanctioned reverse edge is (body or any descendant) -> (loop node).
+        // For simplicity in v0, we sanction edges where the source IS the bodyNodeId → loopNodeId
+        // (direct back-edge only).
+        var sanctioned = new HashSet<(string, string)>();
+
+        foreach (var node in graph.Nodes)
+        {
+            if (string.IsNullOrWhiteSpace(node.Id)) continue;
+            if (!string.Equals(node.Kind, GraphNodeKinds.Loop, StringComparison.OrdinalIgnoreCase)) continue;
+            if (node.ControlFlow?.BodyNodeId == null) continue;
+
+            // The back-edge: body → loop is sanctioned (it is the loop iteration back-edge)
+            if (nodeMap.ContainsKey(node.ControlFlow.BodyNodeId))
+            {
+                sanctioned.Add((node.ControlFlow.BodyNodeId, node.Id));
+            }
+        }
+
+        return sanctioned;
+    }
+
+    private static void AddEdgeIfValid(
+        Dictionary<string, List<string>> adjacency,
+        string fromId,
+        string? toId,
+        Dictionary<string, AutomationGraphNode> nodeMap,
+        HashSet<(string, string)> sanctioned)
+    {
+        if (string.IsNullOrEmpty(toId) || !nodeMap.ContainsKey(toId)) return;
+        if (sanctioned.Contains((fromId, toId))) return;
+
+        if (!adjacency.ContainsKey(fromId))
+            adjacency[fromId] = new List<string>();
+
+        if (!adjacency[fromId].Contains(toId))
+            adjacency[fromId].Add(toId);
+    }
+
+    private static bool HasCycleInAdjacency(
+        string current,
+        Dictionary<string, List<string>> adjacency,
+        HashSet<string> visited,
+        HashSet<string> inStack,
+        List<string> stack,
+        out List<string> cyclePath)
+    {
+        cyclePath = new List<string>();
+        visited.Add(current);
+        inStack.Add(current);
+        stack.Add(current);
+
+        if (adjacency.TryGetValue(current, out var neighbors))
+        {
+            foreach (var neighbor in neighbors)
+            {
+                if (inStack.Contains(neighbor))
+                {
+                    int startIndex = stack.IndexOf(neighbor);
+                    for (int i = startIndex; i < stack.Count; i++)
+                        cyclePath.Add(stack[i]);
+                    cyclePath.Add(neighbor);
+                    stack.RemoveAt(stack.Count - 1);
+                    inStack.Remove(current);
+                    return true;
+                }
+
+                if (!visited.Contains(neighbor))
+                {
+                    if (HasCycleInAdjacency(neighbor, adjacency, visited, inStack, stack, out cyclePath))
+                    {
+                        stack.RemoveAt(stack.Count - 1);
+                        inStack.Remove(current);
+                        return true;
+                    }
+                }
+            }
+        }
+
+        stack.RemoveAt(stack.Count - 1);
+        inStack.Remove(current);
+        return false;
+    }
+
+    // -----------------------------------------------------------------
+    // Private — secret value checking in raw JSON
+    // -----------------------------------------------------------------
+
+    private static void CheckJsonElementForSecretValues(
+        JsonElement root,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (DisallowedSecretFieldNames.Contains(prop.Name))
+            {
+                result.AddError(
+                    DiagnosticCodes.SecretValueNotAllowed,
+                    $"The graph document must not store secret values or credentials (property '{prop.Name}' found at document root).",
+                    options.SourcePath);
+            }
+        }
+
+        if (root.TryGetProperty("nodes", out var nodesProp) && nodesProp.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var nodeEl in nodesProp.EnumerateArray())
+            {
+                if (nodeEl.ValueKind != JsonValueKind.Object) continue;
+
+                string? nodeId = null;
+                if (nodeEl.TryGetProperty("id", out var idEl))
+                    nodeId = idEl.GetString();
+
+                foreach (var nodeProp in nodeEl.EnumerateObject())
+                {
+                    if (DisallowedSecretFieldNames.Contains(nodeProp.Name))
+                    {
+                        result.AddError(
+                            DiagnosticCodes.SecretValueNotAllowed,
+                            $"Graph node '{nodeId ?? "unknown"}' must not store secret values or credentials " +
+                            $"(property '{nodeProp.Name}' found in node).",
+                            nodeId ?? options.SourcePath);
+                    }
+                }
+            }
+        }
+    }
+}
+

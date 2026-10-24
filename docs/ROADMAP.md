@@ -17,7 +17,7 @@ The order is dependency-driven, not numeric:
 4. [Issue #17 — AutoPackages.Abstractions and plugin authoring](https://github.com/remotecodehub/AutoMAUI/issues/17) — **implemented / closed; prerequisite delivered**
 5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented on `feature/service-packages`; ready for review**
 6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented on `feature/automation-scripts`; ready for review**
-7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9)
+7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **implemented on `feature/automation-graph`; ready for review**
 8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10)
 9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11)
 10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4)
@@ -154,18 +154,19 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #9 — Automation graph
 
-**Status:** Open.
+**Status:** Implemented on `feature/automation-graph`; ready for review.
 
-- [ ] Define the platform-independent graph document structure.
-- [ ] Define stable node identity and connectivity.
-- [ ] Define property, variable, method, and control-flow node kinds.
-- [ ] Define graph validation and diagnostics.
-- [ ] Define serialization boundaries and add model/validation tests.
-- [ ] Keep the graph independent from Cytoscape and UI concerns.
+- [x] Define the platform-independent graph document structure.
+- [x] Define stable node identity and connectivity.
+- [x] Define property, variable, method, and control-flow node kinds.
+- [x] Define graph validation and diagnostics.
+- [x] Define serialization boundaries and add model/validation tests.
+- [x] Keep the graph independent from Cytoscape and UI concerns.
+- [x] Do not mark Issue #9 complete until implementation and local test evidence exist.
 
-**Blocking dependencies:** Coordinate serialized entrypoints with #2 and script semantics with #3.
+**Blocking pending work:** None identified for Issue #9; acceptance criteria and regression suites are satisfied locally (625/625 automated tests passing). Validation of the GitHub Actions Step Summary output remains pending user review and remote `workflow_dispatch` execution.
 
-**Non-blocking follow-up:** Visual designer integration is not a reason to couple the graph model to UI libraries.
+**Non-blocking follow-up:** Visual designer integration is not a reason to couple the graph model to UI libraries. Runtime scheduling/execution remains owned by #13. Type system evaluation belongs to #10; expressions belong to #11.
 
 ### Issue #10 — Type system
 
