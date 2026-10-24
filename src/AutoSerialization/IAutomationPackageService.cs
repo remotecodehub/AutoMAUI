@@ -26,5 +26,23 @@ public interface IAutomationPackageService :
         string scriptRelativePath,
         ScriptValidationOptions? options = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves, validates, and loads an automation graph document from a package archive.
+    /// </summary>
+    Task<(AutomationGraphDocument? Graph, AutoCore.PackageValidationResult Diagnostics)> LoadGraphFromArchiveAsync(
+        string archivePath,
+        string graphRelativePath,
+        GraphValidationOptions? options = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves, validates, and loads an automation graph document from an uncompressed workspace directory.
+    /// </summary>
+    Task<(AutomationGraphDocument? Graph, AutoCore.PackageValidationResult Diagnostics)> LoadGraphFromWorkspaceAsync(
+        string workspaceDirectory,
+        string graphRelativePath,
+        GraphValidationOptions? options = null,
+        CancellationToken cancellationToken = default);
 }
 

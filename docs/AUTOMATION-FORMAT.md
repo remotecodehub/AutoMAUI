@@ -637,6 +637,233 @@ Manifest entrypoints declare scripts using `kind = "script"`:
 | `SCR024` | `InvalidScriptEntrypoint` | Script `entrypointNodeId` points to a non-existent node. |
 | `SCR025` | `MissingRequiredNodeProperty` | A required property for a specific node kind is missing. |
 
+## Automation Graph Document Contract (Issue #9)
+
+The automation graph document is the **canonical, platform-independent source of truth** representing executable automation workflows in AutoMAUI and AutoSharp. It resides typically at `automation/graph.json` and models workflows as a directed graph of typed nodes connected by semantic edges.
+
+The graph document is decoupled from:
+- **Cytoscape:** Cytoscape is only a visual presentation renderer in the AutoMAUI editor; no Cytoscape IDs, positions, or rendering metadata appear in the canonical graph.
+- **UI Frameworks:** completely free of MAUI, Blazor, MudBlazor, or DOM concepts.
+- **CI Providers:** neutral across GitHub Actions, Azure DevOps, GitLab CI, and local runners.
+- **Service Assemblies:** references service actions and properties by stable strings, without loading plugin binaries or invoking reflection during serialization or validation.
+
+A formal JSON Schema is available at `docs/schemas/v0.1/graph.json` and distributed via URI `https://automaui.dev/schemas/v0.1/graph.json`.
+
+### Schema and Field Reference
+
+#### Graph Document (Root)
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `$schema` | string | Optional | URL referencing the graph JSON schema. |
+| `formatVersion` | string | **Required** | Format version string formatted as `<major>.<minor>` (e.g. `"0.1"`). Subordinate to the package format version. |
+| `id` | string | **Required** | Stable unique identifier for this graph. Valid identifier regex: `^[A-Za-z_][A-Za-z0-9_.-]*$`. |
+| `name` | string | Optional | Human-readable title or display name. |
+| `description` | string | Optional | Human-readable description of what this automation graph performs. |
+| `version` | string | Optional | Semantic version of the graph definition. |
+| `entrypointNodeId` | string | Optional | Identifier of the initial node to execute. Defaults to the first node in `nodes`. |
+| `nodes` | object[] | **Required** | Discrete automation nodes composing the workflow (minItems: 1). |
+| `edges` | object[] | Optional | Directed edges connecting nodes (`sourceNodeId`, `sourcePort`, `targetNodeId`, `targetPort`, `label`). |
+
+#### Node Structure (`AutomationGraphNode`)
+
+Each discrete step in an automation graph has a stable identity and kind:
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | **Required** | Stable, unique identifier within the graph. Valid identifier regex: `^[A-Za-z_][A-Za-z0-9_.-]*$`. Case-insensitive uniqueness enforced. |
+| `name` | string | Optional | Human-readable display label. |
+| `description` | string | Optional | Human-readable description of what this node does. |
+| `kind` | string | **Required** | Node kind: `"action"`, `"property"`, `"variableRead"`, `"variableWrite"`, `"sequence"`, `"condition"`, `"loop"`, `"return"`, or `"terminate"`. |
+| `service` | object | Conditional | Service package reference required for `"action"` nodes (`serviceId`, `actionId`, `capabilityId`). |
+| `property` | object | Conditional | Property reference required for `"property"` nodes (`propertyId`, `serviceId`, `capabilityId`, `typeHint`). |
+| `variable` | object | Conditional | Variable reference required for `"variableRead"` and `"variableWrite"` nodes (`variableName`, `typeHint`). |
+| `controlFlow` | object | Conditional | Branching and looping parameters for `"condition"` or `"loop"` nodes. |
+
+#### Edge Structure (`GraphEdge`)
+
+Edges define directed connections carrying domain port semantics:
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `sourceNodeId` | string | **Required** | Source node identifier. Must exist in the graph. |
+| `sourcePort` | string | Optional | Logical port on source node (`"output"`, `"then"`, `"else"`, `"body"`, `"completed"`, `"next"`). |
+| `targetNodeId` | string | **Required** | Target node identifier. Must exist in the graph. Cannot equal `sourceNodeId` (self-loops prohibited). |
+| `targetPort` | string | Optional | Logical port on target node (`"input"`, `"value"`). |
+| `label` | string | Optional | Human-readable label for this connection. |
+
+### Node Kinds Reference
+
+The graph model supports extensible, serializable node kinds categorized into four functional groups:
+
+1. **Method / Action Group (`action`):**
+   - Represents invocations of service package capabilities.
+   - References service identity (`serviceId`), action identity (`actionId`), and optional capability identity (`capabilityId`).
+   - Does not load assemblies or execute code during graph validation.
+2. **Property Group (`property`):**
+   - Represents reading a property value exposed by an automation service or domain object.
+   - Preserves property identifier (`propertyId`) and optional declared `typeHint`.
+3. **Variable Group (`variableRead`, `variableWrite`):**
+   - Represents reading from or writing to declared automation variables.
+   - Preserves variable identifier (`variableName`) and optional `typeHint`.
+4. **Control-Flow Group (`sequence`, `condition`, `loop`, `return`, `terminate`):**
+   - Represents declarative workflow routing:
+     - `condition`: binary or multi-branch conditional flow with `condition` expression and targets (`thenNodeId`, `elseNodeId`, or `branches`).
+     - `loop`: iteration construct (`forEach`, `while`, `repeat`) targeting `bodyNodeId` and `completedNodeId`.
+     - `sequence`: linear grouping construct.
+     - `return`: successful workflow exit point.
+     - `terminate`: failure or abort terminal.
+
+### Cycle Policy and Loop Semantics
+
+- **Prohibited Cycles:** Arbitrary cycles in non-loop control flow or data flow are rejected with `PKG016: CircularDependencyDetected`.
+- **Sanctioned Loop Back-Edges:** Iterative loops inherently require a cycle where the loop body routes back to the loop node for subsequent iterations. Edges originating from the declared loop body back to the loop node are recognized as legitimate loop iteration back-edges and are **not** flagged as prohibited cycles.
+
+### Integration with `index.json`
+
+Manifest entrypoints declare graph workflows using `kind = "graph"`:
+
+```json
+{
+  "entrypoint": {
+    "kind": "graph",
+    "path": "automation/graph.json",
+    "description": "Primary automation graph entrypoint"
+  }
+}
+```
+
+- When validated against a workspace or ZIP archive, `path` is verified for path safety and existence (`PKG058`, `PKG059`).
+- `AutomationPackageService.LoadGraphFromArchiveAsync` and `LoadGraphFromWorkspaceAsync` resolve, validate, and deserialize the referenced graph document.
+- Package validation with `PackageValidationOptions.ValidateGraphDocuments = true` automatically validates the graph content.
+
+### Security and Boundaries
+
+- Graph parsing and validation are purely static and declarative.
+- Validation **never executes actions or nodes**.
+- Validation **never restores NuGet packages or loads service plugin assemblies**.
+- **No secret values:** Graph documents must never store credentials, passwords, tokens, or API keys (`PKG082: SecretValueNotAllowed`).
+- Does not instantiate arbitrary types via polymorphic deserialization.
+- Architectural separation is strictly maintained: **parse/validate -> resolve -> load -> execute**.
+
+### Graph Diagnostic Codes Reference
+
+| Code | Name | Description |
+|---|---|---|
+| `GRP001` | `InvalidGraphJson` | Graph document contains invalid JSON syntax or deserialization failed. |
+| `GRP002` | `EmptyGraphDocument` | Graph document text is empty or whitespace. |
+| `GRP003` | `InvalidGraphDocumentShape` | Graph document root is not a JSON object. |
+| `GRP004` | `MissingGraphFormatVersion` | Property `formatVersion` is missing or whitespace in graph document. |
+| `GRP005` | `UnsupportedGraphFormatVersion` | Graph `formatVersion` is unsupported or future version. |
+| `GRP006` | `InvalidGraphFormatVersion` | Graph `formatVersion` string is malformed or invalid syntax. |
+| `GRP007` | `MissingGraphIdentity` | Graph is missing required identifier `id`. |
+| `GRP008` | `InvalidGraphIdentity` | Graph identifier `id` contains invalid characters or violates regex. |
+| `GRP009` | `MissingGraphNodes` | Graph `nodes` array is missing or empty. |
+| `GRP010` | `MissingGraphNodeIdentity` | A node in the graph is missing its required `id`. |
+| `GRP011` | `InvalidGraphNodeIdentity` | A node `id` contains invalid characters or violates regex. |
+| `GRP012` | `DuplicateGraphNodeIdentity` | Multiple nodes declare the same identifier (case-insensitive collision). |
+| `GRP013` | `MissingGraphNodeKind` | A node is missing required property `kind`. |
+| `GRP014` | `InvalidGraphNodeKind` | A node declares an unrecognized or unsupported `kind`. |
+| `GRP015` | `MissingRequiredGraphNodeProperty` | A required property for a specific node kind is missing. |
+| `GRP016` | `SelfReferencingGraphNode` | A node contains an illegal self-reference in an edge or control-flow target. |
+| `GRP017` | `InvalidGraphEntrypoint` | Graph `entrypointNodeId` points to a non-existent node. |
+| `GRP020` | `MissingEdgeSource` | An edge is missing its required `sourceNodeId`. |
+| `GRP021` | `MissingEdgeTarget` | An edge is missing its required `targetNodeId`. |
+| `GRP022` | `EdgeSourceNotFound` | An edge references a source node that does not exist in the graph. |
+| `GRP023` | `EdgeTargetNotFound` | An edge references a target node that does not exist in the graph. |
+| `GRP024` | `InvalidEdgePort` | An edge references an invalid port name for a node kind that enforces port semantics. |
+| `GRP025` | `DuplicateEdge` | Duplicate edge detected (same source, source port, target, and target port). |
+| `GRP030` | `InconsistentGraphControlFlow` | Control flow configuration is inconsistent (missing condition, branch target, or body). |
+| `GRP031` | `GraphNodeReferenceNotFound` | A node references another node in control-flow that does not exist in the graph. |
+| `GRP032` | `InvalidGraphServiceReference` | Action node specifies missing, empty, or invalid service/action reference. |
+
+### Example Valid Graph Document
+
+```json
+{
+  "$schema": "https://automaui.dev/schemas/v0.1/graph.json",
+  "formatVersion": "0.1",
+  "id": "invoice_processor_graph",
+  "name": "Invoice Batch Processing Graph",
+  "description": "Canonical workflow graph extracting and posting invoice records.",
+  "version": "1.0.0",
+  "entrypointNodeId": "extract_step",
+  "nodes": [
+    {
+      "id": "extract_step",
+      "name": "Extract Invoice Data",
+      "kind": "action",
+      "service": {
+        "serviceId": "Acme.AutoSharp.Services.Pdf",
+        "actionId": "ExtractInvoice",
+        "capabilityId": "DocumentProcessing"
+      }
+    },
+    {
+      "id": "check_approval",
+      "name": "Check Approval Limit",
+      "kind": "condition",
+      "controlFlow": {
+        "condition": "ExtractedTotal < 5000.0",
+        "thenNodeId": "post_erp",
+        "elseNodeId": "notify_manager"
+      }
+    },
+    {
+      "id": "post_erp",
+      "name": "Post to ERP",
+      "kind": "action",
+      "service": {
+        "serviceId": "Acme.AutoSharp.Services.Erp",
+        "actionId": "CreateInvoice"
+      }
+    },
+    {
+      "id": "notify_manager",
+      "name": "Request Approval",
+      "kind": "action",
+      "service": {
+        "serviceId": "Acme.AutoSharp.Services.Notification",
+        "actionId": "SendEmail"
+      }
+    },
+    {
+      "id": "finish",
+      "name": "Complete",
+      "kind": "return"
+    }
+  ],
+  "edges": [
+    {
+      "sourceNodeId": "extract_step",
+      "sourcePort": "output",
+      "targetNodeId": "check_approval",
+      "targetPort": "input"
+    },
+    {
+      "sourceNodeId": "check_approval",
+      "sourcePort": "then",
+      "targetNodeId": "post_erp"
+    },
+    {
+      "sourceNodeId": "check_approval",
+      "sourcePort": "else",
+      "targetNodeId": "notify_manager"
+    },
+    {
+      "sourceNodeId": "post_erp",
+      "sourcePort": "next",
+      "targetNodeId": "finish"
+    },
+    {
+      "sourceNodeId": "notify_manager",
+      "sourcePort": "next",
+      "targetNodeId": "finish"
+    }
+  ]
+}
+```
+
 ## Service packages are separate from automation ZIPs
 
 An automation ZIP contains the automation definition and its resources. It may declare dependencies on service NuGet packages in `index.json`, but does not normally embed service `.nupkg` files, compiled plugin assemblies, SDK binaries, or NuGet credentials. The SDK package used by a developer to compile a plugin is a build-time authoring dependency; only the service packages required at execution are declared as runtime dependencies.

@@ -46,5 +46,13 @@ public interface IAutomationPackageValidator
         string scriptJsonContent,
         ScriptValidationOptions? options = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates an automation graph document content string.
+    /// </summary>
+    Task<PackageValidationResult> ValidateGraphAsync(
+        string graphJsonContent,
+        GraphValidationOptions? options = null,
+        CancellationToken cancellationToken = default);
 }
 

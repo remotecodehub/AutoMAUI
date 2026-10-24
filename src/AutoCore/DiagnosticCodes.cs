@@ -83,6 +83,34 @@ public static class DiagnosticCodes
     public const string ExtractionConflict = "PKG041";
     public const string ExtractionFailed = "PKG042";
 
+    // Graph document and node diagnostics (Issue #9)
+    public const string InvalidGraphJson = "GRP001";
+    public const string EmptyGraphDocument = "GRP002";
+    public const string InvalidGraphDocumentShape = "GRP003";
+    public const string MissingGraphFormatVersion = "GRP004";
+    public const string UnsupportedGraphFormatVersion = "GRP005";
+    public const string InvalidGraphFormatVersion = "GRP006";
+    public const string MissingGraphIdentity = "GRP007";
+    public const string InvalidGraphIdentity = "GRP008";
+    public const string MissingGraphNodes = "GRP009";
+    public const string MissingGraphNodeIdentity = "GRP010";
+    public const string InvalidGraphNodeIdentity = "GRP011";
+    public const string DuplicateGraphNodeIdentity = "GRP012";
+    public const string MissingGraphNodeKind = "GRP013";
+    public const string InvalidGraphNodeKind = "GRP014";
+    public const string MissingRequiredGraphNodeProperty = "GRP015";
+    public const string SelfReferencingGraphNode = "GRP016";
+    public const string InvalidGraphEntrypoint = "GRP017";
+    public const string MissingEdgeSource = "GRP020";
+    public const string MissingEdgeTarget = "GRP021";
+    public const string EdgeSourceNotFound = "GRP022";
+    public const string EdgeTargetNotFound = "GRP023";
+    public const string InvalidEdgePort = "GRP024";
+    public const string DuplicateEdge = "GRP025";
+    public const string InconsistentGraphControlFlow = "GRP030";
+    public const string GraphNodeReferenceNotFound = "GRP031";
+    public const string InvalidGraphServiceReference = "GRP032";
+
     // Script document and node diagnostics (Issue #3)
     public const string InvalidScriptJson = "SCR001";
     public const string EmptyScriptDocument = "SCR002";

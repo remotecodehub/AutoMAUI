@@ -56,6 +56,12 @@ public sealed class AutomationPackageService : IAutomationPackageService
         CancellationToken cancellationToken = default) =>
         _validator.ValidateScriptAsync(scriptJsonContent, options, cancellationToken);
 
+    public Task<PackageValidationResult> ValidateGraphAsync(
+        string graphJsonContent,
+        GraphValidationOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        _validator.ValidateGraphAsync(graphJsonContent, options, cancellationToken);
+
     public async Task<(AutomationScriptDocument? Script, PackageValidationResult Diagnostics)> LoadScriptFromArchiveAsync(
         string archivePath,
         string scriptRelativePath,
@@ -142,6 +148,94 @@ public sealed class AutomationPackageService : IAutomationPackageService
 
         var script = AutomationScriptSerializer.Deserialize(json);
         return (script, diagnostics);
+    }
+
+    public async Task<(AutomationGraphDocument? Graph, PackageValidationResult Diagnostics)> LoadGraphFromArchiveAsync(
+        string archivePath,
+        string graphRelativePath,
+        GraphValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(graphRelativePath);
+        options ??= new GraphValidationOptions { SourcePath = graphRelativePath };
+
+        var diagnostics = new PackageValidationResult();
+
+        if (!PackagePathHelper.ValidateAndNormalizePath(graphRelativePath, out var normalizedPath, out var pathDiags))
+        {
+            foreach (var d in pathDiags) diagnostics.AddDiagnostic(d);
+            return (null, diagnostics);
+        }
+
+        if (!File.Exists(archivePath))
+        {
+            diagnostics.AddError(DiagnosticCodes.ArchiveNotFound, $"Archive not found at '{archivePath}'.", archivePath);
+            return (null, diagnostics);
+        }
+
+        using var zip = ZipFile.OpenRead(archivePath);
+        var entry = zip.GetEntry(normalizedPath!);
+        if (entry == null)
+        {
+            diagnostics.AddError(DiagnosticCodes.EntrypointNotFound, $"Graph '{normalizedPath}' was not found in the archive.", normalizedPath!);
+            return (null, diagnostics);
+        }
+
+        using var stream = entry.Open();
+        using var reader = new StreamReader(stream);
+        string json = await reader.ReadToEndAsync(cancellationToken);
+
+        var validator = new AutomationGraphValidator();
+        var validation = validator.Validate(json, options);
+        foreach (var d in validation.Diagnostics) diagnostics.AddDiagnostic(d);
+
+        if (!validation.IsValid)
+        {
+            return (null, diagnostics);
+        }
+
+        var graph = AutomationGraphSerializer.Deserialize(json);
+        return (graph, diagnostics);
+    }
+
+    public async Task<(AutomationGraphDocument? Graph, PackageValidationResult Diagnostics)> LoadGraphFromWorkspaceAsync(
+        string workspaceDirectory,
+        string graphRelativePath,
+        GraphValidationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(graphRelativePath);
+        options ??= new GraphValidationOptions { SourcePath = graphRelativePath };
+
+        var diagnostics = new PackageValidationResult();
+
+        if (!PackagePathHelper.ValidateAndNormalizePath(graphRelativePath, out var normalizedPath, out var pathDiags))
+        {
+            foreach (var d in pathDiags) diagnostics.AddDiagnostic(d);
+            return (null, diagnostics);
+        }
+
+        string fullPath = Path.Combine(workspaceDirectory, normalizedPath!);
+        if (!File.Exists(fullPath))
+        {
+            diagnostics.AddError(DiagnosticCodes.EntrypointNotFound, $"Graph '{normalizedPath}' was not found in workspace at '{fullPath}'.", normalizedPath!);
+            return (null, diagnostics);
+        }
+
+        string json = await File.ReadAllTextAsync(fullPath, cancellationToken);
+        var validator = new AutomationGraphValidator();
+        var validation = validator.Validate(json, options);
+        foreach (var d in validation.Diagnostics) diagnostics.AddDiagnostic(d);
+
+        if (!validation.IsValid)
+        {
+            return (null, diagnostics);
+        }
+
+        var graph = AutomationGraphSerializer.Deserialize(json);
+        return (graph, diagnostics);
     }
 
     public Task BuildFromDirectoryAsync(

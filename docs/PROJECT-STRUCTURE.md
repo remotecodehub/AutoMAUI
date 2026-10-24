@@ -42,7 +42,7 @@ AutoMAUI/
 
 ## Component Status and Responsibilities
 
-### Implemented Components (Issue #1, Issue #2, Issue #7, Issue #16, and Issue #17)
+### Implemented Components (Issue #1, Issue #2, Issue #3, Issue #7, Issue #9, Issue #16, and Issue #17)
 
 - **`AutoCore`** (`src/AutoCore/`)
   - Target Framework: `net10.0`.
@@ -59,7 +59,7 @@ AutoMAUI/
   - Dependencies: `AutoCore`, `AutoPackages.Abstractions`.
 - **`AutoSerialization`** (`src/AutoSerialization/`)
   - Target Framework: `net10.0`.
-  - Responsibilities: Automation manifest domain models and JSON schema (`AutomationManifest`, `index.schema.v0.1.json`), manifest serialization and converter pipeline (`AutomationManifestSerializer`), standalone and package-level manifest validation (`AutomationManifestValidator`, `AutomationPackageValidator`), dependency specification and version range checking (`PackageVersionRangeHelper`), ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
+  - Responsibilities: Automation manifest domain models and JSON schema (`AutomationManifest`, `index.schema.v0.1.json`), automation script models and schema (`AutomationScriptDocument`, `script.json`, Issue #3), canonical platform-independent automation graph models and schema (`AutomationGraphDocument`, `graph.json`, Issue #9), manifest/script/graph serialization and converter pipeline (`AutomationManifestSerializer`, `AutomationScriptSerializer`, `AutomationGraphSerializer`), standalone and package-level validation (`AutomationManifestValidator`, `AutomationScriptValidator`, `AutomationGraphValidator`, `AutomationPackageValidator`), dependency specification and version range checking (`PackageVersionRangeHelper`), ZIP archive creation (`AutomationPackageBuilder`), archive inspection (`AutomationPackageReader`), path normalization and traversal defense (`PackagePathHelper`), safe extraction (`AutomationPackageExtractor`), and unified facade (`AutomationPackageService`).
   - Dependencies: References `AutoCore`. Built-in `System.IO.Compression` and `System.Text.Json`.
 - **`AutoPackages.Tests`** (`tests/AutoPackages.Tests/`)
   - Target Framework: `net10.0`.
@@ -69,7 +69,7 @@ AutoMAUI/
   - Responsibilities: Contract compliance tests, metadata reflection and validation tests, execution context double tests, public type descriptor tests, packaging tests, and external-consumer independence tests.
 - **`AutoSerialization.Tests`** (`tests/AutoSerialization.Tests/`)
   - Target Framework: `net10.0`.
-  - Responsibilities: Unit and behavioral tests for packaging, path safety, manifest serialization and deserialization, structural/semantic manifest validation, resource limits, deterministic archives, cancellation, safe extraction, and manifest security/isolation (no package restoration, no script execution, prohibition of secret values).
+  - Responsibilities: Unit and behavioral tests for packaging, path safety, manifest serialization and deserialization, structural/semantic manifest validation, script serialization and validation, graph models/serialization/validation/independence, resource limits, deterministic archives, cancellation, safe extraction, and manifest/script/graph security/isolation (no package restoration, no script/action execution, prohibition of secret values).
   - Test Stack: `xunit.v3` with Microsoft.Testing.Platform runner and `NSubstitute` for mocking.
 - **`templates/AutoPackages.ServiceStarter`**
   - Official starter project and `dotnet new` template (`autosharp-service`) for authoring service plugins.
