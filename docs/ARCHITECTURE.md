@@ -56,11 +56,11 @@ Package load/unload must have explicit lifecycle rules. Assembly isolation and u
 
 ### AutoSerialization
 
-AutoSerialization owns the ZIP layout, `index.json` manifest validation, format versioning and compatibility enforcement, graph serialization, and the platform-independent automation type system (Issue #10). Format versioning is strictly independent of runtime, application, and plugin NuGet versions; format compatibility is verified deterministically prior to execution. Serialization and type checking must not depend on Cytoscape UI state or load plugin assemblies.
+AutoSerialization owns the ZIP layout, `index.json` manifest validation, format versioning and compatibility enforcement, graph serialization, the platform-independent automation type system (Issue #10), and the deterministic expression model, parser, type checker, and evaluator (Issue #11). Format versioning is strictly independent of runtime, application, and plugin NuGet versions; format compatibility is verified deterministically prior to execution. Serialization, type checking, and expression evaluation must not depend on Cytoscape UI state, execute arbitrary C#, or load plugin assemblies.
 
 ### Type System (Issue #10)
 
-The AutoMAUI type system defines a platform-independent, serializable, and deterministic model for representing and validating values across service properties, method parameters, method outputs, declared variables, graph nodes/edges, and future expressions (Issue #11).
+The AutoMAUI type system defines a platform-independent, serializable, and deterministic model for representing and validating values across service properties, method parameters, method outputs, declared variables, graph nodes/edges, and expressions (Issue #11).
 
 Key architectural invariants of the type system:
 - **Separation of Identities:** `type identity != CLR type identity != assembly identity != package identity`. Assembly-qualified CLR names (such as `MyPlugin.Dto, MyPlugin, Version=1.0.0.0, Culture=neutral, PublicKeyToken=...`) are strictly forbidden as canonical type identities.
@@ -69,6 +69,13 @@ Key architectural invariants of the type system:
 - **Collections:** Homogeneous collections (`T[]` / `collection<T>`) with independent collection nullability (`T[]?`) and element nullability (`T?[]`), supporting reference-element covariance to `object[]` while preserving value-element invariance.
 - **Structured Custom Types:** Service-qualified custom types (`service/<service-id>/<type-id>[@<schema-version>]`) described declaratively via `StructuredTypeDescriptor` and `StructuredTypePropertyDescriptor`, with deterministic schema evolution evaluation (`TypeSchemaEvolutionEvaluator`).
 - **Public SDK Integration:** Maps seamlessly to and from `PublicTypeDescriptor` and `ServiceDescriptor` in `AutoPackages.Abstractions` via `AutomationTypeDescriptor` and `AutomationTypeRegistry`, without duplicating the public SDK or executing/loading third-party assemblies.
+
+### Expressions (Issue #11)
+
+The AutoMAUI expression subsystem (`AutoSerialization/Expressions`) defines the deterministic, serializable DSL used by automation graphs to resolve values, reference declared variables and node/service outputs, access structured properties, and evaluate conditional logic without embedding arbitrary C# execution:
+- **Separated Pipeline:** `ExpressionLexer` (tokenization) -> `ExpressionParser` (recursive-descent AST construction) -> `ExpressionNode` AST -> `ExpressionSerializer` (canonical text & JSON AST persistence) -> `ExpressionTypeChecker` (static type inference and validation over `AutomationTypeRegistry` and `AutomationGraphDocument`) -> `ExpressionEvaluator` + `IExpressionEvaluationContext` (deterministic, reflection-free evaluation).
+- **Security & Isolation:** Prohibits method calls, C# keywords (`new`, `typeof`, `nameof`), Roslyn scripting, dynamic code compilation, CLR reflection (`PropertyInfo.GetValue`), and CLR assembly-qualified type names.
+- **Graph Integration:** `AutomationGraphValidator` validates `controlFlow.condition` and `controlFlow.collection` expressions statically for both syntax and type compatibility without executing graph nodes.
 
 ### AutoReporting
 

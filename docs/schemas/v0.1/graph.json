@@ -144,7 +144,7 @@
             "properties": {
               "condition": {
                 "type": "string",
-                "description": "Condition expression placeholder. Evaluation belongs to Issue #11."
+                "description": "Canonical expression evaluated to determine branch selection or loop continuation (Issue #11)."
               },
               "thenNodeId": {
                 "type": "string",
@@ -182,7 +182,7 @@
               },
               "collection": {
                 "type": "string",
-                "description": "Collection expression or variable name to iterate over (forEach loops)."
+                "description": "Canonical expression resolving to the collection iterated by a forEach loop (Issue #11)."
               },
               "itemVariable": {
                 "type": "string",

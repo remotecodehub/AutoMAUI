@@ -157,5 +157,34 @@ public static class DiagnosticCodes
     public const string TypePropertyTypeChanged = "TYP016";
     public const string TypePropertyNullabilityChanged = "TYP017";
     public const string InvalidPortTypeBinding = "TYP018";
+
+    // Expression syntax, type-checking, serialization, and evaluation diagnostics (Issue #11)
+    public const string EmptyExpression = "EXP001";
+    public const string InvalidExpressionToken = "EXP002";
+    public const string UnterminatedStringLiteral = "EXP003";
+    public const string InvalidExpressionLiteral = "EXP004";
+    public const string InvalidExpressionIdentifier = "EXP005";
+    public const string UnknownExpressionOperator = "EXP006";
+    public const string MissingClosingParenthesis = "EXP007";
+    public const string UnexpectedClosingParenthesis = "EXP008";
+    public const string IncompleteExpression = "EXP009";
+    public const string UnexpectedExpressionToken = "EXP010";
+    public const string UnresolvedExpressionReference = "EXP011";
+    public const string UnknownVariableReference = "EXP012";
+    public const string UnknownNodeReference = "EXP013";
+    public const string UnknownOutputReference = "EXP014";
+    public const string UnknownPropertyReference = "EXP015";
+    public const string InvalidPropertyAccessTarget = "EXP016";
+    public const string IncompatibleExpressionOperator = "EXP017";
+    public const string IncompatibleExpressionOperands = "EXP018";
+    public const string IncompatibleExpressionNullability = "EXP019";
+    public const string UnsupportedExpressionConversion = "EXP020";
+    public const string ExpressionDivisionByZero = "EXP021";
+    public const string InvalidSemanticExpression = "EXP022";
+    public const string EvaluationContextValueNotFound = "EXP023";
+    public const string EvaluationNullReference = "EXP024";
+    public const string EvaluationFailed = "EXP025";
+    public const string InvalidSerializedExpression = "EXP026";
 }
+
 
