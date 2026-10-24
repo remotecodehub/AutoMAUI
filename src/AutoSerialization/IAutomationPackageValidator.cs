@@ -38,5 +38,13 @@ public interface IAutomationPackageValidator
         string indexJsonContent,
         ManifestValidationOptions? options = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Validates an automation script document content string.
+    /// </summary>
+    Task<PackageValidationResult> ValidateScriptAsync(
+        string scriptJsonContent,
+        ScriptValidationOptions? options = null,
+        CancellationToken cancellationToken = default);
 }
 

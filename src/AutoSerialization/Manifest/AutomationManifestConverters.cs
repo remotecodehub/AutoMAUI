@@ -110,6 +110,12 @@ internal sealed class AutomationEntrypointConverter : JsonConverter<AutomationEn
     {
         if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
+            if (path.StartsWith("automation/scripts/", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase) ||
+                path.Contains("/scripts/", StringComparison.OrdinalIgnoreCase))
+            {
+                return "script";
+            }
             return "graph";
         }
         if (path.EndsWith(".csx", StringComparison.OrdinalIgnoreCase) ||

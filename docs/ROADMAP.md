@@ -16,7 +16,7 @@ The order is dependency-driven, not numeric:
 3. [Issue #2 — Index JSON](https://github.com/remotecodehub/AutoMAUI/issues/2) — **implemented on `feature/index-json`; ready for review**
 4. [Issue #17 — AutoPackages.Abstractions and plugin authoring](https://github.com/remotecodehub/AutoMAUI/issues/17) — **implemented / closed; prerequisite delivered**
 5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented on `feature/service-packages`; ready for review**
-6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3)
+6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented on `feature/automation-scripts`; ready for review**
 7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9)
 8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10)
 9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11)
@@ -140,17 +140,17 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #3 — Automation scripts
 
-**Status:** Open.
+**Status:** Implemented on `feature/automation-scripts`; ready for review.
 
-- [ ] Define the script document format.
-- [ ] Define script-to-node mapping and script references from `index.json`.
-- [ ] Define execution ordering and control-flow representation.
-- [ ] Define script validation rules and diagnostics.
-- [ ] Add parser and serialization tests.
+- [x] Define the script document format.
+- [x] Define script-to-node mapping and script references from `index.json`.
+- [x] Define execution ordering and control-flow representation.
+- [x] Define script validation rules and diagnostics.
+- [x] Add parser and serialization tests.
 
-**Blocking dependencies:** #2 for manifest entrypoints/references; coordinate with #9 for graph/node semantics and #13 for execution integration.
+**Blocking pending work:** None identified for Issue #3; acceptance criteria and regression suites are satisfied locally (505/505 automated tests passing). Validation of the GitHub Actions Step Summary output remains pending user review and remote `workflow_dispatch` execution.
 
-**Non-blocking follow-up:** Do not implement the complete runtime as part of script serialization.
+**Non-blocking follow-up:** Canonical graph AST model and graph transformations belong to #9; type system evaluation belongs to #10; expression parsing and runtime evaluation belong to #11; runtime scheduling and execution belong to #13. Do not pull those implementations into script serialization.
 
 ### Issue #9 — Automation graph
 

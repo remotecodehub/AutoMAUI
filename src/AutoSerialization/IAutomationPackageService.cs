@@ -9,5 +9,22 @@ public interface IAutomationPackageService :
     IAutomationPackageReader,
     IAutomationPackageExtractor
 {
+    /// <summary>
+    /// Resolves, validates, and loads an automation script document from a package archive.
+    /// </summary>
+    Task<(AutomationScriptDocument? Script, AutoCore.PackageValidationResult Diagnostics)> LoadScriptFromArchiveAsync(
+        string archivePath,
+        string scriptRelativePath,
+        ScriptValidationOptions? options = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves, validates, and loads an automation script document from an uncompressed workspace directory.
+    /// </summary>
+    Task<(AutomationScriptDocument? Script, AutoCore.PackageValidationResult Diagnostics)> LoadScriptFromWorkspaceAsync(
+        string workspaceDirectory,
+        string scriptRelativePath,
+        ScriptValidationOptions? options = null,
+        CancellationToken cancellationToken = default);
 }
 
