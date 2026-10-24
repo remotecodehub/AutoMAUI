@@ -89,5 +89,19 @@ public sealed class GraphValidationOptions
     /// custom types produce a <see cref="TypeDiagnosticCodes.UnknownPluginType"/> error. Defaults to <c>false</c>.
     /// </summary>
     public bool RequireRegisteredCustomTypes { get; init; } = false;
+
+    /// <summary>
+    /// When <c>true</c>, parses and statically type-checks control-flow expressions (<c>condition</c> and
+    /// <c>collection</c>) declared on graph nodes (Issue #11). Defaults to <c>true</c>.
+    /// </summary>
+    public bool ValidateExpressions { get; init; } = true;
+
+    /// <summary>
+    /// When <c>true</c>, variable references inside control-flow expressions must be declared in
+    /// <see cref="TypeRegistry"/> or graph variable nodes. When <c>null</c> (default), defaults to
+    /// <c>true</c> if <see cref="TypeRegistry"/> is provided, and <c>false</c> otherwise.
+    /// </summary>
+    public bool? RequireDeclaredVariablesInExpressions { get; init; }
 }
+
 

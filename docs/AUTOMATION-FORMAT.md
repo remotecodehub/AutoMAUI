@@ -969,6 +969,130 @@ Both value-semantic primitives (`int`, `long`, `double`, `bool`, `datetime`) and
 | `TYP017` | `TypePropertyNullabilityChanged` | A property on a structured type changed its nullability incompatibly. |
 | `TYP018` | `InvalidPortTypeBinding` | An edge or port references a non-existent data port or attempts to bind `void` as a value. |
 
+## Automation Expression Language Contract (Issue #11)
+
+The AutoMAUI expression language defines a small, deterministic, serializable, and statically type-checked DSL used by automation graphs (`controlFlow.condition` and `controlFlow.collection`) to resolve values, reference declared variables, reference graph node/service outputs, traverse structured object properties, and evaluate conditional logic **without embedding arbitrary C# code, Roslyn scripting, or runtime reflection**.
+
+### Architectural Separation
+
+Expression processing is separated into distinct, side-effect-free stages:
+
+```text
+Expression Text
+ ↓
+ExpressionLexer (character-by-character tokenization)
+ ↓
+ExpressionParser (recursive-descent AST construction)
+ ↓
+ExpressionNode AST (canonical text & JSON serialization via ExpressionSerializer)
+ ↓
+ExpressionTypeChecker (static semantic & type validation against AutomationTypeRegistry & AutomationGraphDocument)
+ ↓
+ExpressionEvaluator + IExpressionEvaluationContext (deterministic, reflection-free evaluation)
+```
+
+- **No Arbitrary C# or Reflection:** Function/method invocations (`foo()`, `Order.GetTotal()`), C# keywords (`new`, `typeof`, `nameof`, `await`, `throw`), indexers (`items[0]`), and CLR assembly-qualified names (`System.Int32, mscorlib`) are deterministically rejected.
+- **UI and Runtime Independence:** Expressions do not depend on MAUI, Blazor, MudBlazor, Cytoscape, or loaded plugin assemblies.
+
+### Supported Literals
+
+| Literal Kind | Examples | Inferred `AutomationTypeDescriptor` | Notes |
+|---|---|---|---|
+| **String** | `"hello"`, `"line1\n\"quoted\"\t\\"` | `string` (`AutomationTypeDescriptor.String`) | Double-quoted only. Deterministic escapes: `\"`, `\\`, `\n`, `\r`, `\t`, `\0`. Unterminated strings emit `EXP003`. |
+| **32-bit Integer** | `0`, `42`, `2147483647` | `int` (`AutomationTypeDescriptor.Integer`) | Signed 32-bit integer range without suffix. |
+| **64-bit Integer** | `42L`, `5000000000` | `long` (`AutomationTypeDescriptor.Long`) | Explicit `L`/`l` suffix or integer literal exceeding 32-bit range within 64-bit signed range. |
+| **Floating Point** | `3.14`, `10.0`, `2.5e-3` | `double` (`AutomationTypeDescriptor.Double`) | Requires digits on both sides of `.` or scientific notation exponent. |
+| **Boolean** | `true`, `false` | `bool` (`AutomationTypeDescriptor.Boolean`) | Case-sensitive lowercase keywords. |
+| **Null** | `null` | `null` (`AutomationTypeDescriptor.Null`) | Case-sensitive `null` literal type from Issue #10. |
+
+### Reference Forms
+
+1. **Variable References (`VariableReferenceExpression`):**
+   - Canonical bare identifier: `BatchSize`
+   - Explicit prefix forms: `$BatchSize`, `var.BatchSize`, `variable.BatchSize`, `variables.BatchSize`
+   - Canonical formatted text normalizes all forms to `BatchSize`.
+2. **Node / Service Output References (`NodeOutputReferenceExpression`):**
+   - Canonical explicit form: `node.<nodeId>.<outputName>` (e.g. `node.fetch_invoice.invoice`)
+   - Supported alternative forms: `nodes.<nodeId>.<outputName>`, `@<nodeId>.<outputName>`, `@<nodeId>::<outputName>`, `<nodeId>::<outputName>`
+   - Shorthand graph resolution: `<nodeId>.<outputName>` when `<nodeId>` matches a node in `AutomationGraphDocument` and is not shadowed by a declared variable.
+3. **Structured Property Access (`PropertyAccessExpression`):**
+   - Left-to-right member chaining over variables or node outputs:
+     - `CurrentInvoice.Total`
+     - `CurrentInvoice.Customer.Country`
+     - `node.fetch_invoice.invoice.Customer.IsVip`
+   - Validated statically against `StructuredTypeDescriptor` schemas registered in `AutomationTypeRegistry`. Accessing properties on primitives (`int`, `string`), collections (`T[]`), untyped `object`, or nullable types (`T?`) is rejected.
+
+### Operators and Precedence Hierarchy
+
+From highest precedence (1) to lowest precedence (8):
+
+| Precedence | Category | Operators | Associativity | Operand & Result Types |
+|---|---|---|---|---|
+| **1 (Highest)** | Grouping & Member Access | `(expr)`, `.property`, `::output` | Left-to-right | Preserves inner type / resolves member type |
+| **2** | Unary Prefix | `!`, `-`, `+` | Right-to-left | `!`: `bool -> bool`; `-`, `+`: `int/long/double -> same` |
+| **3** | Multiplicative | `*`, `/`, `%` | Left-to-right | Numeric (`int`, `long`, `double`) with promotion `int -> long -> double` |
+| **4** | Additive | `+`, `-` | Left-to-right | Numeric promotion `int -> long -> double`, or `string + string -> string` for `+` |
+| **5** | Relational Comparison | `<`, `<=`, `>`, `>=` | Left-to-right | Numeric pairs or `datetime` pairs -> `bool` |
+| **6** | Equality | `==`, `!=` | Left-to-right | Compatible types or nullable comparisons with `null` -> `bool` |
+| **7** | Logical AND | `&&` | Left-to-right | `bool && bool -> bool` (short-circuiting) |
+| **8 (Lowest)** | Logical OR | `\|\|` | Left-to-right | `bool \|\| bool -> bool` (short-circuiting) |
+
+### Serialized AST Representation
+
+Expressions can be persisted either as canonical expression strings in `GraphControlFlow` (`"node.fetch_invoice.invoice.Total >= 100.0"`) or as deterministic JSON AST objects via `ExpressionSerializer`:
+
+```json
+{
+  "kind": "binary",
+  "operator": ">=",
+  "left": {
+    "kind": "propertyAccess",
+    "target": {
+      "kind": "nodeOutput",
+      "nodeId": "fetch_invoice",
+      "outputName": "invoice"
+    },
+    "propertyName": "Total"
+  },
+  "right": {
+    "kind": "literal",
+    "type": "double",
+    "value": 100
+  }
+}
+```
+
+### Expression Diagnostic Codes Reference (`EXP001`–`EXP026`)
+
+| Code | Name | Description |
+|---|---|---|
+| `EXP001` | `EmptyExpression` | Expression text or token stream is null, empty, or whitespace. |
+| `EXP002` | `InvalidExpressionToken` | Expression contains an unrecognized character or exceeds maximum length (8192). |
+| `EXP003` | `UnterminatedStringLiteral` | String literal is missing its closing double quote `"` before end-of-line or end-of-input. |
+| `EXP004` | `InvalidExpressionLiteral` | Malformed numeric/string literal, invalid escape sequence, single-quoted string, or numeric overflow. |
+| `EXP005` | `InvalidExpressionIdentifier` | Variable, node, output, or property identifier is malformed, reserved, exceeds 128 chars, or contains CLR generic syntax. |
+| `EXP006` | `UnknownExpressionOperator` | Unsupported operator token (e.g. `=`, `&`, `\|`, `^`, `~`, `?`, `??`, `:`, `+=`, `++`, `--`, `=>`). |
+| `EXP007` | `MissingClosingParenthesis` | An opening parenthesis `(` is missing its matching closing parenthesis `)`. |
+| `EXP008` | `UnexpectedClosingParenthesis` | A closing parenthesis `)` appears without a matching opening parenthesis `(`. |
+| `EXP009` | `IncompleteExpression` | Expression ends prematurely after an operator, dot `.`, or empty parentheses `()`. |
+| `EXP010` | `UnexpectedExpressionToken` | Unexpected token in expression, or forbidden function invocation / C# keyword construct. |
+| `EXP011` | `UnresolvedExpressionReference` | Referenced structured type metadata is not registered in the validation context. |
+| `EXP012` | `UnknownVariableReference` | Referenced variable is not declared in the type registry or graph variable nodes. |
+| `EXP013` | `UnknownNodeReference` | Referenced node ID does not exist in the automation graph document. |
+| `EXP014` | `UnknownOutputReference` | Referenced node does not declare or expose the requested output port. |
+| `EXP015` | `UnknownPropertyReference` | Referenced property does not exist on the target `StructuredTypeDescriptor`. |
+| `EXP016` | `InvalidPropertyAccessTarget` | Property access `.Property` attempted on a non-structured type (`int`, `string`, `T[]`, `object`). |
+| `EXP017` | `IncompatibleExpressionOperator` | Unary operator applied to an incompatible operand type (e.g. `!42`, `-true`). |
+| `EXP018` | `IncompatibleExpressionOperands` | Binary operator applied to incompatible operand types (e.g. `10 + true`, `"abc" < 10`, `10 == "10"`). |
+| `EXP019` | `IncompatibleExpressionNullability` | Nullable operand (`T?`) used with non-nullable operator/property access, or non-nullable type compared to `null`. |
+| `EXP020` | `UnsupportedExpressionConversion` | Expression result type cannot be implicitly converted to the required target type (e.g. non-boolean condition or non-collection loop source). |
+| `EXP021` | `ExpressionDivisionByZero` | Division (`/`) or modulo (`%`) by zero detected statically or during evaluation. |
+| `EXP022` | `InvalidSemanticExpression` | Expression uses `void` or exceeds maximum AST nesting depth (64). |
+| `EXP023` | `EvaluationContextValueNotFound` | Variable, node output, or property value was not found in `IExpressionEvaluationContext` during evaluation. |
+| `EXP024` | `EvaluationNullReference` | Null value encountered as the target of property access or non-nullable operator during evaluation. |
+| `EXP025` | `EvaluationFailed` | Runtime evaluation error such as checked integer arithmetic overflow or non-finite floating-point result. |
+| `EXP026` | `InvalidSerializedExpression` | Serialized expression JSON is malformed, missing required AST properties, or contains forbidden CLR type identities. |
+
 ## Service packages are separate from automation ZIPs
 
 An automation ZIP contains the automation definition and its resources. It may declare dependencies on service NuGet packages in `index.json`, but does not normally embed service `.nupkg` files, compiled plugin assemblies, SDK binaries, or NuGet credentials. The SDK package used by a developer to compile a plugin is a build-time authoring dependency; only the service packages required at execution are declared as runtime dependencies.

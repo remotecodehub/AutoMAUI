@@ -72,6 +72,12 @@ public sealed class AutomationGraphValidator : IAutomationGraphValidator
         // 7. Control-flow node reference validation
         ValidateControlFlowReferences(graph.Nodes, nodeMap, options, result);
 
+        // 7b. Control-flow expression syntax and type validation (Issue #11)
+        if (options.ValidateExpressions)
+        {
+            ValidateControlFlowExpressions(graph, options, result);
+        }
+
         // 8. Edges
         if (graph.Edges != null && graph.Edges.Count > 0)
         {
@@ -610,6 +616,101 @@ public sealed class AutomationGraphValidator : IAutomationGraphValidator
                             result.AddError(
                                 GraphDiagnosticCodes.GraphNodeReferenceNotFound,
                                 $"Branch in node '{node.Id}' references non-existent target node '{branch.TargetNodeId}'.",
+                                node.Id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Private — control-flow expression validation (Issue #11)
+    // -----------------------------------------------------------------
+
+    private static void ValidateControlFlowExpressions(
+        AutomationGraphDocument graph,
+        GraphValidationOptions options,
+        PackageValidationResult result)
+    {
+        if (graph.Nodes == null)
+            return;
+
+        foreach (var node in graph.Nodes)
+        {
+            if (node == null || string.IsNullOrWhiteSpace(node.Id) || node.ControlFlow == null)
+                continue;
+
+            var cf = node.ControlFlow;
+
+            if (!string.IsNullOrWhiteSpace(cf.Condition))
+            {
+                bool isMultiBranch =
+                    string.Equals(node.Kind, GraphNodeKinds.Condition, StringComparison.OrdinalIgnoreCase) &&
+                    cf.Branches != null &&
+                    cf.Branches.Count > 0;
+
+                var expectedType = isMultiBranch ? null : AutomationTypeDescriptor.Boolean;
+                var conditionResult = ExpressionTypeChecker.Validate(
+                    cf.Condition,
+                    new ExpressionValidationOptions
+                    {
+                        TypeRegistry = options.TypeRegistry,
+                        GraphDocument = graph,
+                        ExpectedResultType = expectedType,
+                        RequireDeclaredVariables = options.RequireDeclaredVariablesInExpressions,
+                        RequireKnownNodes = true,
+                        TargetPath = node.Id
+                    });
+
+                foreach (var diag in conditionResult.Diagnostics)
+                {
+                    result.AddDiagnostic(diag);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(cf.Collection))
+            {
+                var collectionResult = ExpressionTypeChecker.Validate(
+                    cf.Collection,
+                    new ExpressionValidationOptions
+                    {
+                        TypeRegistry = options.TypeRegistry,
+                        GraphDocument = graph,
+                        ExpectedResultType = null,
+                        RequireDeclaredVariables = options.RequireDeclaredVariablesInExpressions,
+                        RequireKnownNodes = true,
+                        TargetPath = node.Id
+                    });
+
+                foreach (var diag in collectionResult.Diagnostics)
+                {
+                    result.AddDiagnostic(diag);
+                }
+
+                if (collectionResult.IsValid && collectionResult.InferredType is not null)
+                {
+                    var inferred = collectionResult.InferredType;
+                    bool isUntypedObjectWithoutRegistry =
+                        options.TypeRegistry is null &&
+                        inferred.Kind == AutomationTypeKind.Primitive &&
+                        inferred.TypeId == AutomationTypeIdentifiers.Object &&
+                        !inferred.IsNullable;
+
+                    if (!isUntypedObjectWithoutRegistry)
+                    {
+                        if (inferred.Kind != AutomationTypeKind.Collection)
+                        {
+                            result.AddError(
+                                ExpressionDiagnosticCodes.UnsupportedExpressionConversion,
+                                $"Loop collection expression '{cf.Collection}' on node '{node.Id}' evaluates to '{inferred}', but a collection type is required.",
+                                node.Id);
+                        }
+                        else if (inferred.IsNullable)
+                        {
+                            result.AddError(
+                                ExpressionDiagnosticCodes.IncompatibleExpressionNullability,
+                                $"Loop collection expression '{cf.Collection}' on node '{node.Id}' evaluates to nullable collection type '{inferred}'.",
                                 node.Id);
                         }
                     }

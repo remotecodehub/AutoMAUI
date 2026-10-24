@@ -18,8 +18,8 @@ The order is dependency-driven, not numeric:
 5. [Issue #7 — Service packages](https://github.com/remotecodehub/AutoMAUI/issues/7) — **implemented / closed**
 6. [Issue #3 — Automation scripts](https://github.com/remotecodehub/AutoMAUI/issues/3) — **implemented / closed**
 7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **implemented / closed**
-8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10) — **implemented / reviewed; PR pending merge**
-9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11)
+8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10) — **implemented / closed**
+9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11) — **implemented / closed**
 10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4)
 11. [Issue #5 — Secrets](https://github.com/remotecodehub/AutoMAUI/issues/5)
 12. [Issue #6 — Assets](https://github.com/remotecodehub/AutoMAUI/issues/6)
@@ -170,7 +170,7 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #10 — Type system
 
-**Status:** Implemented and reviewed on `feature/type-system`; PR is pending merge. Current branch head: `ceb1353bfe006051b08d016b03d115888ef0beab`.
+**Status:** Implemented and closed. PR #25 was merged into `main`.
 
 - [x] Define primitive/structured value types and stable serialized identifiers.
 - [x] Define type metadata for service/runtime values and schema evolution.
@@ -178,10 +178,10 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 - [x] Define representation and validation for custom types from third-party services using #17's public contracts.
 - [x] Add graph/type tests for missing or incompatible plugin types.
 
-**Blocking pending work:** None identified for the implementation itself; the reviewed branch records 799/799 automated tests passing and coverage above the required 85% gate. Remote `workflow_dispatch` validation for the current head remains pending and is the final CI review step before merge.
+**Blocking pending work:** None identified; PR #25 was merged into `main` after passing automated tests and coverage quality gates.
 
 **Validation evidence:**
-- Overall coverage: 94.38% lines, 86.25% branches, 97.05% methods.
+- Overall coverage at merge: 94.38% lines, 86.25% branches, 97.05% methods (799/799 tests).
 - `AutoCore`, `AutoPackages`, `AutoPackages.Abstractions`, and `AutoSerialization` all satisfy at least 85% for lines, branches, and methods.
 - `.github/workflows/build-test.yml` defines a programmatic 85% quality gate for line, branch, and method coverage, including per-assembly enforcement, while preserving the existing ReportGenerator/GitHub Summary flow.
 - Dedicated tests cover primitives/nullability, collections/structured types, compatibility/conversions, graph integration, serialization, and security/isolation.
@@ -190,17 +190,27 @@ A dependency is **blocking** when the downstream contract cannot be implemented 
 
 ### Issue #11 — Expressions
 
-**Status:** Open.
+**Status:** Implemented and locally validated on `feature/expressions`; PR and remote `workflow_dispatch` validation pending.
 
-- [ ] Define expression syntax and serialized representation.
-- [ ] Define variable/property/service-output references, literals, and basic operators.
-- [ ] Define expression evaluation context.
-- [ ] Define type checking and error behavior.
-- [ ] Add parser, evaluator, and invalid-expression tests.
+- [x] Define expression syntax and serialized representation.
+- [x] Define variable/property/service-output references, literals, and basic operators.
+- [x] Define expression evaluation context.
+- [x] Define type checking and error behavior.
+- [x] Add parser, evaluator, and invalid-expression tests.
 
-**Blocking dependencies:** #9's graph model and #10's type/compatibility rules; coordinate variable semantics with #4.
+**Blocking pending work:** None identified for local implementation; 1132/1132 automated tests pass and all assemblies exceed the >= 85% line, branch, and method coverage quality gates. Remote `workflow_dispatch` / PR validation remains pending.
 
-**Non-blocking follow-up:** Do not embed arbitrary C# execution in automation definitions.
+**Validation evidence:**
+- Automated test suite: 1132/1132 passed (0 failed, 0 skipped).
+- Overall coverage: 94.07% lines (8388/8916), 86.66% branches (5212/6014), 97.55% methods (598/613).
+- Per-assembly coverage:
+  - `AutoCore`: 97.54% lines, 87.50% branches, 94.73% methods.
+  - `AutoPackages`: 97.10% lines, 86.07% branches, 90.58% methods.
+  - `AutoPackages.Abstractions`: 99.73% lines, 94.00% branches, 100.00% methods.
+  - `AutoSerialization`: 93.19% lines, 86.42% branches, 99.04% methods.
+- Dedicated test suites cover lexer/parser (`ExpressionLexerAndParserTests`), static type checking (`ExpressionTypeCheckerTests`), evaluation (`ExpressionEvaluatorTests`), canonical text and JSON AST serialization (`ExpressionSerializationTests`), graph control-flow integration (`ExpressionGraphIntegrationTests`), and security/architectural isolation (`ExpressionSecurityAndIsolationTests`).
+
+**Non-blocking follow-up:** Do not embed arbitrary C# execution, Roslyn scripting, dynamic code generation, or CLR reflection in automation definitions. Variable scopes, lifetimes, persistence stores, and environment-variable binding belong to #4; secret resolution belongs to #5; full runtime execution context belongs to #12; package discovery/loading belongs to #8; runtime graph scheduling and execution belong to #13.
 
 ### Issue #4 — Variables and configuration
 
