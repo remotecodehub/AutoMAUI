@@ -46,33 +46,30 @@ public sealed class VaultTestContainer : IAsyncDisposable, IDisposable
     }
 
     /// <summary>
-    /// Writes a synthetic secret to the KV v2 secret engine at the specified path.
+    /// Writes a synthetic secret to the KV v2 secret engine at the specified path using the Vault SDK.
     /// </summary>
     public async Task WriteSecretKv2Async(string path, IDictionary<string, string> secretData, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(secretData);
 
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        client.DefaultRequestHeaders.Add("X-Vault-Token", _rootToken);
+        var authMethod = new VaultSharp.V1.AuthMethods.Token.TokenAuthMethodInfo(_rootToken);
+        var settings = new VaultSharp.VaultClientSettings(EndpointUrl.AbsoluteUri, authMethod)
+        {
+            VaultServiceTimeout = TimeSpan.FromSeconds(10)
+        };
+        VaultSharp.IVaultClient client = new VaultSharp.VaultClient(settings);
 
         string cleanPath = path.Trim().TrimStart('/');
-        var writeUrl = new Uri(EndpointUrl, $"v1/secret/data/{cleanPath}");
-
-        var payload = new
+        var data = new Dictionary<string, object>();
+        foreach (var kvp in secretData)
         {
-            data = secretData
-        };
-
-        string json = JsonSerializer.Serialize(payload);
-        using var content = new StringContent(json, Encoding.UTF8, "application/json");
-
-        using var response = await client.PostAsync(writeUrl, content, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            string respBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            throw new InvalidOperationException($"Failed to write secret to Vault at '{cleanPath}': HTTP {(int)response.StatusCode} ({response.StatusCode}). Response: {respBody}");
+            data[kvp.Key] = kvp.Value;
         }
+
+        await client.V1.Secrets.KeyValue.V2.WriteSecretAsync(cleanPath, data, mountPoint: "secret")
+            .WaitAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

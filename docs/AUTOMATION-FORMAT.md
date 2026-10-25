@@ -2,13 +2,13 @@
 
 ## Purpose
 
-An automation is a portable ZIP artifact used as the execution artifact for AutoMAUI and AutoSharp across local environments and CI providers. Its root represents the automation workspace root directly, without an extra enclosing directory.
+An automation is represented by provider-backed canonical data and can be exported/generated as a portable ZIP artifact used by AutoMAUI and AutoSharp across local environments and CI providers. The ZIP root is the package root directly, without an extra enclosing directory; no host workspace is required.
 
 The v0 implementation establishes a validated, deterministic package contract implemented in `AutoSerialization` and backed by shared diagnostic abstractions in `AutoCore`.
 
 ## Package Root Layout
 
-The archive root directly mirrors the automation workspace root:
+The archive has this stable package-root layout, independent of where its canonical data is stored:
 
 ```text
 automation.zip
@@ -23,12 +23,22 @@ automation.zip
 
 ### Mapping Rules
 
-1. **Workspace Root to ZIP Root:** files at the workspace root appear directly at the archive root. For example, `<workspace>/index.json` becomes `index.json` in the ZIP, not `<workspace>/index.json` or `automation/index.json`.
+1. **Canonical Package Root:** provider-backed package documents and asset streams are mapped to package-relative entries. The root manifest is emitted as `index.json`, not nested beneath a workspace directory.
 2. **Required versus Optional Files:**
    - **`index.json`** is strictly mandatory at the package root. Packages missing this file are rejected immediately.
    - **`automation/graph.json`**, **`automation/scripts/`**, **`assets/`**, **`config/`**, and **`README.md`** are optional container elements in v0.
    - Optional directories are never fabricated if they contain no files. Empty directories are not required for package validity.
    - When present, all file paths inside optional directories must satisfy the path normalization and safety rules.
+
+## Storage-backed source and ZIP generation (Issue #6 — Storage)
+
+**The host filesystem is not the canonical automation store.** The `$HOME/.automaui/` layout contains logical project roots and container volume mount points; it is not a collection of checked-out workspaces. Do not initialize Git or persist automation source documents, asset payloads, extracted packages, generated ZIPs, or secret values in project directories. Git-based versioning/history is deferred.
+
+Automation definitions and asset metadata/bytes are read through storage contracts. Asset bytes are stored in MongoDB GridFS using the MongoDB .NET SDK/driver. Configuration, users and environments use relational persistence contracts. Secrets are resolved only through the provider abstraction defined by Issue #5, with local Dockerized Vault or cloud Vault selected by deployment configuration.
+
+The package builder reads the selected automation's definition and referenced assets through those providers and emits the existing portable ZIP structure on demand. The ZIP root remains `index.json` plus package-relative entries such as `automation/graph.json`, scripts and `assets/`. Do not require a persistent workspace directory. Prefer streaming and bounded memory; if a temporary file is unavoidable, it must be short-lived, private, size-limited, and cleaned up on success, failure and cancellation.
+
+Some implementation details below describe the existing filesystem-based builder/extractor and are transitional. They must not be interpreted as permission to reintroduce file-based canonical storage when implementing Issue #6. ZIP import/export and safe extraction remain valid operations when explicitly requested, but are separate from persistence.
 
 ## Root index.json Manifest Contract (Issue #2)
 
@@ -71,7 +81,7 @@ Dependencies declare runtime service packages required by the automation:
 
 - **Supported Entrypoints:** Supported kinds are `"graph"` and `"script"`. Unknown kinds are rejected (`PKG057: UnsupportedEntrypointKind`).
 - **Path Safety:** All entrypoint and asset paths must be safe relative paths within the package boundaries (rejecting `..`, absolute paths, drive letters, and UNC prefixes via `PackagePathHelper`).
-- **Container Verification:** When validated within an archive ZIP or workspace directory, referenced entrypoint and asset files are verified for existence (`PKG059: EntrypointNotFound`, `PKG088: AssetNotFound`).
+- **Container Verification:** When validated within an archive ZIP, referenced entrypoint and asset entries are verified for existence (`PKG059: EntrypointNotFound`, `PKG088: AssetNotFound`). Storage-backed validation must verify referenced definitions/assets through their providers without materializing a persistent workspace.
 
 ### Strict Secrets Isolation
 
@@ -234,8 +244,8 @@ When `PackageBuildOptions.Deterministic` is enabled (the default):
 - Archive entries are sorted ordinally by normalized relative path (`StringComparer.Ordinal`).
 - Entry modification timestamps are normalized to a constant UTC timestamp (`2026-01-01T00:00:00Z`).
 - Consistent compression levels (`CompressionLevel.Optimal`) are applied.
-- Excluded workspace patterns (such as `.git/`, `bin/`, `obj/`, `.vs/`) are omitted automatically.
-- Identical workspace contents yield byte-for-byte identical ZIP archives.
+- Provider-backed package entries are normalized and sorted by package-relative path; filesystem exclusion patterns are not part of canonical storage.
+- Identical canonical manifest, definition and asset bytes/metadata yield byte-for-byte identical ZIP archives.
 
 ## Safe Extraction Behavior
 
@@ -278,7 +288,7 @@ The automation package format version identifies exclusively the serialized layo
 
 ### Deterministic Version Classification
 
-When a consumer (runner or validator) evaluates an automation package or workspace, the declared format version is classified into distinct categories:
+When a consumer (runner or validator) evaluates an automation package or provider-backed automation definition (or a legacy filesystem workspace adapter), the declared format version is classified into distinct categories:
 
 | Classification | Meaning | Validation Status | Diagnostic Code | Action |
 |---|---|---|---|---|
@@ -327,8 +337,8 @@ A consumer may define non-contiguous supported versions (for example, supporting
 ### Validation Pipeline Integration
 
 - **Pre-execution Validation:** Format validation occurs before any automation execution, script evaluation, or plugin loading.
-- **Unified Rules:** Archive ZIPs and workspace directories use the exact same validation logic via `AutomationPackageValidator`.
-- **Builder Protection:** `AutomationPackageBuilder` validates workspace directories before creating ZIP archives when `ValidateBeforeBuilding` is enabled (the default), preventing creation of invalid packages.
+- **Unified Rules:** ZIP archives and provider-backed automation records must follow the same semantic validation rules. Filesystem-workspace validation overloads are transitional implementation details and must not become a storage requirement.
+- **Builder Protection:** The storage-backed package builder validates the manifest, definitions and asset references through provider contracts before emitting ZIP bytes. The existing filesystem-workspace overload is transitional and must not be required by Issue #6.
 - **Inspection Separation:** `AutomationPackageReader` inspects raw metadata and extracts `formatVersion` without executing, modifying, or validating the package.
 
 ### Migration Architecture
@@ -453,8 +463,8 @@ Manifest entrypoints declare scripts using `kind = "script"`:
 }
 ```
 
-- When validated against a workspace or ZIP archive, `path` is verified for path safety and file existence (`PKG058`, `PKG059`).
-- `AutomationPackageService.LoadScriptFromArchiveAsync` and `LoadScriptFromWorkspaceAsync` resolve, validate, and deserialize the referenced script.
+- When validated against a ZIP archive or provider-backed definition, `path` is checked for package-relative path safety and the referenced definition is verified through the appropriate archive/provider (`PKG058`, `PKG059`).
+- Archive loading resolves, validates, and deserializes the referenced script. Any remaining `LoadScriptFromWorkspaceAsync` API is a legacy filesystem adapter and must not be required by the storage-backed path.
 - Package validation with `PackageValidationOptions.ValidateScriptDocuments = true` automatically validates the script content.
 
 ### Security and Isolation
@@ -736,8 +746,8 @@ Manifest entrypoints declare graph workflows using `kind = "graph"`:
 }
 ```
 
-- When validated against a workspace or ZIP archive, `path` is verified for path safety and existence (`PKG058`, `PKG059`).
-- `AutomationPackageService.LoadGraphFromArchiveAsync` and `LoadGraphFromWorkspaceAsync` resolve, validate, and deserialize the referenced graph document.
+- When validated against a ZIP archive or provider-backed definition, `path` is checked for package-relative path safety and the referenced definition is verified through the appropriate archive/provider (`PKG058`, `PKG059`).
+- Archive loading resolves, validates, and deserializes the referenced graph document. Any remaining `LoadGraphFromWorkspaceAsync` API is a legacy filesystem adapter and must not be required by the storage-backed path.
 - Package validation with `PackageValidationOptions.ValidateGraphDocuments = true` automatically validates the graph content.
 
 ### Security and Boundaries
@@ -1262,7 +1272,7 @@ When the provider or scheme is omitted, resolution falls back to the default pro
 HashiCorp Vault is the initial concrete provider implementation:
 - **Engine Support:** Supports Vault KV Version 2 (default, paths under `v1/{mount}/data/{path}`) and KV Version 1 (paths under `v1/{mount}/{path}`).
 - **Key Extraction:** If a fragment `#field` is specified, the exact JSON field is returned. If no fragment is specified, the provider checks the leaf segment of the path, or extracts the single key if only one secret key is present in the object.
-- **Provider Configuration:** Configured externally via `HashicorpVaultConfiguration` (environment variables `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_ENGINE_VERSION`, `VAULT_DEFAULT_MOUNT`, etc.). Credentials and tokens are **never** stored inside the package.
+- **Provider Configuration:** Configured externally via `HashicorpVaultConfiguration` (for example, `VAULT_ADDR`, Vault authentication settings, engine version and default mount). Credentials and tokens are **never** stored inside the package. The concrete provider uses the maintained .NET Vault SDK/client selected by Issue #5; SDK types are not part of the manifest or public secret contract.
 
 ### 4. Masking and Log Redaction
 
