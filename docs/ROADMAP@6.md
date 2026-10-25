@@ -7,7 +7,7 @@
 - [ ] Define storage contracts for project/automation metadata, automation definition documents, asset metadata and asset streams.
 - [ ] Implement MongoDB persistence and GridFS for binary asset payloads through the MongoDB .NET SDK/driver.
 - [ ] Define relational persistence boundaries for configuration, users and environments.
-- [ ] Reuse Issue #5 secrets contracts; support Dockerized Vault with persistent data under `CONFIGURATION/SECRETS/.VOL` and configurable cloud Vault.
+- [ ] Reuse Issue #5 secrets contracts and its SDK-backed Vault adapter; support Dockerized Vault with persistent data under `CONFIGURATION/SECRETS/.VOL` and configurable cloud Vault.
 - [ ] Support local Docker services in DEV and configurable local Docker/cloud endpoints in AUTOMATION.
 - [ ] Generate deterministic portable ZIPs on demand from provider-backed definitions and asset streams; do not materialize a persistent workspace.
 - [ ] Preserve the existing ZIP root `index.json` contract unless a separately justified manifest change is required.
