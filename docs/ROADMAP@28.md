@@ -7,9 +7,6 @@
 ## Checklist and scope outline
 
 ## Goal
-1. `AutoMAUI.Shared`
-2. `AutoMAUI`
-3. `AutoMAUI.Web`
 ## Architectural context and order
 ## Mandatory three-project architecture
 ### `AutoMAUI.Shared`
@@ -32,9 +29,6 @@
 - [ ] Composition of the shared Razor UI.
 - [ ] Host-specific view models only where required by web behavior.
 ## MVVM
-1. Shared behavior without platform/host dependencies → `AutoMAUI.Shared`.
-2. Desktop/mobile-specific behavior → `AutoMAUI`.
-3. Web-specific behavior → `AutoMAUI.Web`.
 - [ ] Observable state/property notifications through CommunityToolkit.Mvvm conventions.
 - [ ] Commands through CommunityToolkit.Mvvm conventions.
 - [ ] Async operations and cancellation where appropriate.
@@ -43,9 +37,9 @@
 - [ ] Unit tests for view-model state transitions.
 - [ ] No automation/business logic in Razor code-behind.
 ## Initial authoring scope
-- [ ] Create a new automation project/workspace.
-- [ ] Open an existing automation workspace or package.
-- [ ] Browse automation-owned files/resources.
+- [ ] Create a new logical automation project through provider-backed storage; do not create a persistent filesystem workspace.
+- [ ] Open an existing provider-backed project by ID or import an explicit ZIP package.
+- [ ] Browse automation definitions and asset metadata through storage contracts; stream asset content only when needed.
 - [ ] Edit automation metadata and configuration.
 - [ ] Edit scripts and expressions using the existing representations.
 - [ ] Create/edit graph structures using the existing graph model.
@@ -54,9 +48,9 @@
 - [ ] Edit variables/environments once #4 contracts are available.
 - [ ] Edit secret references without exposing secret values once #5 contracts are available.
 - [ ] Manage asset declarations and package-relative paths once #6 contracts are available.
-- [ ] Validate workspaces/packages.
-- [ ] Save and reopen workspaces without changing their serialized semantics.
-- [ ] Prepare projects for version control.
+- [ ] Validate provider-backed projects and ZIP packages without requiring a host workspace.
+- [ ] Save and reopen provider-backed projects without changing their serialized semantics.
+- [ ] Defer Git/version-control integration and automation versioning until after the first complete storage + secrets run; do not initialize repositories or introduce branches/commits/revisions.
 - [ ] Invoke CLI-backed build/export operations.
 ## Graph designer
 - [ ] Inspect the existing graph schema/model/validation before selecting a UI library.
@@ -117,3 +111,11 @@
 - [ ] Existing CI coverage/reporting infrastructure remains intact.
 - [ ] Documentation explains architecture, hosts, MVVM boundaries, CLI integration, graph integration and runtime follow-up.
 ## Non-goals
+## Storage architecture constraint (Issue #6)
+
+## Storage invariants
+
+- [ ] Render projects as logical views over provider-backed storage, not host directories.
+- [ ] Use CLI/storage boundaries instead of a parallel filesystem persistence pipeline.
+- [ ] Defer Git/versioning until after the first complete storage + secrets run.
+- [ ] Generate ZIP artifacts on demand and do not persist asset payloads or secrets in project folders.
