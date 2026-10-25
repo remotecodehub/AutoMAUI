@@ -1227,7 +1227,7 @@ Secrets required by an automation are declared in `index.json` under the `secret
 | :--- | :--- | :--- | :--- |
 | `name` | string | **Yes** | Logical secret identifier (letter/underscore followed by letters/digits/underscores, max 128 characters). Emits `PKG080` if invalid. |
 | `reference` | string | No | External secret reference string parsed by `SecretReference`. Defaults to `name` if omitted. |
-| `required` | boolean | No | When `true` (default), the secret must resolve to a non-empty string at runtime, or execution fails with `SEC004`. |
+| `required` | boolean | No | When `true` (default), the secret must resolve at runtime, or resolution reports `SEC008` (`RequiredSecretMissing`) alongside the specific failure diagnostic. |
 | `description` | string | No | Optional human-readable description. |
 
 #### Forbidden Fields and Security Rules
@@ -1277,14 +1277,14 @@ AutoMAUI guarantees automated secret redaction across the platform:
 
 | Code | Symbolic Name | Description |
 | :--- | :--- | :--- |
-| `SEC001` | `InvalidSecretReference` | Secret reference is null, empty, whitespace, exceeds 512 characters, or contains invalid syntax. |
-| `SEC002` | `SecretProviderNotFound` | No secret provider is registered for the specified reference scheme or no default provider is available. |
-| `SEC003` | `SecretProviderUnavailable` | The secret store/provider could not be reached (network error, connection timeout, server error). |
-| `SEC004` | `SecretNotFound` | The requested secret path or key was not found in the secret store, or a required secret resolved to empty. |
-| `SEC005` | `SecretAuthenticationFailed` | Provider authentication failed (invalid or expired token, forbidden 403 response). |
-| `SEC006` | `InvalidSecretProviderConfiguration`| The secret provider configuration is invalid or missing required parameters (e.g. invalid endpoint URI). |
-| `SEC007` | `SecretResolutionFailed` | General secret resolution failure or unexpected error occurred during retrieval. |
-| `SEC008` | `UndeclaredSecretRequested` | Runtime requested a secret that was not declared in the package manifest. |
+| `SEC001` | `SecretNotFound` | The requested secret path or key was not found in the secret store, or the secret is not declared in the automation manifest. |
+| `SEC002` | `SecretProviderUnavailable` | The secret store/provider could not be reached (network error, connection timeout). |
+| `SEC003` | `SecretAuthenticationFailed` | Provider authentication or authorization failed (invalid or expired token, HTTP 401/403). |
+| `SEC004` | `InvalidSecretReference` | Secret name or reference is empty, malformed, or ambiguous (e.g. multiple keys without `#key`). |
+| `SEC005` | `SecretProviderConfigurationInvalid` | The secret provider configuration is invalid or missing required parameters (e.g. no authentication token). |
+| `SEC006` | `SecretResolutionFailed` | General resolution failure: unexpected provider error, unexpected HTTP status, or a provider exception. Raw provider exception messages are never included; only the provider name and exception category are reported. |
+| `SEC007` | `SecretProviderNotFound` | No secret provider is registered for the reference's provider hint and no default provider is available. |
+| `SEC008` | `RequiredSecretMissing` | A secret declared as `required` could not be resolved. Emitted in addition to the specific failure diagnostic. |
 | `PKG080` | `InvalidSecretDeclaration` | Secret declaration name is empty, whitespace, exceeds 128 chars, or contains invalid characters. |
 | `PKG081` | `DuplicateSecretDeclaration` | Secret name is declared more than once in the manifest. |
 | `PKG082` | `SecretValueNotAllowed` | Manifest secret declaration or property contains an illegal secret value, password, or token. |

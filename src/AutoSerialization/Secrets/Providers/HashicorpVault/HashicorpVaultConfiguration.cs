@@ -90,11 +90,26 @@ public sealed record HashicorpVaultConfiguration
     }
 
     /// <summary>
+    /// Returns the server address suitable for diagnostics, logs, and string representations:
+    /// scheme, host, port, and path only. Embedded user information, query strings, and fragments
+    /// (which may carry credentials) are always removed.
+    /// </summary>
+    public string GetRedactedServerUrl()
+    {
+        if (!ServerUrl.IsAbsoluteUri)
+        {
+            return "[RELATIVE-URI]";
+        }
+
+        return ServerUrl.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
+    }
+
+    /// <summary>
     /// Returns a safe string representation with credentials masked.
     /// </summary>
     public override string ToString()
     {
         string tokenDisplay = string.IsNullOrEmpty(Token) ? "[NOT SET]" : "[REDACTED]";
-        return $"HashicorpVaultConfiguration {{ ServerUrl = {ServerUrl}, MountPath = '{MountPath}', Token = {tokenDisplay}, EngineVersion = {EngineVersion}, Timeout = {Timeout.TotalSeconds}s }}";
+        return $"HashicorpVaultConfiguration {{ ServerUrl = {GetRedactedServerUrl()}, MountPath = '{MountPath}', Token = {tokenDisplay}, EngineVersion = {EngineVersion}, Timeout = {Timeout.TotalSeconds}s }}";
     }
 }

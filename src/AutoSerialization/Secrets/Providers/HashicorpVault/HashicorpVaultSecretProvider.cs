@@ -74,14 +74,14 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
             return SecretResolutionResult.ProviderUnavailable(
                 reference,
                 ProviderName,
-                $"HashiCorp Vault provider is unreachable at '{_config.ServerUrl}': {ex.HttpRequestError}.");
+                $"HashiCorp Vault provider is unreachable at '{_config.GetRedactedServerUrl()}': {ex.HttpRequestError}.");
         }
         catch (TaskCanceledException)
         {
             return SecretResolutionResult.ProviderUnavailable(
                 reference,
                 ProviderName,
-                $"HashiCorp Vault provider timed out after {_config.Timeout.TotalSeconds} seconds at '{_config.ServerUrl}'.");
+                $"HashiCorp Vault provider timed out after {_config.Timeout.TotalSeconds} seconds at '{_config.GetRedactedServerUrl()}'.");
         }
         catch (Exception ex)
         {
@@ -262,7 +262,7 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
             HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => SecretResolutionResult.AuthenticationFailed(
                 reference,
                 ProviderName,
-                $"Authentication or authorization failed for HashiCorp Vault at '{_config.ServerUrl}'."),
+                $"Authentication or authorization failed for HashiCorp Vault at '{_config.GetRedactedServerUrl()}'."),
 
             _ => SecretResolutionResult.ProviderError(
                 reference,

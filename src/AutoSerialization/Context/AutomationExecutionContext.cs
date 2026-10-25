@@ -13,11 +13,36 @@ public sealed class AutomationExecutionContext : IServiceExecutionContext
 
     public CancellationToken CancellationToken { get; }
     public IServiceExecutionMetadata Metadata { get; }
+
+    /// <summary>
+    /// Gets the service-facing logger. Always a <see cref="MaskingServiceLogger"/> bound to
+    /// <see cref="SecretMasker"/>, so secrets resolved during the run are redacted automatically
+    /// before messages reach the host-supplied logger.
+    /// </summary>
     public IServiceLogger Logger { get; }
     public IServiceVariables Variables { get; }
     public IServiceSecrets Secrets { get; }
     public IServiceAssets Assets { get; }
 
+    /// <summary>
+    /// Gets the masker used to protect <see cref="Logger"/>. When <see cref="Secrets"/> is an
+    /// <see cref="AutomationSecretStore"/>, this is the store's masker, so every secret it resolves
+    /// is redacted from context logging.
+    /// </summary>
+    public ISecretMasker SecretMasker { get; }
+
+    /// <param name="workspaceRoot">Automation workspace root directory.</param>
+    /// <param name="variables">Runtime variable store.</param>
+    /// <param name="secrets">Runtime secret store.</param>
+    /// <param name="metadata">Optional execution metadata.</param>
+    /// <param name="logger">Optional host logger; it is automatically wrapped with secret masking.</param>
+    /// <param name="assets">Optional asset accessor.</param>
+    /// <param name="cancellationToken">Run cancellation token.</param>
+    /// <param name="secretMasker">
+    /// Optional masker. Defaults to the masker of <paramref name="secrets"/> when it is an
+    /// <see cref="AutomationSecretStore"/>; otherwise a new <see cref="AutoSerialization.Secrets.SecretMasker"/>.
+    /// When supplied together with an <see cref="AutomationSecretStore"/>, it must be the store's masker.
+    /// </param>
     public AutomationExecutionContext(
         string workspaceRoot,
         IServiceVariables variables,
@@ -25,7 +50,8 @@ public sealed class AutomationExecutionContext : IServiceExecutionContext
         IServiceExecutionMetadata? metadata = null,
         IServiceLogger? logger = null,
         IServiceAssets? assets = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ISecretMasker? secretMasker = null)
     {
         if (string.IsNullOrWhiteSpace(workspaceRoot))
         {
@@ -37,8 +63,20 @@ public sealed class AutomationExecutionContext : IServiceExecutionContext
         Secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         CancellationToken = cancellationToken;
 
+        ISecretMasker? storeMasker = (secrets as AutomationSecretStore)?.Masker;
+        if (secretMasker != null && storeMasker != null && !ReferenceEquals(secretMasker, storeMasker))
+        {
+            // A different masker would never learn the secrets resolved by the store, silently
+            // disabling redaction of context log messages.
+            throw new ArgumentException(
+                "The supplied secret masker must be the same instance used by the AutomationSecretStore.",
+                nameof(secretMasker));
+        }
+
+        SecretMasker = secretMasker ?? storeMasker ?? new AutoSerialization.Secrets.SecretMasker();
+
         Metadata = metadata ?? new SimpleExecutionMetadata();
-        Logger = logger ?? new NullServiceLogger();
+        Logger = MaskingServiceLogger.Wrap(logger ?? NullServiceLogger.Instance, SecretMasker);
         Assets = assets ?? new NullServiceAssets();
     }
 

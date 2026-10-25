@@ -32,15 +32,36 @@ public sealed class AutomationPackageBuilder : IAutomationPackageBuilder
             Directory.CreateDirectory(destinationDir);
         }
 
-        await using var fileStream = new FileStream(
-            destinationZipPath,
-            FileMode.Create,
-            FileAccess.Write,
-            FileShare.None,
-            4096,
-            useAsync: true);
+        bool success = false;
+        try
+        {
+            await using (var fileStream = new FileStream(
+                destinationZipPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                4096,
+                useAsync: true))
+            {
+                await BuildFromDirectoryAsync(sourceDirectory, fileStream, options, cancellationToken);
+            }
 
-        await BuildFromDirectoryAsync(sourceDirectory, fileStream, options, cancellationToken);
+            success = true;
+        }
+        finally
+        {
+            if (!success && File.Exists(destinationZipPath))
+            {
+                try
+                {
+                    File.Delete(destinationZipPath);
+                }
+                catch
+                {
+                    // Suppress cleanup exception to preserve original error
+                }
+            }
+        }
     }
 
     public async Task BuildFromDirectoryAsync(

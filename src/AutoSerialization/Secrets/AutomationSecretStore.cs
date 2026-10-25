@@ -54,7 +54,9 @@ public sealed class AutomationSecretStore : IServiceSecrets
     {
         _providerRegistry = providerRegistry ?? throw new ArgumentNullException(nameof(providerRegistry));
         _masker = masker ?? new SecretMasker();
-        _logger = logger;
+        // Logging boundary: every message emitted by the store is redacted with the store's masker,
+        // regardless of whether the caller wrapped the logger.
+        _logger = logger == null ? null : MaskingServiceLogger.Wrap(logger, _masker);
         _allowUndeclaredSecrets = allowUndeclaredSecrets;
 
         _declarations = new Dictionary<string, AutomationSecretDeclaration>(StringComparer.OrdinalIgnoreCase);
@@ -127,9 +129,10 @@ public sealed class AutomationSecretStore : IServiceSecrets
         }
         catch (Exception ex)
         {
+            // Never propagate raw exception text: it may echo declaration content.
             AddDiagnostic(new PackageDiagnostic(
                 SecretDiagnosticCodes.InvalidSecretReference,
-                $"Secret reference for '{trimmedName}' is malformed: {ex.Message}",
+                $"Secret reference for '{trimmedName}' is malformed ({ex.GetType().Name}).",
                 DiagnosticSeverity.Error,
                 trimmedName));
             return null;
@@ -172,23 +175,30 @@ public sealed class AutomationSecretStore : IServiceSecrets
 
         _logger?.LogDebug($"Resolving secret '{trimmedName}' using provider '{provider.ProviderName}'...");
 
-        SecretResolutionResult result;
+        SecretResolutionResult? result;
         try
         {
             result = await provider.ResolveSecretAsync(request, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            throw;
+            // Preserve cancellation semantics, but never propagate the provider's exception object:
+            // its message is provider-controlled and could contain sensitive content.
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new OperationCanceledException(
+                $"Resolution of secret '{trimmedName}' was cancelled by provider '{provider.ProviderName}'.");
         }
         catch (Exception ex)
         {
-            var errorDiag = new PackageDiagnostic(
+            // Provider exception messages are untrusted: they may contain resolved secret values,
+            // authentication tokens, request/response content, or credentials. Only the stable
+            // provider name and the exception category (CLR type name) are reported.
+            string failureCategory = ex.GetType().Name;
+            AddDiagnostic(new PackageDiagnostic(
                 SecretDiagnosticCodes.SecretResolutionFailed,
-                $"Unexpected error resolving secret '{trimmedName}' from provider '{provider.ProviderName}': {ex.Message}",
+                $"Secret '{trimmedName}' could not be resolved: provider '{provider.ProviderName}' failed with an unexpected error ({failureCategory}).",
                 declaration.Required ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
-                trimmedName);
-            AddDiagnostic(errorDiag);
+                trimmedName));
 
             if (declaration.Required)
             {
@@ -197,7 +207,31 @@ public sealed class AutomationSecretStore : IServiceSecrets
                     $"Required secret '{trimmedName}' could not be resolved due to provider error.",
                     DiagnosticSeverity.Error,
                     trimmedName));
-                _logger?.LogError($"Failed to resolve required secret '{trimmedName}' from '{provider.ProviderName}'.");
+                _logger?.LogError($"Failed to resolve required secret '{trimmedName}' from '{provider.ProviderName}' ({failureCategory}).");
+            }
+            else
+            {
+                _logger?.LogWarning($"Failed to resolve optional secret '{trimmedName}' from '{provider.ProviderName}' ({failureCategory}).");
+            }
+
+            return null;
+        }
+
+        if (result == null)
+        {
+            AddDiagnostic(new PackageDiagnostic(
+                SecretDiagnosticCodes.SecretResolutionFailed,
+                $"Secret '{trimmedName}' could not be resolved: provider '{provider.ProviderName}' returned no result.",
+                declaration.Required ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
+                trimmedName));
+
+            if (declaration.Required)
+            {
+                AddDiagnostic(new PackageDiagnostic(
+                    SecretDiagnosticCodes.RequiredSecretMissing,
+                    $"Required secret '{trimmedName}' could not be resolved due to provider error.",
+                    DiagnosticSeverity.Error,
+                    trimmedName));
             }
 
             return null;
@@ -213,10 +247,11 @@ public sealed class AutomationSecretStore : IServiceSecrets
             return secretValue;
         }
 
-        // Record provider diagnostic
+        // Record provider diagnostic. Provider messages are redacted with the masker as
+        // defense-in-depth so previously resolved secrets cannot be echoed through diagnostics.
         if (result.Diagnostic != null)
         {
-            AddDiagnostic(result.Diagnostic);
+            AddDiagnostic(result.Diagnostic with { Message = _masker.Mask(result.Diagnostic.Message) });
         }
 
         if (declaration.Required)
