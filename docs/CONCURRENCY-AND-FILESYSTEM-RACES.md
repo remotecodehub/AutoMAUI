@@ -6,6 +6,15 @@ This document describes the concurrency assumptions and remaining filesystem rac
 
 The extractor validates archive entries, normalizes paths, checks that targets remain beneath the destination directory, inspects path components for symbolic links/reparse points, and attempts rollback if extraction fails. These checks are useful defenses, but they do **not** make extraction race-free when other threads or processes can modify the destination filesystem concurrently.
 
+## Scope
+
+This document's pathname/TOCTOU analysis applies to the existing `AutomationPackageExtractor` when an explicit ZIP import/export workflow writes to a filesystem destination. It does **not** define the canonical storage model for AutoMAUI.
+
+Issue #6 establishes provider-backed canonical storage: automation definitions and asset bytes are stored through MongoDB/GridFS contracts; configuration, users and environments use relational persistence; secrets use the Issue #5 provider abstraction. The `$HOME/.automaui/` directories are logical roots and service-volume mount points, not automation workspaces. Project folders must not contain Git repositories, checked-out definitions, assets, or generated ZIPs. ZIP generation reads from providers and is performed on demand without requiring extraction to disk.
+
+The existing filesystem extractor can remain for explicit package import/export scenarios. Its guarantees and limitations below must not be generalized to database operations or described as guarantees of the storage-backed package builder. Provider concurrency requires separate contracts for transaction/session scope, duplicate-key conflicts, stream ownership, cancellation, idempotency, and cleanup of incomplete GridFS uploads.
+
+
 ## Concurrency guarantees and assumptions
 
 The current implementation does not provide a synchronization mechanism that serializes extraction operations targeting the same destination directory.

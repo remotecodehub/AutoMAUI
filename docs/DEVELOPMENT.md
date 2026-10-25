@@ -16,6 +16,20 @@ If implementation uncovers a necessary architectural change, update the relevant
 - **Supported Platforms:** Windows, Linux, and macOS.
 - **Solution Format:** XML solution format (`AutoMAUI.slnx`).
 
+## Local storage development environment (Issue #6)
+
+The target architecture uses `$HOME/.automaui/` for logical project/configuration roots and Docker volume mount points, not as a file-based automation workspace. Do not initialize Git repositories under `PROJECTS/` or persist automation definitions, asset bytes, generated ZIPs, database exports, or secret values as ordinary host files.
+
+- **DEV:** use local Docker services for repeatable storage and secrets integration tests.
+- **AUTOMATION:** provider configuration may point to local Docker-hosted services or cloud services.
+- **MongoDB/assets:** use the MongoDB .NET SDK/driver and GridFS; do not bypass the storage abstraction with direct filesystem writes.
+- **Configuration/users/environments:** use relational persistence contracts.
+- **Secrets:** use the existing Issue #5 provider abstraction. Local Vault persistence belongs under `CONFIGURATION/SECRETS/.VOL`; cloud Vault is selected through deployment configuration.
+- Keep service endpoints and credentials outside automation definitions and package artifacts. Never log secret values.
+- Document container startup, readiness/health checks, persistent-volume lifecycle, safe reset, and any required test fixtures when implementing the storage issue. Do not invent local configuration files as a substitute for provider configuration.
+
+The portable ZIP remains an on-demand export/execution artifact. Tests should exercise storage-backed package generation and should not depend on a persistent workspace directory.
+
 ## Local Build and Validation Commands
 
 The standard sequence for local restoration, compilation, and testing uses standard .NET CLI commands from the repository root:
