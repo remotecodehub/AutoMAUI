@@ -409,7 +409,7 @@ try {
     }
 
     if ($env:GITHUB_STEP_SUMMARY -and (Test-Path $env:GITHUB_STEP_SUMMARY)) {
-        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`n### Issue #4 — Variables & Configuration Metrics`n"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`n### Issue #4 - Variables and Configuration Metrics`n"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Metric | Count | Status |"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| :--- | ---: | :--- |"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Total Variable Tests | $issue4Total | - |"
@@ -418,7 +418,7 @@ try {
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Skipped | $issue4Skipped | - |"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| **Issue #4 Quality Gate** | **$issue4Total executed** | **$issue4Status** |"
 
-        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`n### Issue #5 — Secrets & HashiCorp Vault Metrics`n"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`n### Issue #5 - Secrets and HashiCorp Vault Metrics`n"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Metric | Count | Status |"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| :--- | ---: | :--- |"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Total Secret Tests | $issue5Total | - |"

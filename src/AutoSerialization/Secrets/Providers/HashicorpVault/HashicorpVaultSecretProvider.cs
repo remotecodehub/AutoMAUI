@@ -1,20 +1,25 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using AutoSerialization.Secrets;
+using VaultSharp;
+using VaultSharp.Core;
+using VaultSharp.V1.AuthMethods;
+using VaultSharp.V1.AuthMethods.Token;
 
 namespace AutoSerialization.Secrets.Providers.HashicorpVault;
 
 /// <summary>
 /// Concrete secret provider adapter for HashiCorp Vault (Issue #5).
-/// Connects to Vault (Vault 2.2 / hashicorp/vault:latest) using HTTP API,
+/// Connects to Vault (Vault 2.2 / hashicorp/vault:latest) using the official VaultSharp .NET SDK,
 /// resolving secrets from KV v2 or KV v1 secret engines.
+/// Keeps all Vault SDK types and communication mechanics encapsulated behind <see cref="ISecretProvider"/>.
 /// </summary>
 public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
 {
     private const string ProviderIdentifier = "vault";
     private readonly HashicorpVaultConfiguration _config;
-    private readonly HttpClient _httpClient;
+    private readonly IVaultClient _vaultClient;
+    private readonly HttpClient? _injectedHttpClient;
     private readonly bool _ownsHttpClient;
 
     public string ProviderName => ProviderIdentifier;
@@ -22,14 +27,20 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
     public HashicorpVaultConfiguration Configuration => _config;
 
     public HashicorpVaultSecretProvider(HashicorpVaultConfiguration config)
-        : this(config, CreateDefaultHttpClient(config), ownsHttpClient: true)
+        : this(config, CreateDefaultVaultClient(config))
     {
     }
 
-    public HashicorpVaultSecretProvider(HashicorpVaultConfiguration config, HttpClient httpClient, bool ownsHttpClient = false)
+    internal HashicorpVaultSecretProvider(HashicorpVaultConfiguration config, IVaultClient vaultClient)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
-        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        _vaultClient = vaultClient ?? throw new ArgumentNullException(nameof(vaultClient));
+    }
+
+    internal HashicorpVaultSecretProvider(HashicorpVaultConfiguration config, HttpClient httpClient, bool ownsHttpClient = false)
+        : this(config, CreateVaultClientFromHttpClient(config, httpClient))
+    {
+        _injectedHttpClient = httpClient;
         _ownsHttpClient = ownsHttpClient;
     }
 
@@ -57,7 +68,7 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
                 $"Secret reference for '{reference.LogicalName}' does not specify a valid Vault path.");
         }
 
-        // 2. Normalize path and build target URL
+        // 2. Normalize path
         string normalizedPath = NormalizePath(reference.Path, _config.MountPath);
         string? targetKey = reference.Key;
 
@@ -69,6 +80,10 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
         {
             throw;
         }
+        catch (VaultApiException ex)
+        {
+            return MapVaultApiExceptionToResult(ex, reference, normalizedPath);
+        }
         catch (HttpRequestException ex)
         {
             return SecretResolutionResult.ProviderUnavailable(
@@ -76,7 +91,7 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
                 ProviderName,
                 $"HashiCorp Vault provider is unreachable at '{_config.GetRedactedServerUrl()}': {ex.HttpRequestError}.");
         }
-        catch (TaskCanceledException)
+        catch (Exception ex) when (ex is TimeoutException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {
             return SecretResolutionResult.ProviderUnavailable(
                 reference,
@@ -98,113 +113,95 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
         string? targetKey,
         CancellationToken cancellationToken)
     {
-        // Try direct path first
-        var (status, data, message) = await FetchKvDataAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
-
-        if (status == HttpStatusCode.OK && data != null)
+        IDictionary<string, object>? rawData = null;
+        try
         {
-            return ExtractValueFromData(reference, normalizedPath, targetKey, data);
+            rawData = await FetchSecretDataAsync(normalizedPath, cancellationToken).ConfigureAwait(false);
         }
-
-        // If direct path returned 404 and path has multiple segments and no explicit key was given,
-        // try parent path with the last segment as key (e.g. "erp/api-key" -> path "erp", key "api-key")
-        if (status == HttpStatusCode.NotFound && string.IsNullOrEmpty(targetKey) && normalizedPath.Contains('/'))
+        catch (VaultApiException ex) when (ex.HttpStatusCode == HttpStatusCode.NotFound || ex.StatusCode == 404)
         {
-            int lastSlash = normalizedPath.LastIndexOf('/');
-            string parentPath = normalizedPath[..lastSlash];
-            string inferredKey = normalizedPath[(lastSlash + 1)..];
-
-            var (parentStatus, parentData, _) = await FetchKvDataAsync(parentPath, cancellationToken).ConfigureAwait(false);
-            if (parentStatus == HttpStatusCode.OK && parentData != null)
+            // If direct path returned 404 and path has multiple segments and no explicit key was given,
+            // try parent path with the last segment as key (e.g. "erp/api-key" -> path "erp", key "api-key")
+            if (string.IsNullOrEmpty(targetKey) && normalizedPath.Contains('/'))
             {
-                return ExtractValueFromData(reference, parentPath, inferredKey, parentData);
+                int lastSlash = normalizedPath.LastIndexOf('/');
+                string parentPath = normalizedPath[..lastSlash];
+                string inferredKey = normalizedPath[(lastSlash + 1)..];
+
+                try
+                {
+                    var parentData = await FetchSecretDataAsync(parentPath, cancellationToken).ConfigureAwait(false);
+                    if (parentData != null)
+                    {
+                        return ExtractValueFromData(reference, parentPath, inferredKey, parentData);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Fall through to returning the original 404
+                }
             }
+
+            return SecretResolutionResult.NotFound(
+                reference,
+                ProviderName,
+                $"Secret '{reference.LogicalName}' not found in Vault at path '{normalizedPath}'.");
         }
 
-        return MapHttpStatusToResult(status, reference, normalizedPath, message);
+        if (rawData != null)
+        {
+            return ExtractValueFromData(reference, normalizedPath, targetKey, rawData);
+        }
+
+        return SecretResolutionResult.ProviderError(
+            reference,
+            ProviderName,
+            $"Malformed KV response structure from Vault at '{normalizedPath}'.");
     }
 
-    private async Task<(HttpStatusCode Status, Dictionary<string, string>? Data, string? Message)> FetchKvDataAsync(
+    private async Task<IDictionary<string, object>?> FetchSecretDataAsync(
         string path,
         CancellationToken cancellationToken)
     {
-        string endpointPath = _config.EngineVersion == VaultEngineVersion.V2
-            ? $"v1/{_config.MountPath}/data/{path}"
-            : $"v1/{_config.MountPath}/{path}";
-
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Get, new Uri(_config.ServerUrl, endpointPath));
-        httpRequest.Headers.Add("X-Vault-Token", _config.Token);
-
-        if (!string.IsNullOrWhiteSpace(_config.Namespace))
+        if (_config.EngineVersion == VaultEngineVersion.V2)
         {
-            httpRequest.Headers.Add("X-Vault-Namespace", _config.Namespace);
+            var secret = await _vaultClient.V1.Secrets.KeyValue.V2.ReadSecretAsync(
+                path: path,
+                version: null,
+                mountPoint: _config.MountPath
+            ).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            return secret?.Data?.Data;
         }
-
-        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken).ConfigureAwait(false);
-
-        if (response.StatusCode == HttpStatusCode.OK)
+        else
         {
-            using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var doc = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var secret = await _vaultClient.V1.Secrets.KeyValue.V1.ReadSecretAsync(
+                path: path,
+                mountPoint: _config.MountPath
+            ).WaitAsync(cancellationToken).ConfigureAwait(false);
 
-            var dataDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-            JsonElement root = doc.RootElement;
-            JsonElement dataElem;
-
-            if (_config.EngineVersion == VaultEngineVersion.V2)
-            {
-                // KV v2: root.data.data
-                if (root.TryGetProperty("data", out var outerData) &&
-                    outerData.TryGetProperty("data", out var innerData) &&
-                    innerData.ValueKind == JsonValueKind.Object)
-                {
-                    dataElem = innerData;
-                }
-                else
-                {
-                    return (response.StatusCode, null, "Malformed KV v2 response structure.");
-                }
-            }
-            else
-            {
-                // KV v1: root.data
-                if (root.TryGetProperty("data", out var directData) &&
-                    directData.ValueKind == JsonValueKind.Object)
-                {
-                    dataElem = directData;
-                }
-                else
-                {
-                    return (response.StatusCode, null, "Malformed KV v1 response structure.");
-                }
-            }
-
-            foreach (var prop in dataElem.EnumerateObject())
-            {
-                dataDict[prop.Name] = prop.Value.ValueKind == JsonValueKind.String
-                    ? prop.Value.GetString() ?? string.Empty
-                    : prop.Value.GetRawText();
-            }
-
-            return (response.StatusCode, dataDict, null);
+            return secret?.Data;
         }
-
-        return (response.StatusCode, null, null);
     }
 
     private SecretResolutionResult ExtractValueFromData(
         SecretReference reference,
         string path,
         string? targetKey,
-        Dictionary<string, string> data)
+        IDictionary<string, object> rawData)
     {
-        if (data.Count == 0)
+        if (rawData.Count == 0)
         {
             return SecretResolutionResult.NotFound(
                 reference,
                 ProviderName,
                 $"Secret at path '{path}' exists but contains no data entries.");
+        }
+
+        var data = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in rawData)
+        {
+            data[kvp.Key] = ConvertValueToString(kvp.Value);
         }
 
         // 1. Explicit key specified
@@ -246,29 +243,42 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
             $"Secret at path '{path}' contains multiple keys ({availableKeys}). Reference must specify the target key using '#key' or 'path/key'.");
     }
 
-    private SecretResolutionResult MapHttpStatusToResult(
-        HttpStatusCode status,
-        SecretReference reference,
-        string path,
-        string? customMessage)
+    private static string ConvertValueToString(object? val)
     {
-        return status switch
+        if (val is null) return string.Empty;
+        if (val is string s) return s;
+        if (val is JsonElement je)
         {
-            HttpStatusCode.NotFound => SecretResolutionResult.NotFound(
-                reference,
-                ProviderName,
-                $"Secret '{reference.LogicalName}' not found in Vault at path '{path}'."),
+            return je.ValueKind == JsonValueKind.String ? je.GetString() ?? string.Empty : je.GetRawText();
+        }
+        return val.ToString() ?? string.Empty;
+    }
 
-            HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => SecretResolutionResult.AuthenticationFailed(
+    private SecretResolutionResult MapVaultApiExceptionToResult(
+        VaultApiException ex,
+        SecretReference reference,
+        string path)
+    {
+        if (ex.HttpStatusCode == HttpStatusCode.NotFound || ex.StatusCode == 404)
+        {
+            return SecretResolutionResult.NotFound(
                 reference,
                 ProviderName,
-                $"Authentication or authorization failed for HashiCorp Vault at '{_config.GetRedactedServerUrl()}'."),
+                $"Secret '{reference.LogicalName}' not found in Vault at path '{path}'.");
+        }
 
-            _ => SecretResolutionResult.ProviderError(
+        if (ex.HttpStatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized || ex.StatusCode is 403 or 401)
+        {
+            return SecretResolutionResult.AuthenticationFailed(
                 reference,
                 ProviderName,
-                customMessage ?? $"HashiCorp Vault returned HTTP {(int)status} ({status}) for secret '{reference.LogicalName}'.")
-        };
+                $"Authentication or authorization failed for HashiCorp Vault at '{_config.GetRedactedServerUrl()}'.");
+        }
+
+        return SecretResolutionResult.ProviderError(
+            reference,
+            ProviderName,
+            $"HashiCorp Vault returned HTTP {ex.StatusCode} for secret '{reference.LogicalName}'.");
     }
 
     private static string NormalizePath(string declaredPath, string mountPath)
@@ -291,30 +301,57 @@ public sealed class HashicorpVaultSecretProvider : ISecretProvider, IDisposable
         return trimmed.TrimStart('/');
     }
 
-    private static HttpClient CreateDefaultHttpClient(HashicorpVaultConfiguration config)
+    private static IVaultClient CreateDefaultVaultClient(HashicorpVaultConfiguration config)
     {
-        var handler = new SocketsHttpHandler
+        ArgumentNullException.ThrowIfNull(config);
+        var token = string.IsNullOrWhiteSpace(config.Token) ? "unconfigured" : config.Token;
+        IAuthMethodInfo authMethod = new TokenAuthMethodInfo(token);
+        var settings = new VaultClientSettings(config.ServerUrl.AbsoluteUri, authMethod)
         {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            VaultServiceTimeout = config.Timeout,
+            Namespace = config.Namespace
         };
 
         if (config.SkipTlsVerification)
         {
-            handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+            settings.PostProcessHttpClientHandlerAction = handler =>
+            {
+                if (handler is HttpClientHandler clientHandler)
+                {
+                    clientHandler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
+                }
+                else if (handler is SocketsHttpHandler socketsHandler)
+                {
+                    socketsHandler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+                }
+            };
         }
 
-        return new HttpClient(handler, disposeHandler: true)
+        return new VaultClient(settings);
+    }
+
+    private static IVaultClient CreateVaultClientFromHttpClient(HashicorpVaultConfiguration config, HttpClient httpClient)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(httpClient);
+
+        var token = string.IsNullOrWhiteSpace(config.Token) ? "unconfigured" : config.Token;
+        IAuthMethodInfo authMethod = new TokenAuthMethodInfo(token);
+        var settings = new VaultClientSettings(config.ServerUrl.AbsoluteUri, authMethod)
         {
-            BaseAddress = config.ServerUrl,
-            Timeout = config.Timeout
+            VaultServiceTimeout = config.Timeout,
+            Namespace = config.Namespace,
+            MyHttpClientProviderFunc = _ => httpClient
         };
+
+        return new VaultClient(settings);
     }
 
     public void Dispose()
     {
         if (_ownsHttpClient)
         {
-            _httpClient.Dispose();
+            _injectedHttpClient?.Dispose();
         }
     }
 }

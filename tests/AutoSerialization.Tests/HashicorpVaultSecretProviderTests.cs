@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using AutoSerialization.Secrets;
 using AutoSerialization.Secrets.Providers.HashicorpVault;
+using NSubstitute;
 using Xunit;
 
 namespace AutoSerialization.Tests;
@@ -24,7 +25,11 @@ public class HashicorpVaultSecretProviderTests
 
         var handler = new MockHttpMessageHandler((req, ct) =>
         {
-            Assert.Equal("test-token", req.Headers.GetValues("X-Vault-Token").First());
+            var authHeader = req.Headers.Authorization?.ToString() ?? (req.Headers.Contains("X-Vault-Token") ? req.Headers.GetValues("X-Vault-Token").First() : null);
+            if (!authHeader!.Contains("test-token"))
+            {
+                throw new InvalidOperationException($"Auth header was: {authHeader}");
+            }
             Assert.Equal("/v1/secret/data/erp", req.RequestUri?.AbsolutePath);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -352,6 +357,194 @@ public class HashicorpVaultSecretProviderTests
         Assert.Equal("admin-ns", config.Namespace);
         Assert.True(config.SkipTlsVerification);
         Assert.Equal(VaultEngineVersion.V1, config.EngineVersion);
+    }
+
+    [Fact]
+    public async Task ResolveSecretAsync_WithMockedVaultClient_ResolvesKV2Secret()
+    {
+        var client = NSubstitute.Substitute.For<VaultSharp.IVaultClient>();
+        var v1 = NSubstitute.Substitute.For<VaultSharp.V1.IVaultClientV1>();
+        var secrets = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.ISecretsEngine>();
+        var kv = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.IKeyValueSecretsEngine>();
+        var kv2 = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.V2.IKeyValueSecretsEngineV2>();
+
+        client.V1.Returns(v1);
+        v1.Secrets.Returns(secrets);
+        secrets.KeyValue.Returns(kv);
+        kv.V2.Returns(kv2);
+
+        var secretData = new VaultSharp.V1.Commons.SecretData
+        {
+            Data = new Dictionary<string, object>
+            {
+                ["api-key"] = "mocked-secret-key-42"
+            }
+        };
+        var secret = new VaultSharp.V1.Commons.Secret<VaultSharp.V1.Commons.SecretData>
+        {
+            Data = secretData
+        };
+
+        kv2.ReadSecretAsync("app/credentials", null, "secret").Returns(Task.FromResult(secret));
+
+        var config = new HashicorpVaultConfiguration
+        {
+            Token = "test-token",
+            MountPath = "secret",
+            EngineVersion = VaultEngineVersion.V2
+        };
+
+        using var provider = new HashicorpVaultSecretProvider(config, client);
+        var reference = SecretReference.Parse("AppKey", "vault/app/credentials#api-key");
+        var result = await provider.ResolveSecretAsync(new SecretResolutionRequest { Reference = reference });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("mocked-secret-key-42", result.Value);
+    }
+
+    [Fact]
+    public async Task ResolveSecretAsync_WithMockedVaultClient_ResolvesKV1Secret()
+    {
+        var client = NSubstitute.Substitute.For<VaultSharp.IVaultClient>();
+        var v1 = NSubstitute.Substitute.For<VaultSharp.V1.IVaultClientV1>();
+        var secrets = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.ISecretsEngine>();
+        var kv = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.IKeyValueSecretsEngine>();
+        var kv1 = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.V1.IKeyValueSecretsEngineV1>();
+
+        client.V1.Returns(v1);
+        v1.Secrets.Returns(secrets);
+        secrets.KeyValue.Returns(kv);
+        kv.V1.Returns(kv1);
+
+        var secret = new VaultSharp.V1.Commons.Secret<Dictionary<string, object>>
+        {
+            Data = new Dictionary<string, object>
+            {
+                ["conn-str"] = "Server=myhost;Database=db;"
+            }
+        };
+
+        kv1.ReadSecretAsync("db/connection", "secret").Returns(Task.FromResult(secret));
+
+        var config = new HashicorpVaultConfiguration
+        {
+            Token = "test-token",
+            MountPath = "secret",
+            EngineVersion = VaultEngineVersion.V1
+        };
+
+        using var provider = new HashicorpVaultSecretProvider(config, client);
+        var reference = SecretReference.Parse("DbConn", "vault/db/connection#conn-str");
+        var result = await provider.ResolveSecretAsync(new SecretResolutionRequest { Reference = reference });
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Server=myhost;Database=db;", result.Value);
+    }
+
+    [Fact]
+    public async Task ResolveSecretAsync_WithMockedVaultClient_TranslatesVaultApiNotFound()
+    {
+        var client = NSubstitute.Substitute.For<VaultSharp.IVaultClient>();
+        var v1 = NSubstitute.Substitute.For<VaultSharp.V1.IVaultClientV1>();
+        var secrets = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.ISecretsEngine>();
+        var kv = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.IKeyValueSecretsEngine>();
+        var kv2 = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.V2.IKeyValueSecretsEngineV2>();
+
+        client.V1.Returns(v1);
+        v1.Secrets.Returns(secrets);
+        secrets.KeyValue.Returns(kv);
+        kv.V2.Returns(kv2);
+
+        kv2.ReadSecretAsync("missing/path", null, "secret")
+            .Returns<Task<VaultSharp.V1.Commons.Secret<VaultSharp.V1.Commons.SecretData>>>(_ =>
+                throw new VaultSharp.Core.VaultApiException(HttpStatusCode.NotFound, "Secret not found"));
+
+        var config = new HashicorpVaultConfiguration
+        {
+            Token = "test-token",
+            MountPath = "secret"
+        };
+
+        using var provider = new HashicorpVaultSecretProvider(config, client);
+        var reference = SecretReference.Parse("MissingSec", "vault/missing/path");
+        var result = await provider.ResolveSecretAsync(new SecretResolutionRequest { Reference = reference });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SecretResolutionStatus.NotFound, result.Status);
+        Assert.NotNull(result.Diagnostic);
+        Assert.Equal(SecretDiagnosticCodes.SecretNotFound, result.Diagnostic.Code);
+        Assert.DoesNotContain("Secret not found", result.Diagnostic.Message); // Verifies raw Vault message is not leaked
+    }
+
+    [Fact]
+    public async Task ResolveSecretAsync_WithMockedVaultClient_TranslatesVaultApiForbidden()
+    {
+        var client = NSubstitute.Substitute.For<VaultSharp.IVaultClient>();
+        var v1 = NSubstitute.Substitute.For<VaultSharp.V1.IVaultClientV1>();
+        var secrets = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.ISecretsEngine>();
+        var kv = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.IKeyValueSecretsEngine>();
+        var kv2 = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.V2.IKeyValueSecretsEngineV2>();
+
+        client.V1.Returns(v1);
+        v1.Secrets.Returns(secrets);
+        secrets.KeyValue.Returns(kv);
+        kv.V2.Returns(kv2);
+
+        kv2.ReadSecretAsync("forbidden/path", null, "secret")
+            .Returns<Task<VaultSharp.V1.Commons.Secret<VaultSharp.V1.Commons.SecretData>>>(_ =>
+                throw new VaultSharp.Core.VaultApiException(HttpStatusCode.Forbidden, "permission denied"));
+
+        var config = new HashicorpVaultConfiguration
+        {
+            Token = "test-token",
+            MountPath = "secret"
+        };
+
+        using var provider = new HashicorpVaultSecretProvider(config, client);
+        var reference = SecretReference.Parse("ForbiddenSec", "vault/forbidden/path");
+        var result = await provider.ResolveSecretAsync(new SecretResolutionRequest { Reference = reference });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SecretResolutionStatus.AuthenticationFailed, result.Status);
+        Assert.NotNull(result.Diagnostic);
+        Assert.Equal(SecretDiagnosticCodes.SecretAuthenticationFailed, result.Diagnostic.Code);
+        Assert.DoesNotContain("permission denied", result.Diagnostic.Message);
+    }
+
+    [Fact]
+    public async Task ResolveSecretAsync_WithMockedVaultClient_TranslatesVaultApiServerError()
+    {
+        var client = NSubstitute.Substitute.For<VaultSharp.IVaultClient>();
+        var v1 = NSubstitute.Substitute.For<VaultSharp.V1.IVaultClientV1>();
+        var secrets = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.ISecretsEngine>();
+        var kv = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.IKeyValueSecretsEngine>();
+        var kv2 = NSubstitute.Substitute.For<VaultSharp.V1.SecretsEngines.KeyValue.V2.IKeyValueSecretsEngineV2>();
+
+        client.V1.Returns(v1);
+        v1.Secrets.Returns(secrets);
+        secrets.KeyValue.Returns(kv);
+        kv.V2.Returns(kv2);
+
+        kv2.ReadSecretAsync("error/path", null, "secret")
+            .Returns<Task<VaultSharp.V1.Commons.Secret<VaultSharp.V1.Commons.SecretData>>>(_ =>
+                throw new VaultSharp.Core.VaultApiException(HttpStatusCode.InternalServerError, "internal error details"));
+
+        var config = new HashicorpVaultConfiguration
+        {
+            Token = "test-token",
+            MountPath = "secret"
+        };
+
+        using var provider = new HashicorpVaultSecretProvider(config, client);
+        var reference = SecretReference.Parse("ErrorSec", "vault/error/path");
+        var result = await provider.ResolveSecretAsync(new SecretResolutionRequest { Reference = reference });
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(SecretResolutionStatus.ProviderError, result.Status);
+        Assert.NotNull(result.Diagnostic);
+        Assert.Equal(SecretDiagnosticCodes.SecretResolutionFailed, result.Diagnostic.Code);
+        Assert.Contains("500", result.Diagnostic.Message);
+        Assert.DoesNotContain("internal error details", result.Diagnostic.Message);
     }
 }
 

@@ -24,9 +24,22 @@ The target architecture uses `$HOME/.automaui/` for logical project/configuratio
 - **AUTOMATION:** provider configuration may point to local Docker-hosted services or cloud services.
 - **MongoDB/assets:** use the MongoDB .NET SDK/driver and GridFS; do not bypass the storage abstraction with direct filesystem writes.
 - **Configuration/users/environments:** use relational persistence contracts.
-- **Secrets:** use the existing Issue #5 provider abstraction. Local Vault persistence belongs under `CONFIGURATION/SECRETS/.VOL`; cloud Vault is selected through deployment configuration.
+- **Secrets:** use the existing Issue #5 provider abstraction (`ISecretProvider`). Local Vault persistence belongs under `CONFIGURATION/SECRETS/.VOL`; cloud Vault is selected through deployment configuration.
 - Keep service endpoints and credentials outside automation definitions and package artifacts. Never log secret values.
 - Document container startup, readiness/health checks, persistent-volume lifecycle, safe reset, and any required test fixtures when implementing the storage issue. Do not invent local configuration files as a substitute for provider configuration.
+
+### HashiCorp Vault Local Development & Testing
+
+- **Docker Image:** Official `hashicorp/vault:latest` (Vault 2.2).
+- **Client SDK:** Official, maintained cross-platform `VaultSharp` SDK (v1.17.5.1, Apache-2.0). All SDK types remain encapsulated within `HashicorpVaultSecretProvider`.
+- **Environment Configuration:**
+  - `VAULT_ADDR`: Base endpoint (e.g. `http://127.0.0.1:8200` for local Docker DEV, or HTTPS endpoint for cloud Vault in AUTOMATION).
+  - `VAULT_TOKEN`: Authentication token (injected at runtime; never committed).
+  - `VAULT_MOUNT`: KV mount path (default: `secret`).
+  - `VAULT_NAMESPACE`: Optional enterprise tenant namespace.
+  - `VAULT_SKIP_VERIFY`: Set to `true` or `1` for local self-signed TLS development.
+  - `VAULT_ENGINE_VERSION`: `v2` (default) or `v1`.
+- **Integration Tests:** `HashicorpVaultDockerIntegrationTests` automatically spins up an ephemeral `hashicorp/vault:latest` container via Testcontainers when Docker is available, seeds synthetic secrets via `VaultSharp`, tests KV v1/v2 paths, negative cases (not found, forbidden), and validates that resolved values are never leaked in logs, exception messages, diagnostics, or TRX reports.
 
 The portable ZIP remains an on-demand export/execution artifact. Tests should exercise storage-backed package generation and should not depend on a persistent workspace directory.
 
