@@ -11,6 +11,10 @@ This document tracks the planned implementation order, scope, dependencies, and 
 
 The order is dependency-driven, not numeric:
 
+## Recommended implementation order
+
+The order is dependency-driven, not numeric:
+
 1. [Issue #1 — Automation ZIP](https://github.com/remotecodehub/AutoMAUI/issues/1) — **implemented / closed**
 2. [Issue #16 — Format versioning and compatibility](https://github.com/remotecodehub/AutoMAUI/issues/16) — **implemented / closed**
 3. [Issue #2 — Index JSON](https://github.com/remotecodehub/AutoMAUI/issues/2) — **implemented / closed**
@@ -20,14 +24,23 @@ The order is dependency-driven, not numeric:
 7. [Issue #9 — Automation graph](https://github.com/remotecodehub/AutoMAUI/issues/9) — **implemented / closed**
 8. [Issue #10 — Type system](https://github.com/remotecodehub/AutoMAUI/issues/10) — **implemented / closed**
 9. [Issue #11 — Expressions](https://github.com/remotecodehub/AutoMAUI/issues/11) — **implemented / closed**
-10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4) — **implemented / closed**
+10. [Issue #4 — Variables and configuration](https://github.com/remotecodehub/AutoMAUI/issues/4) — **implemented/closed**
 11. [Issue #5 — Secrets](https://github.com/remotecodehub/AutoMAUI/issues/5)
 12. [Issue #6 — Assets](https://github.com/remotecodehub/AutoMAUI/issues/6)
 13. [Issue #12 — Execution context](https://github.com/remotecodehub/AutoMAUI/issues/12)
 14. [Issue #8 — Service discovery and registry](https://github.com/remotecodehub/AutoMAUI/issues/8)
-15. [Issue #13 — Execution runtime](https://github.com/remotecodehub/AutoMAUI/issues/13)
-16. [Issue #14 — Execution result](https://github.com/remotecodehub/AutoMAUI/issues/14)
-17. [Issue #15 — Reporting](https://github.com/remotecodehub/AutoMAUI/issues/15)
+15. [Issue #27 — AutoSharp CLI](https://github.com/remotecodehub/AutoMAUI/issues/27)
+16. [Issue #28 — AutoMAUI IDE](https://github.com/remotecodehub/AutoMAUI/issues/28)
+17. [Issue #13 — Execution runtime](https://github.com/remotecodehub/AutoMAUI/issues/13)
+18. [Issue #14 — Execution result](https://github.com/remotecodehub/AutoMAUI/issues/14)
+19. [Issue #15 — Reporting](https://github.com/remotecodehub/AutoMAUI/issues/15)
+
+Issue #17 is already complete, so its position represents its architectural prerequisite role rather than new work that must be repeated. Do not reopen or duplicate its public SDK contracts when implementing dependent issues.
+
+Issues #27 and #28 form the pre-runtime tooling milestone. AutoSharp CLI is intentionally implemented before the AutoMAUI IDE so that the IDE consumes CLI-owned authoring, validation, build, packaging, and service operations instead of implementing parallel pipelines. Neither issue requires the execution runtime from #13.
+
+The execution runtime remains intentionally downstream of the tooling milestone: #13 consumes the automation contracts, execution context, resolved service packages, and the authoring/tooling layer established before it. Execution results and reporting remain downstream of #13.
+
 
 Issue #17 is already complete, so its position represents its architectural prerequisite role rather than new work that must be repeated. Do not reopen or duplicate its public SDK contracts when implementing dependent issues.
 
