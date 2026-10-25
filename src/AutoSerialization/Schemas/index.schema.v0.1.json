@@ -136,11 +136,15 @@
             "type": "object",
             "required": ["name"],
             "properties": {
-              "name": { "type": "string" },
+              "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
               "type": { "type": "string", "default": "string" },
+              "scope": { "type": "string", "enum": ["package", "global"] },
               "defaultValue": {},
+              "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "initialExpression": { "type": "string" },
               "description": { "type": "string" },
-              "required": { "type": "boolean" }
+              "required": { "type": "boolean" },
+              "readOnly": { "type": "boolean" }
             }
           }
         },
@@ -155,9 +159,13 @@
                 "type": "object",
                 "properties": {
                   "type": { "type": "string" },
+                  "scope": { "type": "string", "enum": ["package", "global"] },
                   "defaultValue": {},
+                  "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+                  "initialExpression": { "type": "string" },
                   "description": { "type": "string" },
-                  "required": { "type": "boolean" }
+                  "required": { "type": "boolean" },
+                  "readOnly": { "type": "boolean" }
                 }
               }
             ]
@@ -174,7 +182,8 @@
             "type": "object",
             "required": ["name"],
             "properties": {
-              "name": { "type": "string" },
+              "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+              "type": { "type": "string" },
               "description": { "type": "string" },
               "required": { "type": "boolean" },
               "defaultValue": { "type": "string" }
@@ -189,6 +198,7 @@
               {
                 "type": "object",
                 "properties": {
+                  "type": { "type": "string" },
                   "description": { "type": "string" },
                   "required": { "type": "boolean" },
                   "defaultValue": { "type": "string" }

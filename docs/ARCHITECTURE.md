@@ -77,6 +77,15 @@ The AutoMAUI expression subsystem (`AutoSerialization/Expressions`) defines the 
 - **Security & Isolation:** Prohibits method calls, C# keywords (`new`, `typeof`, `nameof`), Roslyn scripting, dynamic code compilation, CLR reflection (`PropertyInfo.GetValue`), and CLR assembly-qualified type names.
 - **Graph Integration:** `AutomationGraphValidator` validates `controlFlow.condition` and `controlFlow.collection` expressions statically for both syntax and type compatibility without executing graph nodes.
 
+### Variables and Configuration (Issue #4)
+
+The AutoMAUI variable subsystem (`AutoSerialization/Variables`) defines the hierarchical, type-checked, and deterministic variable store and configuration system across manifests, scripts, and graphs:
+- **Hierarchical Scopes and Lifetimes:** Enforces four explicit scopes (`Environment`, `Package`, `Workflow`, `Local`) with deterministic lifetimes. Variable resolution searches from innermost local frames to outermost environment. Shadowing a read-only package variable is forbidden (`VAR014`), and references to exited scope variables fail with explicit diagnostics (`VAR011`).
+- **Store & Expression Integration:** `AutomationVariableStore` implements both `IServiceVariables` (runtime service context contract) and `IExpressionEvaluationContext` (DSL evaluation contract), ensuring unified value propagation across service executions and canonical expressions.
+- **Environment Isolation:** Access to external host configuration is mediated through the testable `IEnvironmentVariableProvider` and converted via `EnvironmentValueConverter`. Resolved values are never persisted inside automation packages, and sensitive values are never logged in plaintext diagnostics or error messages.
+- **Propagation Semantics:** Supports typed assignments, initial expressions (with circular dependency detection `VAR015`), node output propagation (`ScriptOutputDeclaration.AssignToVariable`, `@<nodeId>.<port>`), and graph variable read/write nodes.
+- **Type Checking & Validation:** `AutomationVariableValidator` verifies identifier syntax, scope validity, type descriptor compatibility (Issue #10), default value compatibility, and read-only mutability rules (`VAR001`–`VAR016`).
+
 ### AutoReporting
 
 AutoReporting converts the structured execution result into output formats such as console text, Markdown, JSON, and CI-oriented formats. Report generation must not own execution decisions.

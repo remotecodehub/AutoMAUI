@@ -50,6 +50,7 @@ public sealed record AutomationScriptDocument
     /// <summary>
     /// Local automation variables declared within the scope of this script.
     /// </summary>
+    [JsonConverter(typeof(AutomationVariablesConverter))]
     public IReadOnlyList<AutomationVariableDeclaration>? Variables { get; init; }
 
     /// <summary>

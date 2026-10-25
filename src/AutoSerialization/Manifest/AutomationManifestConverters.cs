@@ -300,28 +300,7 @@ internal sealed class AutomationVariablesConverter : JsonConverter<IReadOnlyList
             {
                 if (elem.ValueKind == JsonValueKind.Object)
                 {
-                    string name = elem.TryGetProperty("name", out var np) && np.ValueKind == JsonValueKind.String ? np.GetString() ?? "" : "";
-                    string type = elem.TryGetProperty("type", out var tp) && tp.ValueKind == JsonValueKind.String ? tp.GetString() ?? "string" : "string";
-                    object? defaultValue = null;
-                    if (elem.TryGetProperty("defaultValue", out var dp))
-                    {
-                        defaultValue = ExtractPrimitive(dp);
-                    }
-                    string? desc = elem.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String ? descProp.GetString() : null;
-                    bool req = elem.TryGetProperty("required", out var rp) && (rp.ValueKind == JsonValueKind.True || (rp.ValueKind == JsonValueKind.False && false));
-                    if (elem.TryGetProperty("required", out var reqProp) && reqProp.ValueKind == JsonValueKind.True)
-                    {
-                        req = true;
-                    }
-
-                    list.Add(new AutomationVariableDeclaration
-                    {
-                        Name = name,
-                        Type = type,
-                        DefaultValue = defaultValue,
-                        Description = desc,
-                        Required = req
-                    });
+                    list.Add(ReadVariableObject(elem, null));
                 }
                 else
                 {
@@ -338,43 +317,22 @@ internal sealed class AutomationVariablesConverter : JsonConverter<IReadOnlyList
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
                 string name = prop.Name;
-                string type = "string";
-                object? defaultValue = null;
-                string? desc = null;
-                bool req = false;
-
                 if (prop.Value.ValueKind == JsonValueKind.Object)
                 {
-                    if (prop.Value.TryGetProperty("type", out var tp) && tp.ValueKind == JsonValueKind.String)
-                    {
-                        type = tp.GetString() ?? "string";
-                    }
-                    if (prop.Value.TryGetProperty("defaultValue", out var dp))
-                    {
-                        defaultValue = ExtractPrimitive(dp);
-                    }
-                    if (prop.Value.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String)
-                    {
-                        desc = descProp.GetString();
-                    }
-                    if (prop.Value.TryGetProperty("required", out var reqProp) && reqProp.ValueKind == JsonValueKind.True)
-                    {
-                        req = true;
-                    }
+                    list.Add(ReadVariableObject(prop.Value, name));
                 }
                 else
                 {
-                    defaultValue = ExtractPrimitive(prop.Value);
+                    string inferredType = InferShortFormType(prop.Value);
+                    bool explicitNull = prop.Value.ValueKind == JsonValueKind.Null;
+                    list.Add(new AutomationVariableDeclaration
+                    {
+                        Name = name,
+                        Type = inferredType,
+                        DefaultValue = ExtractDefaultValue(prop.Value, inferredType),
+                        HasExplicitNullDefault = explicitNull
+                    });
                 }
-
-                list.Add(new AutomationVariableDeclaration
-                {
-                    Name = name,
-                    Type = type,
-                    DefaultValue = defaultValue,
-                    Description = desc,
-                    Required = req
-                });
             }
             return list;
         }
@@ -390,10 +348,26 @@ internal sealed class AutomationVariablesConverter : JsonConverter<IReadOnlyList
             writer.WriteStartObject();
             writer.WriteString("name", v.Name);
             writer.WriteString("type", v.Type);
+            if (!string.IsNullOrEmpty(v.Scope))
+            {
+                writer.WriteString("scope", v.Scope);
+            }
             if (v.DefaultValue != null)
             {
                 writer.WritePropertyName("defaultValue");
                 JsonSerializer.Serialize(writer, v.DefaultValue, options);
+            }
+            else if (v.HasExplicitNullDefault)
+            {
+                writer.WriteNull("defaultValue");
+            }
+            if (!string.IsNullOrEmpty(v.EnvironmentVariable))
+            {
+                writer.WriteString("environmentVariable", v.EnvironmentVariable);
+            }
+            if (!string.IsNullOrEmpty(v.InitialExpression))
+            {
+                writer.WriteString("initialExpression", v.InitialExpression);
             }
             if (!string.IsNullOrEmpty(v.Description))
             {
@@ -403,21 +377,107 @@ internal sealed class AutomationVariablesConverter : JsonConverter<IReadOnlyList
             {
                 writer.WriteBoolean("required", v.Required);
             }
+            if (v.ReadOnly)
+            {
+                writer.WriteBoolean("readOnly", v.ReadOnly);
+            }
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
     }
 
-    private static object? ExtractPrimitive(JsonElement el) => el.ValueKind switch
+    private static AutomationVariableDeclaration ReadVariableObject(JsonElement elem, string? fallbackName)
     {
-        JsonValueKind.String => el.GetString(),
-        JsonValueKind.Number when el.TryGetInt64(out long l) => l,
-        JsonValueKind.Number => el.GetDouble(),
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        JsonValueKind.Null => null,
-        _ => el.GetRawText()
+        string name = elem.TryGetProperty("name", out var np) && np.ValueKind == JsonValueKind.String
+            ? np.GetString() ?? ""
+            : fallbackName ?? "";
+        string type = elem.TryGetProperty("type", out var tp) && tp.ValueKind == JsonValueKind.String
+            ? tp.GetString() ?? "string"
+            : "string";
+        string? scope = elem.TryGetProperty("scope", out var scp) && scp.ValueKind == JsonValueKind.String
+            ? scp.GetString()
+            : null;
+
+        object? defaultValue = null;
+        bool explicitNull = false;
+        if (elem.TryGetProperty("defaultValue", out var dp))
+        {
+            explicitNull = dp.ValueKind == JsonValueKind.Null;
+            defaultValue = ExtractDefaultValue(dp, type);
+        }
+
+        string? envVar = null;
+        if (elem.TryGetProperty("environmentVariable", out var envp) && envp.ValueKind == JsonValueKind.String)
+        {
+            envVar = envp.GetString();
+        }
+        else if (elem.TryGetProperty("fromEnvironment", out var fenvp) && fenvp.ValueKind == JsonValueKind.String)
+        {
+            envVar = fenvp.GetString();
+        }
+
+        string? initExpr = null;
+        if (elem.TryGetProperty("initialExpression", out var iep) && iep.ValueKind == JsonValueKind.String)
+        {
+            initExpr = iep.GetString();
+        }
+        else if (elem.TryGetProperty("expression", out var ep) && ep.ValueKind == JsonValueKind.String)
+        {
+            initExpr = ep.GetString();
+        }
+
+        string? desc = elem.TryGetProperty("description", out var descProp) && descProp.ValueKind == JsonValueKind.String
+            ? descProp.GetString()
+            : null;
+        bool req = elem.TryGetProperty("required", out var reqProp) && reqProp.ValueKind == JsonValueKind.True;
+        bool readOnly = elem.TryGetProperty("readOnly", out var roProp) && roProp.ValueKind == JsonValueKind.True;
+
+        return new AutomationVariableDeclaration
+        {
+            Name = name,
+            Type = type,
+            Scope = scope,
+            DefaultValue = defaultValue,
+            EnvironmentVariable = envVar,
+            InitialExpression = initExpr,
+            Description = desc,
+            Required = req,
+            ReadOnly = readOnly,
+            HasExplicitNullDefault = explicitNull
+        };
+    }
+
+    private static string InferShortFormType(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.True or JsonValueKind.False => "bool",
+        JsonValueKind.Number when el.TryGetInt32(out _) => "int",
+        JsonValueKind.Number when el.TryGetInt64(out _) => "long",
+        JsonValueKind.Number => "double",
+        JsonValueKind.Array => "object[]",
+        JsonValueKind.Object => "object",
+        _ => "string"
     };
+
+    private static object? ExtractDefaultValue(JsonElement el, string declaredType)
+    {
+        string coreType = declaredType.Trim().TrimEnd('?');
+        return el.ValueKind switch
+        {
+            JsonValueKind.String => el.GetString(),
+            JsonValueKind.Number when (string.Equals(coreType, "int", StringComparison.OrdinalIgnoreCase) ||
+                                       string.Equals(coreType, "integer", StringComparison.OrdinalIgnoreCase)) &&
+                                      el.TryGetInt32(out int i) => i,
+            JsonValueKind.Number when string.Equals(coreType, "decimal", StringComparison.OrdinalIgnoreCase) &&
+                                      el.TryGetDecimal(out decimal dec) => dec,
+            JsonValueKind.Number when el.TryGetInt64(out long l) => l,
+            JsonValueKind.Number => el.GetDouble(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            JsonValueKind.Array or JsonValueKind.Object => VariableTypeHelper.UnwrapJsonElement(el),
+            _ => el.GetRawText()
+        };
+    }
 }
 
 internal sealed class AutomationSecretsConverter : JsonConverter<IReadOnlyList<AutomationSecretDeclaration>>
@@ -543,6 +603,7 @@ internal sealed class AutomationEnvironmentConverter : JsonConverter<IReadOnlyLi
                 if (elem.ValueKind == JsonValueKind.Object)
                 {
                     string name = elem.TryGetProperty("name", out var np) && np.ValueKind == JsonValueKind.String ? np.GetString() ?? "" : "";
+                    string? type = elem.TryGetProperty("type", out var tp) && tp.ValueKind == JsonValueKind.String ? tp.GetString() : null;
                     string? desc = elem.TryGetProperty("description", out var dp) && dp.ValueKind == JsonValueKind.String ? dp.GetString() : null;
                     string? def = elem.TryGetProperty("defaultValue", out var defp) && defp.ValueKind == JsonValueKind.String ? defp.GetString() : null;
                     bool req = false;
@@ -554,6 +615,7 @@ internal sealed class AutomationEnvironmentConverter : JsonConverter<IReadOnlyLi
                     list.Add(new AutomationEnvironmentVariableDeclaration
                     {
                         Name = name,
+                        Type = type,
                         Description = desc,
                         DefaultValue = def,
                         Required = req
@@ -574,12 +636,17 @@ internal sealed class AutomationEnvironmentConverter : JsonConverter<IReadOnlyLi
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
                 string name = prop.Name;
+                string? type = null;
                 string? desc = null;
                 string? def = null;
                 bool req = false;
 
                 if (prop.Value.ValueKind == JsonValueKind.Object)
                 {
+                    if (prop.Value.TryGetProperty("type", out var tp) && tp.ValueKind == JsonValueKind.String)
+                    {
+                        type = tp.GetString();
+                    }
                     if (prop.Value.TryGetProperty("description", out var dp) && dp.ValueKind == JsonValueKind.String)
                     {
                         desc = dp.GetString();
@@ -601,6 +668,7 @@ internal sealed class AutomationEnvironmentConverter : JsonConverter<IReadOnlyLi
                 list.Add(new AutomationEnvironmentVariableDeclaration
                 {
                     Name = name,
+                    Type = type,
                     Description = desc,
                     DefaultValue = def,
                     Required = req
@@ -619,6 +687,10 @@ internal sealed class AutomationEnvironmentConverter : JsonConverter<IReadOnlyLi
         {
             writer.WriteStartObject();
             writer.WriteString("name", env.Name);
+            if (!string.IsNullOrEmpty(env.Type))
+            {
+                writer.WriteString("type", env.Type);
+            }
             if (!string.IsNullOrEmpty(env.Description))
             {
                 writer.WriteString("description", env.Description);

@@ -1093,6 +1093,113 @@ Expressions can be persisted either as canonical expression strings in `GraphCon
 | `EXP025` | `EvaluationFailed` | Runtime evaluation error such as checked integer arithmetic overflow or non-finite floating-point result. |
 | `EXP026` | `InvalidSerializedExpression` | Serialized expression JSON is malformed, missing required AST properties, or contains forbidden CLR type identities. |
 
+## Variables and Configuration Specification (Issue #4)
+
+AutoMAUI provides a structured, hierarchical, type-safe, and deterministic variable and configuration system across manifests (`index.json`), scripts (`script.json`), and graphs (`graph.json`). It integrates directly with the type system (Issue #10), canonical expressions (Issue #11), service variable contracts (`IServiceVariables`, Issue #17), and external host environment variables.
+
+### 1. Scopes and Lifetimes
+
+AutoMAUI formalizes four distinct, strictly ordered variable scopes with deterministic lifetimes:
+
+| Scope | Canonical Alias(es) | Container / Origin | Lifetime | Mutability | Visibility & Shadowing Rules |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Environment`** | `env`, `process` | Process environment or host provider | Execution run | Read-only (`VAR012`) | Outermost scope. Shadowed by package, workflow, and local variables with identical names. |
+| **`Package`** | `global`, `root` | Root `index.json` manifest | Execution run | Mutable (unless `readOnly: true`) | Globally accessible across all workflows, graphs, and scripts. Read-only package variables cannot be shadowed (`VAR014`). |
+| **`Workflow`** | `graph`, `script`, `document` | `AutomationScriptDocument` or `AutomationGraphDocument` | Workflow execution | Mutable (unless `readOnly: true`) | Accessible throughout all nodes within the enclosing workflow document. |
+| **`Local`** | `node`, `iteration`, `block` | Block node, subflow, or loop iteration (`forEach`) | Lexical block or loop iteration | Mutable (loop variables are read-only) | Innermost scope. Stack-allocated frames. Variables in exited scopes become strictly inaccessible (`VAR011`). |
+
+#### Scope Resolution Hierarchy
+
+When a variable reference is evaluated (e.g. `$VarName` or `VarName`), resolution searches from innermost to outermost:
+$$\text{Local (top-of-stack to base)} \longrightarrow \text{Workflow} \longrightarrow \text{Package} \longrightarrow \text{Environment}$$
+
+- **Shadowing:** An inner declaration shadows an outer declaration of the same name.
+- **Read-Only Protection:** Shadowing a `readOnly: true` package variable from a local or workflow scope is strictly prohibited and emits `VAR014` (`ConflictingVariableDeclaration`).
+- **Scope Exit:** When a block or loop iteration finishes, its local frame is popped. Any subsequent reference to a variable from an exited scope emits `VAR011` (`InaccessibleVariableScope`), preventing subtle dangling-reference bugs.
+- **Unresolved References:** If an identifier does not exist in any currently active scope, resolution emits `VAR010` (`UnresolvedVariableReference`).
+
+### 2. Variable Declaration and Initialization
+
+Variables may be declared in the package manifest (`index.json`), script document (`script.json`), or graph document (`graph.json`) using `AutomationVariableDeclaration`:
+
+```json
+{
+  "name": "BatchId",
+  "type": "string",
+  "scope": "workflow",
+  "readOnly": false,
+  "defaultValue": "BATCH-DEFAULT",
+  "initialExpression": "\"BATCH-\" + FormatDate(Today())",
+  "description": "Identifier for the active processing batch"
+}
+```
+
+#### Declaration Fields
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `name` | string | **Yes** | Valid identifier (letter/underscore followed by letters/digits/underscores, max 128 chars). Emits `VAR001` if invalid. |
+| `type` | string | **Yes** | Canonical type descriptor (`string`, `int`, `long`, `double`, `bool`, `datetime`, `bytes`, `object`, collections `T[]`, structured types). Rejects `void` and standalone `null`. Emits `VAR004` if unknown. |
+| `scope` | string | No | Explicit scope (`environment`, `package`, `workflow`, `local`). Defaults to container scope. Emits `VAR003` if invalid for container. |
+| `defaultValue` | any | No | Default literal value compatible with declared type (`VAR006`) and nullability (`VAR005`). |
+| `readOnly` | boolean | No | When `true`, marks the variable immutable upon initialization. Assignment attempts emit `VAR012`. |
+| `environmentVariable` | string | No | Name of external process environment variable to bind at initialization. Mutually exclusive with `initialExpression`. |
+| `initialExpression` | string | No | Canonical expression evaluated at initialization time. Mutually exclusive with `environmentVariable`. Emits `VAR015` on circular dependencies. |
+| `description` | string | No | Optional human-readable documentation. |
+| `required` | boolean | No | When `true`, the variable must have a non-null value after initialization. |
+
+### 3. Environment Variable Integration
+
+AutoMAUI supports binding automation variables to external environment variables without leaking credentials or storing runtime host values inside the automation package:
+
+1. **Manifest Binding:**
+   - Manifests declare required external variables in the `environment` array (`AutomationEnvironmentVariableDeclaration`) or bind package variables via `environmentVariable`.
+   - Manifests may specify `type`, `defaultValue`, and `required`.
+2. **Provider Abstraction:**
+   - External values are resolved through the testable `IEnvironmentVariableProvider` interface (`SystemEnvironmentVariableProvider`, `DictionaryEnvironmentVariableProvider`, `NullEnvironmentVariableProvider`).
+3. **Type Conversion & Validation:**
+   - `EnvironmentValueConverter` parses external textual values into declared canonical `AutomationTypeDescriptor`s (`string`, `int`, `long`, `double`, `bool`, `datetime`, `bytes`, `collection<T>`, `structured`).
+   - Missing required environment variables emit `VAR008` (`MissingEnvironmentVariable`).
+   - Unparseable or incompatible external values emit `VAR009` (`InvalidEnvironmentValueConversion`).
+4. **Security & Privacy Invariants:**
+   - External environment values are resolved exclusively at runtime and **never** stored inside the package archive (`index.json` or ZIP).
+   - Values are never exposed in plaintext error messages, diagnostics, or telemetry; diagnostics report the variable name and redaction markers (`[REDACTED]`).
+
+### 4. Assignment and Value Propagation
+
+Value propagation between variables, expressions, and node outputs is coordinated deterministically by `AutomationVariableStore`:
+
+- **Dual Contract Implementation:** `AutomationVariableStore` implements both `IServiceVariables` (for service package runtime compatibility) and `IExpressionEvaluationContext` (for expression evaluation).
+- **Type Checking:** All assignments (`TryAssign`, `Set`) evaluate type compatibility via `AutomationTypeCompatibility.Evaluate` (Issue #10) and enforce nullability constraints (`VAR006`).
+- **Expression Propagation:** `PropagateExpressionToVariable` statically type-checks the expression against active variables and outputs via `ExpressionTypeChecker`, evaluates it via `ExpressionEvaluator`, and assigns the result to the destination variable (`VAR013` on incompatibility).
+- **Node Output Propagation:**
+  - `PropagateNodeOutput` records output ports produced by completed nodes into the context (`@<nodeId>.<port>`).
+  - `ScriptOutputDeclaration.AssignToVariable` automatically propagates script node outputs into designated variables.
+  - Graph `variableRead` and `variableWrite` nodes read from and write to variables via port connections.
+- **Loop Iteration Scopes:**
+  - `BeginLoopIterationScope` pushes an isolated local scope frame containing read-only `itemVariable` and `indexVariable` bindings for each iteration, and automatically pops it upon completion.
+
+### 5. Variable Diagnostic Codes Reference
+
+| Code | Symbolic Name | Description |
+| :--- | :--- | :--- |
+| `VAR001` | `InvalidVariableIdentifier` | Variable name is null, empty, whitespace, exceeds 128 characters, or contains invalid characters. |
+| `VAR002` | `DuplicateVariableInScope` | A variable with the same name is declared more than once in the same scope. |
+| `VAR003` | `InvalidVariableScope` | Declared scope is not recognized or not allowed in the enclosing container. |
+| `VAR004` | `UnsupportedVariableType` | Declared type descriptor is unrecognized, malformed, `void`, or standalone `null`. |
+| `VAR005` | `IncompatibleVariableNullability` | Non-nullable variable is initialized with null or missing default value. |
+| `VAR006` | `IncompatibleVariableAssignment` | Assigned value or default value is incompatible with declared type. |
+| `VAR007` | `InvalidEnvironmentIdentifier` | Environment variable name is empty, whitespace, or contains invalid characters. |
+| `VAR008` | `MissingEnvironmentVariable` | Required environment variable is not defined in the host environment. |
+| `VAR009` | `InvalidEnvironmentValueConversion` | External environment value cannot be parsed or converted to declared type. |
+| `VAR010` | `UnresolvedVariableReference` | Referenced variable is not declared in any accessible scope. |
+| `VAR011` | `InaccessibleVariableScope` | Variable reference attempts to access a variable whose scope has already exited. |
+| `VAR012` | `ReadOnlyVariableAssignment` | Attempted assignment to a read-only variable or environment variable. |
+| `VAR013` | `IncompatibleExpressionPropagation` | Expression result type cannot be assigned to target variable. |
+| `VAR014` | `ConflictingVariableDeclaration` | Variable declaration conflicts with or illegally shadows a read-only package variable. |
+| `VAR015` | `CircularVariableDependency` | Circular dependency detected among initial expressions of variable declarations. |
+| `VAR016` | `InvalidInitialExpression` | Initial expression fails syntax or semantic type-check validation. |
+
 ## Service packages are separate from automation ZIPs
 
 An automation ZIP contains the automation definition and its resources. It may declare dependencies on service NuGet packages in `index.json`, but does not normally embed service `.nupkg` files, compiled plugin assemblies, SDK binaries, or NuGet credentials. The SDK package used by a developer to compile a plugin is a build-time authoring dependency; only the service packages required at execution are declared as runtime dependencies.

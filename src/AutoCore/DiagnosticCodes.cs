@@ -185,6 +185,24 @@ public static class DiagnosticCodes
     public const string EvaluationNullReference = "EXP024";
     public const string EvaluationFailed = "EXP025";
     public const string InvalidSerializedExpression = "EXP026";
+
+    // Variables and configuration diagnostics (Issue #4)
+    public const string InvalidVariableIdentifier = "VAR001";
+    public const string DuplicateVariableInScope = "VAR002";
+    public const string InvalidVariableScope = "VAR003";
+    public const string UnsupportedVariableType = "VAR004";
+    public const string MissingRequiredVariableValue = "VAR005";
+    public const string IncompatibleInitialValue = "VAR006";
+    public const string InvalidEnvironmentVariableReference = "VAR007";
+    public const string MissingRequiredEnvironmentVariable = "VAR008";
+    public const string EnvironmentValueConversionFailed = "VAR009";
+    public const string UnresolvedVariableReference = "VAR010";
+    public const string InaccessibleVariableScope = "VAR011";
+    public const string ReadOnlyVariableAssignment = "VAR012";
+    public const string IncompatibleVariableAssignment = "VAR013";
+    public const string InvalidInitialExpression = "VAR014";
+    public const string CircularVariableInitialization = "VAR015";
+    public const string ConflictingVariableDeclaration = "VAR016";
 }
 
 

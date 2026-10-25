@@ -47,11 +47,11 @@ public sealed class AutomationManifestValidator : IAutomationManifestValidator
         // 5. Dependencies
         ValidateDependencies(manifest.Dependencies, options, result);
 
-        // 6. Variables
-        ValidateVariables(manifest.Variables, options, result);
-
-        // 7. Environment variables
+        // 6. Environment variables
         ValidateEnvironment(manifest.Environment, options, result);
+
+        // 7. Variables
+        ValidateVariables(manifest.Variables, manifest.Environment, options, result);
 
         // 8. Secrets (and check for forbidden secret values)
         ValidateSecrets(manifest.Secrets, options, result);
@@ -430,40 +430,27 @@ public sealed class AutomationManifestValidator : IAutomationManifestValidator
 
     private static void ValidateVariables(
         IReadOnlyList<AutomationVariableDeclaration>? variables,
+        IReadOnlyList<AutomationEnvironmentVariableDeclaration>? environment,
         ManifestValidationOptions options,
         PackageValidationResult result)
     {
         if (variables == null || variables.Count == 0) return;
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var v in variables)
-        {
-            if (string.IsNullOrWhiteSpace(v.Name) || !IdentifierRegex.IsMatch(v.Name))
+        AutomationVariableValidator.ValidateVariableDeclarationsInto(
+            variables,
+            result,
+            new VariableValidationOptions
             {
-                result.AddError(
-                    DiagnosticCodes.InvalidVariableDeclaration,
-                    $"Variable name '{v.Name}' is invalid. Variable names must be valid identifiers starting with a letter or underscore.",
-                    v.Name);
-                continue;
-            }
-
-            if (!seen.Add(v.Name))
-            {
-                result.AddError(
-                    DiagnosticCodes.DuplicateVariableDeclaration,
-                    $"Duplicate variable declaration '{v.Name}'.",
-                    v.Name);
-            }
-
-            if (string.IsNullOrWhiteSpace(v.Type) || !options.SupportedVariableTypes.Contains(v.Type))
-            {
-                result.AddError(
-                    DiagnosticCodes.InvalidVariableDeclaration,
-                    $"Variable '{v.Name}' declares unsupported type '{v.Type}'.",
-                    v.Name);
-            }
-        }
+                ContainerScope = VariableScope.Package,
+                SourcePath = options.SourcePath,
+                TypeRegistry = options.TypeRegistry,
+                RequireRegisteredCustomTypes = options.RequireRegisteredCustomTypes,
+                DeclaredEnvironmentVariables = environment,
+                RequireDeclaredEnvironmentVariables = options.RequireDeclaredEnvironmentVariables || (environment != null && environment.Count > 0),
+                CustomAllowedTypeAliases = options.SupportedVariableTypes,
+                LegacyInvalidDeclarationCode = DiagnosticCodes.InvalidVariableDeclaration,
+                LegacyDuplicateDeclarationCode = DiagnosticCodes.DuplicateVariableDeclaration
+            });
     }
 
     private static void ValidateEnvironment(
@@ -473,27 +460,11 @@ public sealed class AutomationManifestValidator : IAutomationManifestValidator
     {
         if (environment == null || environment.Count == 0) return;
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var env in environment)
-        {
-            if (string.IsNullOrWhiteSpace(env.Name) || !IdentifierRegex.IsMatch(env.Name))
-            {
-                result.AddError(
-                    DiagnosticCodes.InvalidEnvironmentDeclaration,
-                    $"Environment variable name '{env.Name}' is invalid. Must be a valid identifier.",
-                    env.Name);
-                continue;
-            }
-
-            if (!seen.Add(env.Name))
-            {
-                result.AddError(
-                    DiagnosticCodes.DuplicateEnvironmentDeclaration,
-                    $"Duplicate environment variable declaration '{env.Name}'.",
-                    env.Name);
-            }
-        }
+        AutomationVariableValidator.ValidateEnvironmentDeclarationsInto(
+            environment,
+            result,
+            options.SourcePath,
+            emitLegacyManifestCodes: true);
     }
 
     private static void ValidateSecrets(

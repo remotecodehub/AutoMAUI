@@ -35,8 +35,16 @@ public sealed class AutomationScriptValidator : IAutomationScriptValidator
         // 2. Script identity
         ValidateScriptIdentity(script, options, result);
 
-        // 3. Script variables
-        ValidateScriptVariables(script.Variables, options, result);
+        // 3. Script variables and variable references/assignments (Issue #4)
+        AutomationVariableValidator.ValidateScriptVariablesInto(
+            script,
+            result,
+            options.Manifest,
+            options.TypeRegistry,
+            options.RequireDeclaredVariables ?? (options.Manifest != null),
+            options.SourcePath,
+            options.SupportedVariableTypes,
+            emitLegacyScriptCodes: true);
 
         // 4. Secret isolation in metadata
         CheckAdditionalDataForSecretValues(script.AdditionalData, options.SourcePath, result);
@@ -280,44 +288,6 @@ public sealed class AutomationScriptValidator : IAutomationScriptValidator
                 ScriptDiagnosticCodes.InvalidScriptIdentity,
                 $"Script identifier '{script.Id}' is invalid. Identifier must contain only letters, numbers, underscores, hyphens, and dots.",
                 script.Id);
-        }
-    }
-
-    private static void ValidateScriptVariables(
-        IReadOnlyList<AutomationVariableDeclaration>? variables,
-        ScriptValidationOptions options,
-        PackageValidationResult result)
-    {
-        if (variables == null || variables.Count == 0) return;
-
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var v in variables)
-        {
-            if (string.IsNullOrWhiteSpace(v.Name) || !IdentifierRegex.IsMatch(v.Name))
-            {
-                result.AddError(
-                    ScriptDiagnosticCodes.InvalidScriptVariable,
-                    $"Script variable name '{v.Name}' is invalid. Must be a valid identifier.",
-                    v.Name);
-                continue;
-            }
-
-            if (!seen.Add(v.Name))
-            {
-                result.AddError(
-                    ScriptDiagnosticCodes.DuplicateScriptVariable,
-                    $"Duplicate script variable declaration '{v.Name}'.",
-                    v.Name);
-            }
-
-            if (string.IsNullOrWhiteSpace(v.Type) || !options.SupportedVariableTypes.Contains(v.Type))
-            {
-                result.AddError(
-                    ScriptDiagnosticCodes.InvalidScriptVariable,
-                    $"Script variable '{v.Name}' declares unsupported type '{v.Type}'.",
-                    v.Name);
-            }
         }
     }
 

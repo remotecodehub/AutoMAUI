@@ -73,6 +73,12 @@ public sealed record AutomationGraphDocument
     /// </summary>
     public string? EntrypointNodeId { get; init; }
 
+    /// <summary>
+    /// Optional workflow-scoped automation variables declared within the scope of this graph document.
+    /// </summary>
+    [JsonConverter(typeof(AutomationVariablesConverter))]
+    public IReadOnlyList<AutomationVariableDeclaration>? Variables { get; init; }
+
     // -----------------------------------------------------------------
     // Graph structure
     // -----------------------------------------------------------------

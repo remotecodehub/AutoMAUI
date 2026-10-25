@@ -58,5 +58,20 @@ public sealed class ManifestValidationOptions
     /// Source path or name used in diagnostic messages. Default is "index.json".
     /// </summary>
     public string SourcePath { get; init; } = "index.json";
+
+    /// <summary>
+    /// Optional type registry for validating custom structured variable types.
+    /// </summary>
+    public AutomationTypeRegistry? TypeRegistry { get; init; }
+
+    /// <summary>
+    /// Whether custom structured <c>service/...</c> variable types must be registered in <see cref="TypeRegistry"/>.
+    /// </summary>
+    public bool RequireRegisteredCustomTypes { get; init; }
+
+    /// <summary>
+    /// Whether variable <c>environmentVariable</c> references must be declared in the manifest's <c>environment</c> section.
+    /// </summary>
+    public bool RequireDeclaredEnvironmentVariables { get; init; }
 }
 

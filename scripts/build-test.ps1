@@ -307,6 +307,11 @@ try {
     $failed = 0
     $skipped = 0
 
+    $issue4Total = 0
+    $issue4Passed = 0
+    $issue4Failed = 0
+    $issue4Skipped = 0
+
     foreach ($trxFile in $trxFiles) {
         [xml]$trxXml = Get-Content $trxFile.FullName
         $counters = $trxXml.TestRun.ResultSummary.Counters
@@ -314,7 +319,23 @@ try {
         $passed += [int]$counters.passed
         $failed += [int]$counters.failed
         if ($counters.skipped) { $skipped += [int]$counters.skipped }
+
+        $unitResults = @($trxXml.TestRun.Results.UnitTestResult)
+        foreach ($res in $unitResults) {
+            if ($res.testName -match "AutoSerialization\.Tests\.Variable[A-Za-z]+Tests") {
+                $issue4Total++
+                if ($res.outcome -eq "Passed") {
+                    $issue4Passed++
+                } elseif ($res.outcome -eq "Failed") {
+                    $issue4Failed++
+                } else {
+                    $issue4Skipped++
+                }
+            }
+        }
     }
+
+    $issue4Status = if ($issue4Total -gt 0 -and $issue4Failed -eq 0) { "PASS" } else { "FAIL" }
 
     # 12. Print structured summary to console
     Write-Host ""
@@ -322,6 +343,7 @@ try {
     Write-Host "                   TEST & COVERAGE SUMMARY                " -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Green
     Write-Host " Tests executed  : $totalTests (Passed: $passed, Failed: $failed, Skipped: $skipped)" -ForegroundColor $(if ([int]$failed -eq 0) { "Green" } else { "Red" })
+    Write-Host " Issue #4 Tests  : $issue4Total (Passed: $issue4Passed, Failed: $issue4Failed, Skipped: $issue4Skipped) [$issue4Status]" -ForegroundColor $(if ($issue4Status -eq "PASS") { "Green" } else { "Red" })
     Write-Host " Template Valid  : AutoPackages.ServiceStarter (installed, created, restored, built, packed)" -ForegroundColor Green
     Write-Host (" TRX Reports     : {0} file(s) found" -f $trxFiles.Count)
     Write-Host " Cobertura XML   : $($coverageFiles[0].FullName)"
@@ -344,6 +366,22 @@ try {
     if ($testExitCode -ne 0) {
         Write-Error "Test execution completed with failures (exit code $testExitCode)."
         exit $testExitCode
+    }
+
+    if ($issue4Failed -gt 0) {
+        Write-Error "Issue #4 Variable tests failed: $issue4Failed failure(s) detected."
+        exit 1
+    }
+
+    if ($env:GITHUB_STEP_SUMMARY -and (Test-Path $env:GITHUB_STEP_SUMMARY)) {
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`n### Issue #4 — Variables & Configuration Metrics`n"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Metric | Count | Status |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| :--- | ---: | :--- |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Total Variable Tests | $issue4Total | - |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Passed | $issue4Passed | $(if ($issue4Total -gt 0 -and $issue4Passed -eq $issue4Total) { 'PASS' } else { 'FAIL' }) |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Failed | $issue4Failed | $(if ($issue4Failed -eq 0) { 'PASS' } else { 'FAIL' }) |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Skipped | $issue4Skipped | - |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| **Issue #4 Quality Gate** | **$issue4Total executed** | **$issue4Status** |"
     }
 
     if (-not $gatePassed) {

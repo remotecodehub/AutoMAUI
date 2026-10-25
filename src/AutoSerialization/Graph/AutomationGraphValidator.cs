@@ -40,6 +40,43 @@ public sealed class AutomationGraphValidator : IAutomationGraphValidator
         // 2. Graph identity
         ValidateGraphIdentity(graph, options, result);
 
+        // 2b. Variable declarations, scopes, environment bindings, and cross-document checks (Issue #4)
+        bool hasVariableContext = graph.Variables != null || options.Manifest != null || options.RequireDeclaredVariables == true;
+        var effectiveOptions = options;
+        if (hasVariableContext && options.TypeRegistry == null)
+        {
+            effectiveOptions = new GraphValidationOptions
+            {
+                SourcePath = options.SourcePath,
+                ValidateFormatVersion = options.ValidateFormatVersion,
+                SupportedFormatVersions = options.SupportedFormatVersions,
+                Migrators = options.Migrators,
+                RequireNodes = options.RequireNodes,
+                RequireEntrypointNode = options.RequireEntrypointNode,
+                AllowedNodeKinds = options.AllowedNodeKinds,
+                AllowUnknownNodeKinds = options.AllowUnknownNodeKinds,
+                ValidateEdgePorts = options.ValidateEdgePorts,
+                ValidateTypes = options.ValidateTypes,
+                TypeRegistry = new AutomationTypeRegistry(),
+                RequireRegisteredServiceMetadata = options.RequireRegisteredServiceMetadata,
+                RequireRegisteredCustomTypes = options.RequireRegisteredCustomTypes,
+                ValidateExpressions = options.ValidateExpressions,
+                RequireDeclaredVariablesInExpressions = options.RequireDeclaredVariablesInExpressions ?? (options.Manifest != null || options.RequireDeclaredVariables == true ? true : false),
+                Manifest = options.Manifest,
+                RequireDeclaredVariables = options.RequireDeclaredVariables
+            };
+        }
+
+        AutomationVariableValidator.ValidateGraphVariablesInto(
+            graph,
+            result,
+            effectiveOptions.Manifest,
+            effectiveOptions.TypeRegistry,
+            effectiveOptions.RequireDeclaredVariables ?? (effectiveOptions.Manifest != null),
+            effectiveOptions.SourcePath ?? "automation/graph.json");
+
+        options = effectiveOptions;
+
         // 3. Nodes collection
         if (graph.Nodes == null || graph.Nodes.Count == 0)
         {
