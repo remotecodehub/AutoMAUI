@@ -5,7 +5,7 @@
     {
       "id": "automation-zip",
       "title": "Automation zip",
-      "description": "Define the portable ZIP package that represents a versioned automation workspace."
+      "description": "Define the portable ZIP artifact for export and execution; canonical automation data is stored through providers, and versioning is deferred."
     },
     {
       "id": "index-json",
