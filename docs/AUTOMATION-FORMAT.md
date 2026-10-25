@@ -1200,6 +1200,95 @@ Value propagation between variables, expressions, and node outputs is coordinate
 | `VAR015` | `CircularVariableDependency` | Circular dependency detected among initial expressions of variable declarations. |
 | `VAR016` | `InvalidInitialExpression` | Initial expression fails syntax or semantic type-check validation. |
 
+## Secrets Specification (Issue #5)
+
+AutoMAUI provides a provider-independent, secure, and masked secret declaration and runtime resolution model across manifests (`index.json`), scripts (`script.json`), and graphs (`graph.json`). It enforces strict security boundaries to prevent secret values, credentials, or provider configuration from being stored in automation artifacts or leaked into diagnostics, logs, or reports.
+
+### 1. Secret Declarations
+
+Secrets required by an automation are declared in `index.json` under the `secrets` array:
+
+```json
+{
+  "secrets": [
+    {
+      "name": "ErpApiKey",
+      "reference": "vault/erp/api-key",
+      "required": true,
+      "description": "API Key used to authenticate with the ERP"
+    }
+  ]
+}
+```
+
+#### Declaration Fields
+
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `name` | string | **Yes** | Logical secret identifier (letter/underscore followed by letters/digits/underscores, max 128 characters). Emits `PKG080` if invalid. |
+| `reference` | string | No | External secret reference string parsed by `SecretReference`. Defaults to `name` if omitted. |
+| `required` | boolean | No | When `true` (default), the secret must resolve at runtime, or resolution reports `SEC008` (`RequiredSecretMissing`) alongside the specific failure diagnostic. |
+| `description` | string | No | Optional human-readable description. |
+
+#### Forbidden Fields and Security Rules
+
+Manifests must **never** store resolved secrets or provider authentication credentials. Any declaration containing:
+- `value`
+- `secretValue`
+- `password`
+- `token`
+- `apiKey`
+- `credential`
+
+is strictly rejected by `AutomationManifestValidator` with `PKG082: SecretValueNotAllowed`.
+
+### 2. Secret Reference Syntax
+
+`SecretReference` provides a uniform, provider-independent model for addressing secrets across different backends. The reference format supports URI and path conventions:
+
+| Format | Example | Provider / Scheme | Path | Key / Field |
+| :--- | :--- | :--- | :--- | :--- |
+| **URI with Fragment** | `vault://secret/erp#api-key` | `vault` | `secret/erp` | `api-key` |
+| **URI without Fragment** | `vault://secret/erp/api-key` | `vault` | `secret/erp/api-key` | *(inferred leaf: `api-key`)* |
+| **Prefix with Fragment** | `vault/secret/erp#api-key` | `vault` | `secret/erp` | `api-key` |
+| **Prefix with Slashes** | `vault/erp/api-key` | `vault` | `erp/api-key` | *(inferred leaf: `api-key`)* |
+| **Scheme Colon** | `vault:erp/api-key` | `vault` | `erp/api-key` | *(inferred leaf: `api-key`)* |
+| **Plain Path / Default Provider** | `erp/api-key` | `null` *(default provider)* | `erp/api-key` | *(inferred leaf: `api-key`)* |
+
+When the provider or scheme is omitted, resolution falls back to the default provider registered in `ISecretProviderRegistry`.
+
+### 3. HashiCorp Vault Provider
+
+HashiCorp Vault is the initial concrete provider implementation:
+- **Engine Support:** Supports Vault KV Version 2 (default, paths under `v1/{mount}/data/{path}`) and KV Version 1 (paths under `v1/{mount}/{path}`).
+- **Key Extraction:** If a fragment `#field` is specified, the exact JSON field is returned. If no fragment is specified, the provider checks the leaf segment of the path, or extracts the single key if only one secret key is present in the object.
+- **Provider Configuration:** Configured externally via `HashicorpVaultConfiguration` (environment variables `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_ENGINE_VERSION`, `VAULT_DEFAULT_MOUNT`, etc.). Credentials and tokens are **never** stored inside the package.
+
+### 4. Masking and Log Redaction
+
+AutoMAUI guarantees automated secret redaction across the platform:
+- `ISecretMasker` / `SecretMasker`: Every resolved secret value and sensitive provider token (length >= 3 characters) is automatically registered with the masking engine.
+- Substrings matching registered secrets are replaced with `***` (longer secrets match first).
+- `MaskingServiceLogger`: Intercepts and sanitizes all log messages before emission.
+- `SecretResolutionResult.ToString()` and `HashicorpVaultConfiguration.ToString()` safely mask sensitive fields.
+- Diagnostics, TRX test results, and CI step summaries never log or expose secret values.
+
+### 5. Secret Diagnostic Codes Reference (`SEC001`–`SEC008`, `PKG080`–`PKG082`)
+
+| Code | Symbolic Name | Description |
+| :--- | :--- | :--- |
+| `SEC001` | `SecretNotFound` | The requested secret path or key was not found in the secret store, or the secret is not declared in the automation manifest. |
+| `SEC002` | `SecretProviderUnavailable` | The secret store/provider could not be reached (network error, connection timeout). |
+| `SEC003` | `SecretAuthenticationFailed` | Provider authentication or authorization failed (invalid or expired token, HTTP 401/403). |
+| `SEC004` | `InvalidSecretReference` | Secret name or reference is empty, malformed, or ambiguous (e.g. multiple keys without `#key`). |
+| `SEC005` | `SecretProviderConfigurationInvalid` | The secret provider configuration is invalid or missing required parameters (e.g. no authentication token). |
+| `SEC006` | `SecretResolutionFailed` | General resolution failure: unexpected provider error, unexpected HTTP status, or a provider exception. Raw provider exception messages are never included; only the provider name and exception category are reported. |
+| `SEC007` | `SecretProviderNotFound` | No secret provider is registered for the reference's provider hint and no default provider is available. |
+| `SEC008` | `RequiredSecretMissing` | A secret declared as `required` could not be resolved. Emitted in addition to the specific failure diagnostic. |
+| `PKG080` | `InvalidSecretDeclaration` | Secret declaration name is empty, whitespace, exceeds 128 chars, or contains invalid characters. |
+| `PKG081` | `DuplicateSecretDeclaration` | Secret name is declared more than once in the manifest. |
+| `PKG082` | `SecretValueNotAllowed` | Manifest secret declaration or property contains an illegal secret value, password, or token. |
+
 ## Service packages are separate from automation ZIPs
 
 An automation ZIP contains the automation definition and its resources. It may declare dependencies on service NuGet packages in `index.json`, but does not normally embed service `.nupkg` files, compiled plugin assemblies, SDK binaries, or NuGet credentials. The SDK package used by a developer to compile a plugin is a build-time authoring dependency; only the service packages required at execution are declared as runtime dependencies.

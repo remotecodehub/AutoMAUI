@@ -63,6 +63,12 @@ jobs:
           dotnet build samples/SampleTextService/SampleTextService.csproj --configuration Release --no-restore
           if ($LASTEXITCODE -ne 0) { throw "SampleTextService build failed with exit code $LASTEXITCODE" }
 
+      - name: Pull HashiCorp Vault Docker image
+        shell: pwsh
+        run: |
+          docker pull hashicorp/vault:latest
+          if ($LASTEXITCODE -ne 0) { throw "Failed to pull hashicorp/vault:latest Docker image with exit code $LASTEXITCODE" }
+
       - name: Run automated tests (Release)
         shell: pwsh
         run: |
@@ -242,14 +248,17 @@ jobs:
               $totalTests += [int]$counters.total
               $passedTests += [int]$counters.passed
               $failedTests += [int]$counters.failed
-              if ($counters.skipped) { $skippedTests += [int]$counters.skipped }              
+              if ($counters.skipped) { $skippedTests += [int]$counters.skipped }
+
+              $unitResults = @($trxXml.TestRun.Results.UnitTestResult)
           }
+
     
           Add-Content -Path $summaryFile -Value "`n## Test and coverage artifacts`n"
           Add-Content -Path $summaryFile -Value "- Tests executed: $totalTests (Passed: $passedTests, Failed: $failedTests, Skipped: $skippedTests)"
           Add-Content -Path $summaryFile -Value "- TRX files found: $($trxFiles.Count)"
           Add-Content -Path $summaryFile -Value "- Cobertura files found: $($coverageFiles.Count)"
-          
+
           $exactLinePct = 0.0
           $exactBranchPct = 0.0
           $exactMethodPct = 0.0
@@ -515,6 +524,13 @@ jobs:
           if ($exactMethodPct -lt $minMethodCoverage) {
               $failures.Add("Method coverage below minimum threshold: actual $displayMethodPct% < required $minMethodCoverage%")
           }
+
+          $trxFiles = @(Get-ChildItem -Path $resultsDir -Filter '*.trx' -File -Recurse -ErrorAction SilentlyContinue)
+          foreach ($trxFile in $trxFiles) {
+              [xml]$trxXml = Get-Content $trxFile.FullName
+              $unitResults = @($trxXml.TestRun.Results.UnitTestResult)
+          }
+          
 
           if ($failures.Count -gt 0) {
               foreach ($f in $failures) {

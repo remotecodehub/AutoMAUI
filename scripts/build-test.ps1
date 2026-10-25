@@ -65,6 +65,18 @@ try {
         exit $LASTEXITCODE
     }
 
+    # 5.5 Pull HashiCorp Vault Docker image if Docker is running
+    try {
+        $null = docker info 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "==> Ensuring hashicorp/vault:latest Docker image is available..." -ForegroundColor Cyan
+            docker pull hashicorp/vault:latest | Out-Null
+        }
+    }
+    catch {
+        # Non-fatal if Docker is not available in local dev environment
+    }
+
     # 6. Run tests with TRX and Cobertura coverage
     Write-Host "==> Running automated tests ($Configuration)..." -ForegroundColor Cyan
     $testExitCode = 0
@@ -312,6 +324,11 @@ try {
     $issue4Failed = 0
     $issue4Skipped = 0
 
+    $issue5Total = 0
+    $issue5Passed = 0
+    $issue5Failed = 0
+    $issue5Skipped = 0
+
     foreach ($trxFile in $trxFiles) {
         [xml]$trxXml = Get-Content $trxFile.FullName
         $counters = $trxXml.TestRun.ResultSummary.Counters
@@ -332,10 +349,22 @@ try {
                     $issue4Skipped++
                 }
             }
+
+            if ($res.testName -match "AutoSerialization\.Tests\.(Secret[A-Za-z]+Tests|HashicorpVault[A-Za-z]+Tests)") {
+                $issue5Total++
+                if ($res.outcome -eq "Passed") {
+                    $issue5Passed++
+                } elseif ($res.outcome -eq "Failed") {
+                    $issue5Failed++
+                } else {
+                    $issue5Skipped++
+                }
+            }
         }
     }
 
     $issue4Status = if ($issue4Total -gt 0 -and $issue4Failed -eq 0) { "PASS" } else { "FAIL" }
+    $issue5Status = if ($issue5Total -gt 0 -and $issue5Failed -eq 0) { "PASS" } else { "FAIL" }
 
     # 12. Print structured summary to console
     Write-Host ""
@@ -344,6 +373,7 @@ try {
     Write-Host "==========================================================" -ForegroundColor Green
     Write-Host " Tests executed  : $totalTests (Passed: $passed, Failed: $failed, Skipped: $skipped)" -ForegroundColor $(if ([int]$failed -eq 0) { "Green" } else { "Red" })
     Write-Host " Issue #4 Tests  : $issue4Total (Passed: $issue4Passed, Failed: $issue4Failed, Skipped: $issue4Skipped) [$issue4Status]" -ForegroundColor $(if ($issue4Status -eq "PASS") { "Green" } else { "Red" })
+    Write-Host " Issue #5 Tests  : $issue5Total (Passed: $issue5Passed, Failed: $issue5Failed, Skipped: $issue5Skipped) [$issue5Status]" -ForegroundColor $(if ($issue5Status -eq "PASS") { "Green" } else { "Red" })
     Write-Host " Template Valid  : AutoPackages.ServiceStarter (installed, created, restored, built, packed)" -ForegroundColor Green
     Write-Host (" TRX Reports     : {0} file(s) found" -f $trxFiles.Count)
     Write-Host " Cobertura XML   : $($coverageFiles[0].FullName)"
@@ -373,6 +403,11 @@ try {
         exit 1
     }
 
+    if ($issue5Failed -gt 0) {
+        Write-Error "Issue #5 Secret tests failed: $issue5Failed failure(s) detected."
+        exit 1
+    }
+
     if ($env:GITHUB_STEP_SUMMARY -and (Test-Path $env:GITHUB_STEP_SUMMARY)) {
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`n### Issue #4 — Variables & Configuration Metrics`n"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Metric | Count | Status |"
@@ -382,6 +417,15 @@ try {
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Failed | $issue4Failed | $(if ($issue4Failed -eq 0) { 'PASS' } else { 'FAIL' }) |"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Skipped | $issue4Skipped | - |"
         Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| **Issue #4 Quality Gate** | **$issue4Total executed** | **$issue4Status** |"
+
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`n### Issue #5 — Secrets & HashiCorp Vault Metrics`n"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Metric | Count | Status |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| :--- | ---: | :--- |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Total Secret Tests | $issue5Total | - |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Passed | $issue5Passed | $(if ($issue5Total -gt 0 -and $issue5Passed -eq $issue5Total) { 'PASS' } else { 'FAIL' }) |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Failed | $issue5Failed | $(if ($issue5Failed -eq 0) { 'PASS' } else { 'FAIL' }) |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| Skipped | $issue5Skipped | - |"
+        Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "| **Issue #5 Quality Gate** | **$issue5Total executed** | **$issue5Status** |"
     }
 
     if (-not $gatePassed) {
