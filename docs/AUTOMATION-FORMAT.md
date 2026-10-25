@@ -244,8 +244,8 @@ When `PackageBuildOptions.Deterministic` is enabled (the default):
 - Archive entries are sorted ordinally by normalized relative path (`StringComparer.Ordinal`).
 - Entry modification timestamps are normalized to a constant UTC timestamp (`2026-01-01T00:00:00Z`).
 - Consistent compression levels (`CompressionLevel.Optimal`) are applied.
-- Excluded workspace patterns (such as `.git/`, `bin/`, `obj/`, `.vs/`) are omitted automatically.
-- Identical workspace contents yield byte-for-byte identical ZIP archives.
+- Provider-backed package entries are normalized and sorted by package-relative path; filesystem exclusion patterns are not part of canonical storage.
+- Identical canonical manifest, definition and asset bytes/metadata yield byte-for-byte identical ZIP archives.
 
 ## Safe Extraction Behavior
 
@@ -337,8 +337,8 @@ A consumer may define non-contiguous supported versions (for example, supporting
 ### Validation Pipeline Integration
 
 - **Pre-execution Validation:** Format validation occurs before any automation execution, script evaluation, or plugin loading.
-- **Unified Rules:** Archive ZIPs and workspace directories use the exact same validation logic via `AutomationPackageValidator`.
-- **Builder Protection:** `AutomationPackageBuilder` validates workspace directories before creating ZIP archives when `ValidateBeforeBuilding` is enabled (the default), preventing creation of invalid packages.
+- **Unified Rules:** ZIP archives and provider-backed automation records must follow the same semantic validation rules. Filesystem-workspace validation overloads are transitional implementation details and must not become a storage requirement.
+- **Builder Protection:** The storage-backed package builder validates the manifest, definitions and asset references through provider contracts before emitting ZIP bytes. The existing filesystem-workspace overload is transitional and must not be required by Issue #6.
 - **Inspection Separation:** `AutomationPackageReader` inspects raw metadata and extracts `formatVersion` without executing, modifying, or validating the package.
 
 ### Migration Architecture
@@ -463,8 +463,8 @@ Manifest entrypoints declare scripts using `kind = "script"`:
 }
 ```
 
-- When validated against a workspace or ZIP archive, `path` is verified for path safety and file existence (`PKG058`, `PKG059`).
-- `AutomationPackageService.LoadScriptFromArchiveAsync` and `LoadScriptFromWorkspaceAsync` resolve, validate, and deserialize the referenced script.
+- When validated against a ZIP archive or provider-backed definition, `path` is checked for package-relative path safety and the referenced definition is verified through the appropriate archive/provider (`PKG058`, `PKG059`).
+- Archive loading resolves, validates, and deserializes the referenced script. Any remaining `LoadScriptFromWorkspaceAsync` API is a legacy filesystem adapter and must not be required by the storage-backed path.
 - Package validation with `PackageValidationOptions.ValidateScriptDocuments = true` automatically validates the script content.
 
 ### Security and Isolation
@@ -747,7 +747,7 @@ Manifest entrypoints declare graph workflows using `kind = "graph"`:
 ```
 
 - When validated against a workspace or ZIP archive, `path` is verified for path safety and existence (`PKG058`, `PKG059`).
-- `AutomationPackageService.LoadGraphFromArchiveAsync` and `LoadGraphFromWorkspaceAsync` resolve, validate, and deserialize the referenced graph document.
+- Archive loading resolves, validates, and deserializes the referenced graph document. Any remaining `LoadGraphFromWorkspaceAsync` API is a legacy filesystem adapter and must not be required by the storage-backed path.
 - Package validation with `PackageValidationOptions.ValidateGraphDocuments = true` automatically validates the graph content.
 
 ### Security and Boundaries
