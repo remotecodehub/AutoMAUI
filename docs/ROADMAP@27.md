@@ -24,9 +24,9 @@
 - [ ] No business logic embedded in command handlers when it belongs in reusable services/libraries.
 ## Command inventory
 ## `new` behavior
-- [ ] `new automation` creates a minimal valid workspace using the existing format and serializers.
-- [ ] Define target-directory, naming and overwrite/collision behavior.
-- [ ] Generated workspaces must validate and be reopenable/packageable.
+- [ ] `new automation` creates a minimal valid logical project through the storage contracts, using the existing format and serializers; it must not create a persistent filesystem workspace.
+- [ ] Define project identity, naming, collision behavior and explicit output-path behavior only for exported artifacts.
+- [ ] Provider-backed projects must validate, be reopenable by stable project/automation ID, and be packageable on demand.
 - [ ] Do not generate a second service-template system.
 - [ ] If service creation is exposed, reuse the existing `AutoPackages.ServiceStarter` / `autosharp-service` template rather than duplicating its files or semantics.
 ## Validation, inspection and build
@@ -46,7 +46,7 @@
 - [ ] Do not introduce runtime execution semantics or a runtime project.
 ## Testing
 - [ ] Unit tests for command tree construction, parsing, argument/option validation, dispatch, diagnostics, cancellation and exit codes.
-- [ ] Temporary-directory tests for project generation, validation, inspection and package creation, including collision/overwrite and malformed-input cases.
+- [ ] Storage-contract tests for project creation, validation, inspection and package generation, plus temporary-directory tests only for explicit ZIP/artifact output, collision/overwrite and malformed-input cases.
 - [ ] Public process-level integration tests covering exit codes and stdout/stderr where practical.
 - [ ] Security/isolation tests proving inspection and validation do not execute plugin code, unexpectedly access the network, or restore packages.
 - [ ] Tests for secret redaction and package path safety.
@@ -62,8 +62,8 @@
 ## Acceptance criteria
 - [ ] A .NET 10 `AutoSharp` executable is part of `AutoMAUI.slnx` and builds in Release under the existing CI environment.
 - [ ] All commands use `System.CommandLine`, with the selected compatible package version documented.
-- [ ] Help/version, initial workspace creation, validation, supported inspection and deterministic package build work without #13.
-- [ ] Generated workspaces pass existing validation and can be saved, reopened and packaged.
+- [ ] Help/version, initial provider-backed project creation, validation, supported inspection and deterministic on-demand ZIP generation work without #13.
+- [ ] Provider-backed projects pass existing validation and can be reopened by ID and packaged without a persistent host workspace.
 - [ ] The final command inventory explicitly identifies implemented, deferred and excluded commands and their dependencies.
 - [ ] Inspection and validation never execute plugin code and never leak secret values.
 - [ ] CLI handlers delegate to existing contracts/services rather than duplicating domain or serialization logic.
@@ -72,3 +72,11 @@
 - [ ] Documentation covers usage, architecture, extension conventions and runtime-deferred work.
 - [ ] Runtime follow-up for #13/#14/#15 is explicitly recorded.
 ## Non-goals
+## Storage architecture constraint (Issue #6)
+
+## Storage invariants
+
+- [ ] Create/open logical projects through provider-backed storage; no persistent workspace directory.
+- [ ] Generate ZIP artifacts on demand from storage providers.
+- [ ] Do not initialize Git or implement history, branches, commits, snapshots, rollback or versioning.
+- [ ] Support local Docker in DEV and configurable local/cloud services in AUTOMATION.
