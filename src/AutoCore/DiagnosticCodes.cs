@@ -52,10 +52,18 @@ public static class DiagnosticCodes
     public const string InvalidEnvironmentDeclaration = "PKG074";
     public const string DuplicateEnvironmentDeclaration = "PKG075";
 
-    // Secrets
+    // Secrets (Issue #2 & Issue #5)
     public const string InvalidSecretDeclaration = "PKG080";
     public const string DuplicateSecretDeclaration = "PKG081";
     public const string SecretValueNotAllowed = "PKG082";
+    public const string SecretNotFound = "SEC001";
+    public const string SecretProviderUnavailable = "SEC002";
+    public const string SecretAuthenticationFailed = "SEC003";
+    public const string InvalidSecretReference = "SEC004";
+    public const string SecretProviderConfigurationInvalid = "SEC005";
+    public const string SecretResolutionFailed = "SEC006";
+    public const string SecretProviderNotFound = "SEC007";
+    public const string RequiredSecretMissing = "SEC008";
 
     // Assets
     public const string InvalidAssetDeclaration = "PKG085";

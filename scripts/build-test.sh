@@ -35,6 +35,12 @@ dotnet pack src/AutoPackages.Abstractions/AutoPackages.Abstractions.csproj --con
 dotnet restore samples/SampleTextService/SampleTextService.csproj --source "$PKG_DIR" --source "https://api.nuget.org/v3/index.json"
 dotnet build samples/SampleTextService/SampleTextService.csproj --configuration "$CONFIGURATION" --no-restore
 
+# 5.5 Pull HashiCorp Vault Docker image if docker is available
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    echo "==> Ensuring hashicorp/vault:latest Docker image is available..."
+    docker pull hashicorp/vault:latest >/dev/null 2>&1 || true
+fi
+
 # 6. Run tests with TRX and Cobertura coverage
 echo "==> Running automated tests ($CONFIGURATION)..."
 dotnet test AutoMAUI.slnx --configuration "$CONFIGURATION" --no-build --verbosity normal --report-trx --results-directory "$RESULTS_DIR" --coverlet --coverlet-output-format cobertura
@@ -46,11 +52,16 @@ if [ "$TRX_COUNT" -eq 0 ]; then
     exit 1
 fi
 
-# 7.1 Parse Issue #4 specific test metrics from TRX
+# 7.1 Parse Issue #4 and Issue #5 specific test metrics from TRX
 ISSUE4_TOTAL=0
 ISSUE4_PASSED=0
 ISSUE4_FAILED=0
 ISSUE4_SKIPPED=0
+
+ISSUE5_TOTAL=0
+ISSUE5_PASSED=0
+ISSUE5_FAILED=0
+ISSUE5_SKIPPED=0
 
 for trx in $(find "$RESULTS_DIR" -maxdepth 1 -name "*.trx"); do
     while IFS='|' read -r test_name outcome; do
@@ -65,6 +76,16 @@ for trx in $(find "$RESULTS_DIR" -maxdepth 1 -name "*.trx"); do
                 ISSUE4_SKIPPED=$((ISSUE4_SKIPPED + 1))
             fi
         fi
+        if echo "$test_name" | grep -E -q "AutoSerialization\.Tests\.(Secret[A-Za-z]+Tests|HashicorpVault[A-Za-z]+Tests)"; then
+            ISSUE5_TOTAL=$((ISSUE5_TOTAL + 1))
+            if [ "$outcome" = "Passed" ]; then
+                ISSUE5_PASSED=$((ISSUE5_PASSED + 1))
+            elif [ "$outcome" = "Failed" ]; then
+                ISSUE5_FAILED=$((ISSUE5_FAILED + 1))
+            else
+                ISSUE5_SKIPPED=$((ISSUE5_SKIPPED + 1))
+            fi
+        fi
     done < <(grep -oE '<UnitTestResult [^>]+>' "$trx" | awk '
         match($0, /testName="([^"]+)"/, tn) && match($0, /outcome="([^"]+)"/, oc) {
             print tn[1] "|" oc[1]
@@ -75,6 +96,11 @@ done
 ISSUE4_STATUS="FAIL"
 if [ "$ISSUE4_TOTAL" -gt 0 ] && [ "$ISSUE4_FAILED" -eq 0 ]; then
     ISSUE4_STATUS="PASS"
+fi
+
+ISSUE5_STATUS="FAIL"
+if [ "$ISSUE5_TOTAL" -gt 0 ] && [ "$ISSUE5_FAILED" -eq 0 ]; then
+    ISSUE5_STATUS="PASS"
 fi
 
 COVERAGE_FILES=$(find "$RESULTS_DIR" -maxdepth 1 -name "coverage.cobertura*.xml")
@@ -162,6 +188,12 @@ if [ "$ISSUE4_FAILED" -ne 0 ]; then
     GATE_FAILED=1
 fi
 
+echo "==> Issue #5 Secret Tests: Total ${ISSUE5_TOTAL}, Passed ${ISSUE5_PASSED}, Failed ${ISSUE5_FAILED}, Skipped ${ISSUE5_SKIPPED} [${ISSUE5_STATUS}]"
+if [ "$ISSUE5_FAILED" -ne 0 ]; then
+    echo "ERROR: Issue #5 Secret tests failed: ${ISSUE5_FAILED} failure(s) detected." >&2
+    GATE_FAILED=1
+fi
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
     cat <<EOF >> "$GITHUB_STEP_SUMMARY"
 
@@ -173,6 +205,15 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
 | Failed | $ISSUE4_FAILED | $([ "$ISSUE4_FAILED" -eq 0 ] && echo "PASS" || echo "FAIL") |
 | Skipped | $ISSUE4_SKIPPED | - |
 | **Issue #4 Quality Gate** | **$ISSUE4_TOTAL executed** | **$ISSUE4_STATUS** |
+
+### Issue #5 — Secrets & HashiCorp Vault Metrics
+| Metric | Count | Status |
+| :--- | ---: | :--- |
+| Total Secret Tests | $ISSUE5_TOTAL | - |
+| Passed | $ISSUE5_PASSED | $([ "$ISSUE5_TOTAL" -gt 0 ] && [ "$ISSUE5_PASSED" -eq "$ISSUE5_TOTAL" ] && echo "PASS" || echo "FAIL") |
+| Failed | $ISSUE5_FAILED | $([ "$ISSUE5_FAILED" -eq 0 ] && echo "PASS" || echo "FAIL") |
+| Skipped | $ISSUE5_SKIPPED | - |
+| **Issue #5 Quality Gate** | **$ISSUE5_TOTAL executed** | **$ISSUE5_STATUS** |
 EOF
 fi
 
