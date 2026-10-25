@@ -17,7 +17,9 @@ AutoMAUI/
 │   ├── CONCURRENCY-AND-FILESYSTEM-RACES.md
 │   ├── DEVELOPMENT.md
 │   ├── PLUGIN-AUTHORING.md
-│   └── PROJECT-STRUCTURE.md
+│   ├── PROJECT-STRUCTURE.md
+│   ├── ROADMAP.md                 # Issue-order index only
+│   └── ROADMAP@<issue-number>.md  # Per-issue checklist
 ├── samples/
 │   └── SampleTextService/            # [IMPLEMENTED] Separately built sample service plugin
 ├── scripts/
