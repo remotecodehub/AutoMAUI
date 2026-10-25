@@ -40,6 +40,36 @@ AutoMAUI/
     └── AutoSerialization.Tests/      # [IMPLEMENTED] xUnit.v3 unit & integration tests
 ```
 
+## Application data layout and persistence (Issue #6 — Storage)
+
+The following layout is authoritative for local AutoMAUI application data. It is not the source tree of an automation and must not be treated as a workspace:
+
+```text
+$HOME/.automaui/
+├── PROJECTS/
+│   ├── MY_AUTOMATION/
+│   └── ANOTHER/
+├── CONFIGURATION/
+│   ├── .VOL/
+│   └── SECRETS/
+│       └── .VOL/
+├── USERS/
+│   └── .VOL/
+└── ENVIRONMENTS/
+    └── .VOL/
+```
+
+- Project directories are logical identifiers only; do not initialize Git or materialize automation source/assets there.
+- MongoDB and GridFS persist automation metadata and asset bytes through the MongoDB .NET SDK/driver.
+- Configuration, users and environments use relational persistence behind application-owned contracts.
+- Secrets reuse Issue #5's provider abstraction. Dockerized local HashiCorp Vault persists beneath `CONFIGURATION/SECRETS/.VOL`; cloud Vault is configurable.
+- DEV uses local Docker services. AUTOMATION can use local Docker-hosted or cloud endpoints.
+- `.VOL` directories are service-owned container persistence mount points, not general application file stores.
+- ZIPs are generated on demand from storage and are not canonical persistence.
+- Git-based versioning/history is explicitly deferred; do not add repositories, branches, commits, checkouts, snapshots or rollback.
+
+The current file-based `AutomationPackageBuilder` / workspace validation path is a transitional implementation detail, not the target architecture for Issue #6. Storage integration must introduce provider-backed package generation without a persistent project workspace.
+
 ## Component Status and Responsibilities
 
 ### Implemented Components (Issue #1, Issue #2, Issue #3, Issue #7, Issue #9, Issue #10, Issue #11, Issue #16, and Issue #17)
@@ -82,7 +112,7 @@ AutoMAUI/
 - **`AutoPackages` (follow-up in Issue #8)** — NuGet feed integration, service package discovery, cache management, download/restore, and runtime assembly loading lifecycle.
 - **`AutoReporting`** — report renderers for console, Markdown, JSON, and CI-oriented formats.
 - **`AutoSharp`** — CLI host and command parsing; composes the shared projects and exposes validation/execution commands.
-- **`AutoMAUI.*`** — IDE-facing projects (.NET MAUI Blazor Hybrid host, package browser, designer, graph renderer, and repository manager).
+- **`AutoMAUI.*`** — IDE-facing projects (.NET MAUI Blazor Hybrid host, package browser, designer, graph renderer, and project/storage manager).
 
 ## Dependency Direction
 
