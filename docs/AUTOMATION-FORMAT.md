@@ -2,13 +2,13 @@
 
 ## Purpose
 
-An automation is a portable ZIP artifact used as the execution artifact for AutoMAUI and AutoSharp across local environments and CI providers. Its root represents the automation workspace root directly, without an extra enclosing directory.
+An automation is represented by provider-backed canonical data and can be exported/generated as a portable ZIP artifact used by AutoMAUI and AutoSharp across local environments and CI providers. The ZIP root is the package root directly, without an extra enclosing directory; no host workspace is required.
 
 The v0 implementation establishes a validated, deterministic package contract implemented in `AutoSerialization` and backed by shared diagnostic abstractions in `AutoCore`.
 
 ## Package Root Layout
 
-The archive root directly mirrors the automation workspace root:
+The archive has this stable package-root layout, independent of where its canonical data is stored:
 
 ```text
 automation.zip
@@ -23,12 +23,22 @@ automation.zip
 
 ### Mapping Rules
 
-1. **Workspace Root to ZIP Root:** files at the workspace root appear directly at the archive root. For example, `<workspace>/index.json` becomes `index.json` in the ZIP, not `<workspace>/index.json` or `automation/index.json`.
+1. **Canonical Package Root:** provider-backed package documents and asset streams are mapped to package-relative entries. The root manifest is emitted as `index.json`, not nested beneath a workspace directory.
 2. **Required versus Optional Files:**
    - **`index.json`** is strictly mandatory at the package root. Packages missing this file are rejected immediately.
    - **`automation/graph.json`**, **`automation/scripts/`**, **`assets/`**, **`config/`**, and **`README.md`** are optional container elements in v0.
    - Optional directories are never fabricated if they contain no files. Empty directories are not required for package validity.
    - When present, all file paths inside optional directories must satisfy the path normalization and safety rules.
+
+## Storage-backed source and ZIP generation (Issue #6 — Storage)
+
+**The host filesystem is not the canonical automation store.** The `$HOME/.automaui/` layout contains logical project roots and container volume mount points; it is not a collection of checked-out workspaces. Do not initialize Git or persist automation source documents, asset payloads, extracted packages, generated ZIPs, or secret values in project directories. Git-based versioning/history is deferred.
+
+Automation definitions and asset metadata/bytes are read through storage contracts. Asset bytes are stored in MongoDB GridFS using the MongoDB .NET SDK/driver. Configuration, users and environments use relational persistence contracts. Secrets are resolved only through the provider abstraction defined by Issue #5, with local Dockerized Vault or cloud Vault selected by deployment configuration.
+
+The package builder reads the selected automation's definition and referenced assets through those providers and emits the existing portable ZIP structure on demand. The ZIP root remains `index.json` plus package-relative entries such as `automation/graph.json`, scripts and `assets/`. Do not require a persistent workspace directory. Prefer streaming and bounded memory; if a temporary file is unavoidable, it must be short-lived, private, size-limited, and cleaned up on success, failure and cancellation.
+
+Some implementation details below describe the existing filesystem-based builder/extractor and are transitional. They must not be interpreted as permission to reintroduce file-based canonical storage when implementing Issue #6. ZIP import/export and safe extraction remain valid operations when explicitly requested, but are separate from persistence.
 
 ## Root index.json Manifest Contract (Issue #2)
 
@@ -71,7 +81,7 @@ Dependencies declare runtime service packages required by the automation:
 
 - **Supported Entrypoints:** Supported kinds are `"graph"` and `"script"`. Unknown kinds are rejected (`PKG057: UnsupportedEntrypointKind`).
 - **Path Safety:** All entrypoint and asset paths must be safe relative paths within the package boundaries (rejecting `..`, absolute paths, drive letters, and UNC prefixes via `PackagePathHelper`).
-- **Container Verification:** When validated within an archive ZIP or workspace directory, referenced entrypoint and asset files are verified for existence (`PKG059: EntrypointNotFound`, `PKG088: AssetNotFound`).
+- **Container Verification:** When validated within an archive ZIP, referenced entrypoint and asset entries are verified for existence (`PKG059: EntrypointNotFound`, `PKG088: AssetNotFound`). Storage-backed validation must verify referenced definitions/assets through their providers without materializing a persistent workspace.
 
 ### Strict Secrets Isolation
 
