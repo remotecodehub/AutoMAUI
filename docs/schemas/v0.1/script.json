@@ -44,18 +44,22 @@
     },
     "variables": {
       "type": "array",
-      "description": "Local variables declared within this script.",
+      "description": "Workflow-scoped variables declared within this script (Issue #4).",
       "items": {
         "type": "object",
-        "required": ["name", "type"],
+        "required": ["name"],
         "properties": {
           "name": {
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
           },
-          "type": { "type": "string" },
+          "type": { "type": "string", "default": "string" },
+          "scope": { "type": "string", "enum": ["workflow", "script", "local"] },
           "defaultValue": {},
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "initialExpression": { "type": "string" },
           "required": { "type": "boolean" },
+          "readOnly": { "type": "boolean" },
           "description": { "type": "string" }
         }
       }

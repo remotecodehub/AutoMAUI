@@ -310,7 +310,8 @@ public static class ExpressionTypeChecker
             // Support shorthand "<nodeId>.<outputName>" when <nodeId> is a known graph node and not a declared variable
             if (propAccess.Target is VariableReferenceExpression rootIdent &&
                 !TryLookupDeclaredVariable(rootIdent.VariableName, out _) &&
-                _graphNodeMap.ContainsKey(rootIdent.VariableName))
+                (_graphNodeMap.ContainsKey(rootIdent.VariableName) ||
+                 (_options.TypeRegistry is not null && _options.TypeRegistry.HasNodeOutputs(rootIdent.VariableName))))
             {
                 var nodeOutType = ResolveNodeOutput(rootIdent.VariableName, propName);
                 _nodeTypes[rootIdent] = nodeOutType;
@@ -684,8 +685,30 @@ public static class ExpressionTypeChecker
 
         private AutomationTypeDescriptor ResolveNodeOutput(string nodeId, string outputName)
         {
+            if (_options.TypeRegistry is not null &&
+                _options.TypeRegistry.TryGetNodeOutputType(nodeId, outputName, out var registeredOutputType) &&
+                registeredOutputType is not null)
+            {
+                if (registeredOutputType.Kind == AutomationTypeKind.Void)
+                {
+                    AddError(
+                        ExpressionDiagnosticCodes.InvalidSemanticExpression,
+                        $"Output '{outputName}' on node '{nodeId}' has type 'void' and cannot be referenced in an expression.");
+                    return AutomationTypeDescriptor.Unknown(outputName);
+                }
+                return registeredOutputType;
+            }
+
             if (_options.GraphDocument is null)
             {
+                if (_options.TypeRegistry is not null && _options.TypeRegistry.HasNodeOutputs(nodeId))
+                {
+                    AddError(
+                        ExpressionDiagnosticCodes.UnknownOutputReference,
+                        $"Node '{nodeId}' does not declare an output port named '{outputName}'.");
+                    return AutomationTypeDescriptor.Unknown(outputName);
+                }
+
                 if (_requireKnownNodes)
                 {
                     AddError(

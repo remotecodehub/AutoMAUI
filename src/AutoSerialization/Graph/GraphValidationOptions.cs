@@ -102,6 +102,19 @@ public sealed class GraphValidationOptions
     /// <c>true</c> if <see cref="TypeRegistry"/> is provided, and <c>false</c> otherwise.
     /// </summary>
     public bool? RequireDeclaredVariablesInExpressions { get; init; }
+
+    /// <summary>
+    /// Optional root <see cref="AutomationManifest"/> providing package-scoped variable and environment declarations
+    /// for cross-document validation (Issue #4).
+    /// </summary>
+    public AutomationManifest? Manifest { get; init; }
+
+    /// <summary>
+    /// When <c>true</c>, all <c>variableRead</c> and <c>variableWrite</c> nodes must reference variables declared
+    /// in <see cref="AutomationGraphDocument.Variables"/>, <see cref="Manifest"/>, or <see cref="TypeRegistry"/>.
+    /// When <c>null</c> (default), defaults to <c>true</c> when <see cref="Manifest"/> is provided.
+    /// </summary>
+    public bool? RequireDeclaredVariables { get; init; }
 }
 
 

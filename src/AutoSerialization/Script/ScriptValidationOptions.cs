@@ -59,5 +59,22 @@ public sealed class ScriptValidationOptions
     /// Optional callback to check if a referenced service is declared or available in the package.
     /// </summary>
     public Func<string, bool>? ServiceExists { get; init; }
+
+    /// <summary>
+    /// Optional root <see cref="AutomationManifest"/> providing package-scoped variable and environment declarations
+    /// for cross-document validation (Issue #4).
+    /// </summary>
+    public AutomationManifest? Manifest { get; init; }
+
+    /// <summary>
+    /// Optional <see cref="AutomationTypeRegistry"/> for validating variable types, expressions, and custom service types.
+    /// </summary>
+    public AutomationTypeRegistry? TypeRegistry { get; init; }
+
+    /// <summary>
+    /// When <c>true</c>, variable references in node parameters and <c>assignToVariable</c> output declarations
+    /// must resolve to declared variables. Defaults to <c>true</c> when <see cref="Manifest"/> is provided.
+    /// </summary>
+    public bool? RequireDeclaredVariables { get; init; }
 }
 

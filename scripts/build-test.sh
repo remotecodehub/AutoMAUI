@@ -46,6 +46,37 @@ if [ "$TRX_COUNT" -eq 0 ]; then
     exit 1
 fi
 
+# 7.1 Parse Issue #4 specific test metrics from TRX
+ISSUE4_TOTAL=0
+ISSUE4_PASSED=0
+ISSUE4_FAILED=0
+ISSUE4_SKIPPED=0
+
+for trx in $(find "$RESULTS_DIR" -maxdepth 1 -name "*.trx"); do
+    while IFS='|' read -r test_name outcome; do
+        [ -z "$test_name" ] && continue
+        if echo "$test_name" | grep -E -q "AutoSerialization\.Tests\.Variable[A-Za-z]+Tests"; then
+            ISSUE4_TOTAL=$((ISSUE4_TOTAL + 1))
+            if [ "$outcome" = "Passed" ]; then
+                ISSUE4_PASSED=$((ISSUE4_PASSED + 1))
+            elif [ "$outcome" = "Failed" ]; then
+                ISSUE4_FAILED=$((ISSUE4_FAILED + 1))
+            else
+                ISSUE4_SKIPPED=$((ISSUE4_SKIPPED + 1))
+            fi
+        fi
+    done < <(grep -oE '<UnitTestResult [^>]+>' "$trx" | awk '
+        match($0, /testName="([^"]+)"/, tn) && match($0, /outcome="([^"]+)"/, oc) {
+            print tn[1] "|" oc[1]
+        }
+    ')
+done
+
+ISSUE4_STATUS="FAIL"
+if [ "$ISSUE4_TOTAL" -gt 0 ] && [ "$ISSUE4_FAILED" -eq 0 ]; then
+    ISSUE4_STATUS="PASS"
+fi
+
 COVERAGE_FILES=$(find "$RESULTS_DIR" -maxdepth 1 -name "coverage.cobertura*.xml")
 if [ -z "$COVERAGE_FILES" ]; then
     echo "ERROR: Mandatory coverage report (coverage.cobertura*.xml) was not generated under $RESULTS_DIR." >&2
@@ -123,6 +154,26 @@ echo "    AutoPackages.ServiceStarter template validated successfully!"
 # 11. Display summary and enforce Coverage Quality Gate (Lines, Branches, Methods >= 85% overall and per assembly)
 if [ -f "$REPORT_DIR/Summary.txt" ]; then
     cat "$REPORT_DIR/Summary.txt"
+fi
+
+echo "==> Issue #4 Variable Tests: Total ${ISSUE4_TOTAL}, Passed ${ISSUE4_PASSED}, Failed ${ISSUE4_FAILED}, Skipped ${ISSUE4_SKIPPED} [${ISSUE4_STATUS}]"
+if [ "$ISSUE4_FAILED" -ne 0 ]; then
+    echo "ERROR: Issue #4 Variable tests failed: ${ISSUE4_FAILED} failure(s) detected." >&2
+    GATE_FAILED=1
+fi
+
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
+    cat <<EOF >> "$GITHUB_STEP_SUMMARY"
+
+### Issue #4 — Variables & Configuration Metrics
+| Metric | Count | Status |
+| :--- | ---: | :--- |
+| Total Variable Tests | $ISSUE4_TOTAL | - |
+| Passed | $ISSUE4_PASSED | $([ "$ISSUE4_TOTAL" -gt 0 ] && [ "$ISSUE4_PASSED" -eq "$ISSUE4_TOTAL" ] && echo "PASS" || echo "FAIL") |
+| Failed | $ISSUE4_FAILED | $([ "$ISSUE4_FAILED" -eq 0 ] && echo "PASS" || echo "FAIL") |
+| Skipped | $ISSUE4_SKIPPED | - |
+| **Issue #4 Quality Gate** | **$ISSUE4_TOTAL executed** | **$ISSUE4_STATUS** |
+EOF
 fi
 
 LINE_COV_ACTUAL=$(awk '/Line coverage:/ { gsub(/%/, "", $3); print $3; exit }' "$REPORT_DIR/Summary.txt" 2>/dev/null || echo "")

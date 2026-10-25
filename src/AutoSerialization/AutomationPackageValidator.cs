@@ -523,20 +523,34 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                 result.AddDiagnostic(diag);
             }
 
+            AutomationManifest? parsedManifest = null;
+            if ((options.ValidateScriptDocuments || options.ValidateGraphDocuments) && manifestResult.IsValid)
+            {
+                try
+                {
+                    parsedManifest = AutomationManifestSerializer.Deserialize(doc.RootElement.GetRawText());
+                }
+                catch (JsonException)
+                {
+                    parsedManifest = null;
+                }
+            }
+
             if (options.ValidateScriptDocuments && openFileStream != null && manifestResult.IsValid)
             {
-                await ValidateReferencedScriptDocumentsAsync(doc, options, result, openFileStream, cancellationToken);
+                await ValidateReferencedScriptDocumentsAsync(doc, parsedManifest, options, result, openFileStream, cancellationToken);
             }
 
             if (options.ValidateGraphDocuments && openFileStream != null && manifestResult.IsValid)
             {
-                await ValidateReferencedGraphDocumentsAsync(doc, options, result, openFileStream, cancellationToken);
+                await ValidateReferencedGraphDocumentsAsync(doc, parsedManifest, options, result, openFileStream, cancellationToken);
             }
         }
     }
 
     private static async Task ValidateReferencedScriptDocumentsAsync(
         JsonDocument manifestDoc,
+        AutomationManifest? manifest,
         PackageValidationOptions options,
         PackageValidationResult result,
         Func<string, Stream?> openFileStream,
@@ -609,7 +623,15 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                     using (var reader = new StreamReader(scriptStream))
                     {
                         string scriptJson = await reader.ReadToEndAsync(cancellationToken);
-                        var scriptOptions = options.ScriptOptions ?? new ScriptValidationOptions { SourcePath = normalizedPath };
+                        bool hasManifestVars = manifest != null &&
+                            ((manifest.Variables != null && manifest.Variables.Count > 0) ||
+                             (manifest.Environment != null && manifest.Environment.Count > 0));
+                        var scriptOptions = options.ScriptOptions ?? new ScriptValidationOptions
+                        {
+                            SourcePath = normalizedPath,
+                            Manifest = manifest,
+                            RequireDeclaredVariables = hasManifestVars
+                        };
                         var scriptValidation = scriptValidator.Validate(scriptJson, scriptOptions);
                         foreach (var diag in scriptValidation.Diagnostics)
                         {
@@ -630,6 +652,7 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
 
     private static async Task ValidateReferencedGraphDocumentsAsync(
         JsonDocument manifestDoc,
+        AutomationManifest? manifest,
         PackageValidationOptions options,
         PackageValidationResult result,
         Func<string, Stream?> openFileStream,
@@ -703,7 +726,16 @@ public sealed class AutomationPackageValidator : IAutomationPackageValidator
                     using (var reader = new StreamReader(graphStream))
                     {
                         string graphJson = await reader.ReadToEndAsync(cancellationToken);
-                        var graphOptions = options.GraphOptions ?? new GraphValidationOptions { SourcePath = normalizedPath };
+                        bool hasManifestVars = manifest != null &&
+                            ((manifest.Variables != null && manifest.Variables.Count > 0) ||
+                             (manifest.Environment != null && manifest.Environment.Count > 0));
+                        var graphOptions = options.GraphOptions ?? new GraphValidationOptions
+                        {
+                            SourcePath = normalizedPath,
+                            Manifest = manifest,
+                            RequireDeclaredVariables = hasManifestVars,
+                            RequireDeclaredVariablesInExpressions = false
+                        };
                         var graphValidation = graphValidator.Validate(graphJson, graphOptions);
                         foreach (var diag in graphValidation.Diagnostics)
                         {

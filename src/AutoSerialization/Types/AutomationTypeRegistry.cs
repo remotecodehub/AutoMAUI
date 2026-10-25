@@ -23,6 +23,8 @@ public sealed class AutomationTypeRegistry
     private readonly Dictionary<string, ServiceDescriptor> _services = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, StructuredTypeDescriptor> _structuredTypes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AutomationTypeDescriptor> _variableTypes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<(string NodeId, string OutputName), AutomationTypeDescriptor> _nodeOutputTypes = new();
+    private readonly HashSet<string> _knownOutputNodes = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Gets all registered service descriptors indexed by service ID.</summary>
     public IReadOnlyDictionary<string, ServiceDescriptor> Services => _services;
@@ -84,6 +86,40 @@ public sealed class AutomationTypeRegistry
     /// </summary>
     public bool TryGetVariableType(string variableName, out AutomationTypeDescriptor? type) =>
         _variableTypes.TryGetValue(variableName, out type);
+
+    /// <summary>
+    /// Registers a node output and its resolved <see cref="AutomationTypeDescriptor"/>.
+    /// </summary>
+    public void RegisterNodeOutput(string nodeId, string outputName, AutomationTypeDescriptor type)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputName);
+        ArgumentNullException.ThrowIfNull(type);
+        string normalizedNode = nodeId.Trim();
+        string normalizedPort = outputName.Trim();
+        _knownOutputNodes.Add(normalizedNode);
+        _nodeOutputTypes[(normalizedNode.ToLowerInvariant(), normalizedPort.ToLowerInvariant())] = type;
+    }
+
+    /// <summary>
+    /// Attempts to look up a registered node output's <see cref="AutomationTypeDescriptor"/>.
+    /// </summary>
+    public bool TryGetNodeOutputType(string nodeId, string outputName, out AutomationTypeDescriptor? type)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId) || string.IsNullOrWhiteSpace(outputName))
+        {
+            type = null;
+            return false;
+        }
+
+        return _nodeOutputTypes.TryGetValue((nodeId.Trim().ToLowerInvariant(), outputName.Trim().ToLowerInvariant()), out type);
+    }
+
+    /// <summary>
+    /// Checks whether any outputs have been registered for the given <paramref name="nodeId"/>.
+    /// </summary>
+    public bool HasNodeOutputs(string nodeId) =>
+        !string.IsNullOrWhiteSpace(nodeId) && _knownOutputNodes.Contains(nodeId.Trim());
 
     // -----------------------------------------------------------------
     // Validation of Type Descriptors & Structured Type Definitions

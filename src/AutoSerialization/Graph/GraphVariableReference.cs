@@ -23,14 +23,37 @@ public sealed record GraphVariableReference
     /// </summary>
     public string? TypeHint { get; init; }
 
+    /// <summary>
+    /// Optional target scope qualification ("package", "workflow", "local", "environment") when resolving or writing the variable.
+    /// </summary>
+    public string? Scope { get; init; }
+
+    /// <summary>
+    /// Optional expression evaluated when a <c>variableWrite</c> node computes its value without an incoming data edge.
+    /// </summary>
+    public string? Expression { get; init; }
+
+    /// <summary>
+    /// Optional constant literal value assigned when a <c>variableWrite</c> node writes a literal without an incoming data edge.
+    /// </summary>
+    public object? Value { get; init; }
+
     /// <summary>Initializes an empty variable reference.</summary>
     public GraphVariableReference() { }
 
     /// <summary>Initializes a variable reference with the given variable name.</summary>
-    public GraphVariableReference(string variableName, string? typeHint = null)
+    public GraphVariableReference(
+        string variableName,
+        string? typeHint = null,
+        string? scope = null,
+        string? expression = null,
+        object? value = null)
     {
         VariableName = variableName;
         TypeHint = typeHint;
+        Scope = scope;
+        Expression = expression;
+        Value = value;
     }
 }
 

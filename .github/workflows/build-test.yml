@@ -242,14 +242,14 @@ jobs:
               $totalTests += [int]$counters.total
               $passedTests += [int]$counters.passed
               $failedTests += [int]$counters.failed
-              if ($counters.skipped) { $skippedTests += [int]$counters.skipped }
+              if ($counters.skipped) { $skippedTests += [int]$counters.skipped }              
           }
-
+    
           Add-Content -Path $summaryFile -Value "`n## Test and coverage artifacts`n"
           Add-Content -Path $summaryFile -Value "- Tests executed: $totalTests (Passed: $passedTests, Failed: $failedTests, Skipped: $skippedTests)"
           Add-Content -Path $summaryFile -Value "- TRX files found: $($trxFiles.Count)"
           Add-Content -Path $summaryFile -Value "- Cobertura files found: $($coverageFiles.Count)"
-
+          
           $exactLinePct = 0.0
           $exactBranchPct = 0.0
           $exactMethodPct = 0.0

@@ -42,6 +42,28 @@
       "type": "string",
       "description": "Identifier of the starting node for graph execution. Defaults to the first node when absent."
     },
+    "variables": {
+      "type": "array",
+      "description": "Optional workflow-scoped variable declarations for this automation graph (Issue #4).",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": { "type": "string", "default": "string" },
+          "scope": { "type": "string", "enum": ["workflow", "graph", "local"] },
+          "defaultValue": {},
+          "environmentVariable": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "initialExpression": { "type": "string" },
+          "required": { "type": "boolean" },
+          "readOnly": { "type": "boolean" },
+          "description": { "type": "string" }
+        }
+      }
+    },
     "nodes": {
       "type": "array",
       "description": "Collection of discrete typed nodes composing this automation graph. Each node has a stable, unique identifier and kind-specific payload.",
@@ -129,11 +151,23 @@
             "properties": {
               "variableName": {
                 "type": "string",
-                "description": "Stable variable name as declared in the automation manifest or script."
+                "description": "Stable variable name as declared in the automation manifest or graph."
               },
               "typeHint": {
                 "type": "string",
                 "description": "Optional type hint for the variable value. Interpreted by the type system (Issue #10)."
+              },
+              "scope": {
+                "type": "string",
+                "enum": ["package", "global", "workflow", "graph", "local", "environment"],
+                "description": "Optional explicit variable scope qualification (Issue #4)."
+              },
+              "expression": {
+                "type": "string",
+                "description": "Optional canonical expression evaluated when a variableWrite node assigns a computed value (Issue #4)."
+              },
+              "value": {
+                "description": "Optional constant literal value assigned when a variableWrite node writes a literal value (Issue #4)."
               }
             },
             "additionalProperties": false
