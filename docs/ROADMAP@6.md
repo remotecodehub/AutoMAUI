@@ -5,7 +5,7 @@
 ## Checklist
 
 - [ ] Define storage contracts for project/automation metadata, automation definition documents, asset metadata and asset streams.
-- [ ] Implement MongoDB persistence and GridFS for binary asset payloads through the MongoDB .NET SDK/driver.
+- [ ] Implement MongoDB persistence and GridFS for binary asset payloads through the MongoDB .NET SDK/driver; use a Docker-managed named volume for local MongoDB rather than adding a project host data directory.
 - [ ] Define relational persistence boundaries for configuration, users and environments.
 - [ ] Reuse Issue #5 secrets contracts and its SDK-backed Vault adapter; support Dockerized Vault with persistent data under `CONFIGURATION/SECRETS/.VOL` and configurable cloud Vault.
 - [ ] Support local Docker services in DEV and configurable local Docker/cloud endpoints in AUTOMATION.
