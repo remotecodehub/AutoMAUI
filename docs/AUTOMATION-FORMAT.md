@@ -1272,7 +1272,7 @@ When the provider or scheme is omitted, resolution falls back to the default pro
 HashiCorp Vault is the initial concrete provider implementation:
 - **Engine Support:** Supports Vault KV Version 2 (default, paths under `v1/{mount}/data/{path}`) and KV Version 1 (paths under `v1/{mount}/{path}`).
 - **Key Extraction:** If a fragment `#field` is specified, the exact JSON field is returned. If no fragment is specified, the provider checks the leaf segment of the path, or extracts the single key if only one secret key is present in the object.
-- **Provider Configuration:** Configured externally via `HashicorpVaultConfiguration` (environment variables `VAULT_ADDR`, `VAULT_TOKEN`, `VAULT_ENGINE_VERSION`, `VAULT_DEFAULT_MOUNT`, etc.). Credentials and tokens are **never** stored inside the package.
+- **Provider Configuration:** Configured externally via `HashicorpVaultConfiguration` (for example, `VAULT_ADDR`, Vault authentication settings, engine version and default mount). Credentials and tokens are **never** stored inside the package. The concrete provider uses the maintained .NET Vault SDK/client selected by Issue #5; SDK types are not part of the manifest or public secret contract.
 
 ### 4. Masking and Log Redaction
 
