@@ -28,9 +28,9 @@
       "description": "Define secret declarations and runtime resolution without persisting secret values in automation packages."
     },
     {
-      "id": "assets",
-      "title": "Assets",
-      "description": "Define files and other static resources that can be packaged and referenced by automation nodes."
+      "id": "storage",
+      "title": "Storage",
+      "description": "Define provider-backed persistence for automation definitions and assets (MongoDB/GridFS), relational configuration/users/environments, secrets through the existing provider abstraction, local Docker development, cloud-capable automation deployments, and on-demand ZIP generation without Git or persistent workspaces."
     },
     {
       "id": "service-packages",
