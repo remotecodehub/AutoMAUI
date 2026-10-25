@@ -30,7 +30,7 @@ These are organizational roots and explicit container-volume mount points, not f
 
 ### Persistence boundaries
 
-- **Automation definitions and asset metadata/bytes:** MongoDB via the MongoDB .NET SDK/driver; binary assets use GridFS. Application code accesses these through storage contracts.
+- **Automation definitions and asset metadata/bytes:** MongoDB via the MongoDB .NET SDK/driver; binary assets use GridFS. Application code accesses these through storage contracts. For local Docker MongoDB, use a Docker-managed named volume or configured cloud MongoDB; do not add a host-mounted database directory under `PROJECTS/` or alter the declared host directory tree.
 - **Configuration, users and environments:** relational database persistence behind application-owned contracts. Do not persist domain records as local JSON/YAML/XML files.
 - **Secrets:** existing Issue #5 provider-neutral abstraction (`ISecretProvider` and its registry). Local deployments may use Dockerized HashiCorp Vault with persistent data under `CONFIGURATION/SECRETS/.VOL`; automation deployments may use local Docker-hosted Vault or cloud Vault by configuration. Secret values are never written to automation data, manifests, ZIPs, logs or diagnostics.
 - **ZIP artifacts:** retain the portable ZIP with root `index.json`, but build it on demand by reading provider-backed definitions and streaming referenced assets. A ZIP is an export/execution artifact, not canonical persistence.
