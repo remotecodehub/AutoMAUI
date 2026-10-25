@@ -4,6 +4,40 @@
 
 AutoMAUI is a visual authoring environment for portable automations. AutoSharp is the independent .NET CLI/runtime that executes an automation package. The platform must remain cloud- and CI-provider-agnostic: GitHub Actions, Azure DevOps, GitLab CI, Jenkins, local machines, and future runners are adapters around AutoSharp rather than execution engines embedded in the product.
 
+
+## Canonical storage architecture (Issue #6 — Storage)
+
+**This section supersedes any earlier workspace/Git-backed storage assumptions in this document.** AutoMAUI does not use Git to version automations in the current milestone. Versioning, history, snapshots, branches and rollback are deferred until after the first complete run of the storage + secrets architecture.
+
+The application data root is `$HOME/.automaui/` (or the platform-equivalent home directory):
+
+```text
+$HOME/.automaui/
+├── PROJECTS/
+│   ├── MY_AUTOMATION/
+│   └── ANOTHER/
+├── CONFIGURATION/
+│   ├── .VOL/
+│   └── SECRETS/
+│       └── .VOL/
+├── USERS/
+│   └── .VOL/
+└── ENVIRONMENTS/
+    └── .VOL/
+```
+
+These are organizational roots and explicit container-volume mount points, not file-based automation workspaces. Project directories must not contain Git metadata, checked-out definitions, assets, extracted packages, generated ZIPs, local JSON database exports, or secrets. `.VOL` contains only service-managed container persistence data.
+
+### Persistence boundaries
+
+- **Automation definitions and asset metadata/bytes:** MongoDB via the MongoDB .NET SDK/driver; binary assets use GridFS. Application code accesses these through storage contracts.
+- **Configuration, users and environments:** relational database persistence behind application-owned contracts. Do not persist domain records as local JSON/YAML/XML files.
+- **Secrets:** existing Issue #5 provider-neutral abstraction (`ISecretProvider` and its registry). Local deployments may use Dockerized HashiCorp Vault with persistent data under `CONFIGURATION/SECRETS/.VOL`; automation deployments may use local Docker-hosted Vault or cloud Vault by configuration. Secret values are never written to automation data, manifests, ZIPs, logs or diagnostics.
+- **ZIP artifacts:** retain the portable ZIP with root `index.json`, but build it on demand by reading provider-backed definitions and streaming referenced assets. A ZIP is an export/execution artifact, not canonical persistence.
+- **Development/runtime configuration:** DEV uses local Docker services. AUTOMATION may select local Docker services or cloud services through configuration. MongoDB access uses the MongoDB SDK/driver; secret access uses the existing secrets provider abstraction. Provider endpoints and credentials never belong in an automation definition.
+
+No storage implementation may require a persistent project workspace or use Git. Temporary files, if unavoidable, must be bounded, short-lived, securely created, and cleaned up on success, failure and cancellation. Prefer streams over materializing payloads on disk.
+
 ## Architectural principles
 
 - **Portable artifact:** an automation is distributed as a ZIP whose root contains `index.json` and all required automation-owned files.
@@ -126,29 +160,9 @@ The shared service contract library is referenced by service packages and the ru
 
 Failure at any stage must produce actionable diagnostics and must not be reported as a successful run.
 
-## Repository and local configuration
+## Application data root and storage
 
-AutoMAUI stores application-level configuration under `$HOME/.automaui/`:
-
-```text
-$HOME/.automaui/
-├── repositories/
-├── packages/
-├── cache/
-├── settings/
-│   └── automaui.db3
-└── logs/
-```
-
-- `repositories/`: local working copies of automation repositories.
-- `packages/`: installed or staged service packages, subject to the package manager's ownership rules.
-- `cache/`: disposable package and metadata caches.
-- `settings/automaui.db3`: SQLite application settings, feed configuration, and user preferences.
-- `logs/`: AutoMAUI application and tool orchestration logs.
-
-Execution logs and run artifacts that belong to a repository should be stored under that repository's `logs/` directory, with appropriate retention and ignore rules. Never store secret values in settings logs or execution reports.
-
-GitHub repository authentication should use the user's existing authenticated Git environment (for example, GitHub CLI and Git credential helpers); do not store GitHub tokens in repository files. Other Git hosts should work through normal Git credentials.
+The canonical layout and persistence rules are defined in **Canonical storage architecture (Issue #6 — Storage)** above. This replaces the former `repositories/`, `packages/`, `cache/`, `settings/automaui.db3`, and per-repository `logs/` application-data layout. Do not introduce Git working copies or local file-based automation storage.
 
 ## CI and cloud adapters
 
@@ -166,7 +180,7 @@ The core runtime must not contain GitHub Actions-specific behavior. GitHub Actio
 - Secret declarations may be serialized; secret values must be resolved at runtime and excluded from ZIPs, source control, logs, and reports by default.
 - Service packages are executable code. Feed identity, package identity/version, and trust status should be visible and validated.
 - Avoid executing scripts or package code during archive inspection or validation.
-- Validate archive paths to prevent traversal, enforce reasonable size limits, and avoid extracting files outside the intended workspace.
+- Validate archive paths to prevent traversal and enforce reasonable size limits. Storage-backed package generation should not require extraction to a persistent workspace; any temporary files must be bounded and cleaned up.
 - Make cancellation, timeouts, and failures observable.
 - Document which operations execute untrusted code and which credentials are exposed to a run.
 
