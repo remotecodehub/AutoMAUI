@@ -288,7 +288,7 @@ The automation package format version identifies exclusively the serialized layo
 
 ### Deterministic Version Classification
 
-When a consumer (runner or validator) evaluates an automation package or workspace, the declared format version is classified into distinct categories:
+When a consumer (runner or validator) evaluates an automation package or provider-backed automation definition (or a legacy filesystem workspace adapter), the declared format version is classified into distinct categories:
 
 | Classification | Meaning | Validation Status | Diagnostic Code | Action |
 |---|---|---|---|---|
@@ -746,7 +746,7 @@ Manifest entrypoints declare graph workflows using `kind = "graph"`:
 }
 ```
 
-- When validated against a workspace or ZIP archive, `path` is verified for path safety and existence (`PKG058`, `PKG059`).
+- When validated against a ZIP archive or provider-backed definition, `path` is checked for package-relative path safety and the referenced definition is verified through the appropriate archive/provider (`PKG058`, `PKG059`).
 - Archive loading resolves, validates, and deserializes the referenced graph document. Any remaining `LoadGraphFromWorkspaceAsync` API is a legacy filesystem adapter and must not be required by the storage-backed path.
 - Package validation with `PackageValidationOptions.ValidateGraphDocuments = true` automatically validates the graph content.
 
