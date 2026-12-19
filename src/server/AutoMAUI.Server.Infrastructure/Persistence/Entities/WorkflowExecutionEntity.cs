@@ -54,4 +54,9 @@ internal sealed class WorkflowExecutionEntity
     /// Gets or sets an optional safe failure summary.
     /// </summary>
     public string? FailureMessage { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional serialized JSON dictionary of safe execution outputs and metadata.
+    /// </summary>
+    public string? OutputsJson { get; set; }
 }

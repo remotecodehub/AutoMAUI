@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AutoMAUI.Server.Application.Workflows.Ports;
 using AutoMAUI.Server.Domain.Workflows;
 using AutoMAUI.Server.Infrastructure.Persistence.Entities;
@@ -71,7 +72,8 @@ internal sealed class EfWorkflowExecutionRepository(AutoMauiDbContext dbContext)
             CreatedAtUtc = execution.CreatedAtUtc,
             StartedAtUtc = execution.StartedAtUtc,
             CompletedAtUtc = execution.CompletedAtUtc,
-            FailureMessage = execution.FailureMessage
+            FailureMessage = execution.FailureMessage,
+            OutputsJson = SerializeOutputs(execution.Outputs)
         };
 
         dbContext.WorkflowExecutions.Add(entity);
@@ -101,6 +103,7 @@ internal sealed class EfWorkflowExecutionRepository(AutoMauiDbContext dbContext)
         entity.StartedAtUtc = execution.StartedAtUtc;
         entity.CompletedAtUtc = execution.CompletedAtUtc;
         entity.FailureMessage = execution.FailureMessage;
+        entity.OutputsJson = SerializeOutputs(execution.Outputs);
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -122,6 +125,32 @@ internal sealed class EfWorkflowExecutionRepository(AutoMauiDbContext dbContext)
             entity.StartedAtUtc,
             entity.CompletedAtUtc,
             entity.FailureMessage,
-            entity.RuntimeInstanceId);
+            entity.RuntimeInstanceId,
+            DeserializeOutputs(entity.OutputsJson));
+    }
+
+    /// <summary>
+    /// Serializes safe execution outputs to JSON, or <see langword="null"/> when empty.
+    /// </summary>
+    /// <param name="outputs">The domain outputs dictionary.</param>
+    /// <returns>The serialized JSON string or <see langword="null"/>.</returns>
+    private static string? SerializeOutputs(IReadOnlyDictionary<string, string> outputs)
+    {
+        return outputs.Count == 0 ? null : JsonSerializer.Serialize(outputs);
+    }
+
+    /// <summary>
+    /// Deserializes stored JSON execution outputs into a dictionary.
+    /// </summary>
+    /// <param name="json">The stored JSON string.</param>
+    /// <returns>The deserialized outputs dictionary, or <see langword="null"/> when absent.</returns>
+    private static IReadOnlyDictionary<string, string>? DeserializeOutputs(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        return JsonSerializer.Deserialize<Dictionary<string, string>>(json);
     }
 }

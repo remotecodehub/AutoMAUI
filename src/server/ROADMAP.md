@@ -40,11 +40,11 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Goal:** Deliver a small, safe set of useful activities.
 
-- [ ] Implement a minimal activity set such as HTTP request, delay, and simple data transformation.
-- [ ] Define explicit input/output contracts and validation for each activity.
-- [ ] Apply timeout and cancellation behavior.
-- [ ] Restrict network destinations and resource consumption according to server policy.
-- [ ] Do not expose arbitrary shell/process execution, unrestricted filesystem access, or direct database access.
+- [x] Implement a minimal activity set such as HTTP request, delay, and simple data transformation.
+- [x] Define explicit input/output contracts and validation for each activity.
+- [x] Apply timeout and cancellation behavior.
+- [x] Restrict network destinations and resource consumption according to server policy.
+- [x] Do not expose arbitrary shell/process execution, unrestricted filesystem access, or direct database access.
 
 ## Stage 05 — GGUF inference provider and lifecycle
 

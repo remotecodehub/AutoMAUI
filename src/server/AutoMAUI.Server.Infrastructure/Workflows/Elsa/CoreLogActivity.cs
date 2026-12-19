@@ -32,6 +32,8 @@ internal sealed class CoreLogActivity : CodeActivity
         context.CancellationToken.ThrowIfCancellationRequested();
 
         var logger = context.GetRequiredService<ILogger<CoreLogActivity>>();
+        var bag = WorkflowStepOutputBag.GetOrCreate(context.WorkflowExecutionContext);
+        var resolvedMessage = bag.ResolvePlaceholders(Message);
         var logLevel = ResolveLogLevel(Level);
 
         logger.Log(
@@ -39,7 +41,7 @@ internal sealed class CoreLogActivity : CodeActivity
             "Workflow step {StepId} in instance {WorkflowInstanceId}: {Message}",
             StepId,
             context.WorkflowExecutionContext.Id,
-            Message);
+            resolvedMessage);
     }
 
     /// <summary>

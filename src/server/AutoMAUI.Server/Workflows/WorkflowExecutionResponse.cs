@@ -15,6 +15,7 @@ namespace AutoMAUI.Server.Workflows;
 /// <param name="StartedAtUtc">The optional UTC timestamp when execution started.</param>
 /// <param name="CompletedAtUtc">The optional UTC timestamp when execution finished.</param>
 /// <param name="FailureMessage">An optional safe failure summary.</param>
+/// <param name="Outputs">Bounded safe execution outputs and activity metadata.</param>
 public sealed record WorkflowExecutionResponse(
     Guid Id,
     Guid WorkflowId,
@@ -25,4 +26,5 @@ public sealed record WorkflowExecutionResponse(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? CompletedAtUtc,
-    string? FailureMessage);
+    string? FailureMessage,
+    IReadOnlyDictionary<string, string> Outputs);

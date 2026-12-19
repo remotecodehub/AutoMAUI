@@ -75,6 +75,9 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
                 .HasMaxLength(2000)
                 .HasColumnType("TEXT");
 
+            b.Property<string>("OutputsJson")
+                .HasColumnType("TEXT");
+
             b.Property<int>("RevisionNumber")
                 .HasColumnType("INTEGER");
 

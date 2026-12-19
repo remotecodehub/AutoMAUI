@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AutoMAUI.Server.Application.Workflows.Activities;
 using AutoMAUI.Server.Domain.Workflows;
 using Elsa.Workflows;
@@ -101,8 +102,65 @@ internal sealed class ElsaWorkflowTranslator(
                 Message = step.Parameters.GetValueOrDefault("message") ?? string.Empty,
                 Level = step.Parameters.GetValueOrDefault("level")
             },
+            "http.request" => CreateHttpRequestActivity(step),
+            "delay" => new DelayActivity
+            {
+                Id = step.Id,
+                Name = step.Name,
+                StepId = step.Id,
+                DurationMs = int.Parse(step.Parameters["durationMs"].Trim())
+            },
+            "data.transform" => new DataTransformActivity
+            {
+                Id = step.Id,
+                Name = step.Name,
+                StepId = step.Id,
+                Operation = step.Parameters["operation"].Trim(),
+                Input = step.Parameters.GetValueOrDefault("input"),
+                Left = step.Parameters.GetValueOrDefault("left"),
+                Right = step.Parameters.GetValueOrDefault("right"),
+                Separator = step.Parameters.GetValueOrDefault("separator"),
+                Template = step.Parameters.GetValueOrDefault("template"),
+                ValuesJson = step.Parameters.GetValueOrDefault("values"),
+                PropertyPath = step.Parameters.GetValueOrDefault("propertyPath"),
+                OutputKey = step.Parameters.GetValueOrDefault("outputKey")
+            },
             _ => throw new WorkflowDomainException(
                 $"Activity type '{step.ActivityType}' cannot be translated to an executable Elsa activity.")
+        };
+    }
+
+    /// <summary>
+    /// Constructs a configured <see cref="HttpRequestActivity"/> from a validated workflow step.
+    /// </summary>
+    /// <param name="step">The validated <c>http.request</c> workflow step.</param>
+    /// <returns>The translated <see cref="HttpRequestActivity"/>.</returns>
+    private static HttpRequestActivity CreateHttpRequestActivity(WorkflowStep step)
+    {
+        IReadOnlyDictionary<string, string> headers = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (step.Parameters.TryGetValue("headers", out var headersJson) && !string.IsNullOrWhiteSpace(headersJson))
+        {
+            headers = JsonSerializer.Deserialize<Dictionary<string, string>>(headersJson)
+                ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        int? timeoutSeconds = null;
+        if (step.Parameters.TryGetValue("timeoutSeconds", out var rawTimeout) && !string.IsNullOrWhiteSpace(rawTimeout))
+        {
+            timeoutSeconds = int.Parse(rawTimeout.Trim());
+        }
+
+        return new HttpRequestActivity
+        {
+            Id = step.Id,
+            Name = step.Name,
+            StepId = step.Id,
+            Method = step.Parameters["method"].Trim().ToUpperInvariant(),
+            Url = step.Parameters["url"].Trim(),
+            RequestHeaders = headers,
+            RequestBody = step.Parameters.GetValueOrDefault("body"),
+            TimeoutSeconds = timeoutSeconds,
+            OutputKey = step.Parameters.GetValueOrDefault("outputKey")
         };
     }
 }

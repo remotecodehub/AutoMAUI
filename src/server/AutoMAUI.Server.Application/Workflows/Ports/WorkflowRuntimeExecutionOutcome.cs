@@ -10,9 +10,11 @@ namespace AutoMAUI.Server.Application.Workflows.Ports;
 /// <param name="StartedAtUtc">The UTC timestamp when runtime execution started.</param>
 /// <param name="CompletedAtUtc">The UTC timestamp when runtime execution finished.</param>
 /// <param name="SafeFailureMessage">An optional safe failure summary without sensitive internal details.</param>
+/// <param name="Outputs">Optional safe execution outputs and activity metadata produced during the run.</param>
 public sealed record WorkflowRuntimeExecutionOutcome(
     WorkflowExecutionStatus FinalStatus,
     string? RuntimeInstanceId,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? CompletedAtUtc,
-    string? SafeFailureMessage);
+    string? SafeFailureMessage,
+    IReadOnlyDictionary<string, string>? Outputs = null);

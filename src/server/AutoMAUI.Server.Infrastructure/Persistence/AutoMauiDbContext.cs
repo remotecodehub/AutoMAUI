@@ -125,6 +125,8 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
             entity.Property(static item => item.FailureMessage)
                 .HasMaxLength(WorkflowExecutionRecord.MaxFailureMessageLength);
 
+            entity.Property(static item => item.OutputsJson);
+
             entity.HasOne<WorkflowDefinitionEntity>()
                 .WithMany()
                 .HasForeignKey(static item => item.WorkflowDefinitionId)

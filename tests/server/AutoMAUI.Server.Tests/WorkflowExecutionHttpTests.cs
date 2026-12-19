@@ -134,7 +134,7 @@ public sealed class WorkflowExecutionHttpTests
         {
             Name = "Inactive Flow",
             Status = WorkflowStatus.Active,
-            Steps = [new WorkflowStepDto { Id = "step-1", ActivityType = "delay", Name = "Stage 04 delay" }]
+            Steps = [new WorkflowStepDto { Id = "step-1", ActivityType = "workflow.subflow", Name = "Planned subflow" }]
         });
         Assert.Equal(HttpStatusCode.OK, unsupportedUpdate.StatusCode);
 

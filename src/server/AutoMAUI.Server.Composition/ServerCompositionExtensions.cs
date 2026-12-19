@@ -42,6 +42,21 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<HttpActivityOptions>()
+            .Bind(configuration.GetSection(HttpActivityOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<DelayActivityOptions>()
+            .Bind(configuration.GetSection(DelayActivityOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<DataTransformActivityOptions>()
+            .Bind(configuration.GetSection(DataTransformActivityOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
         services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();

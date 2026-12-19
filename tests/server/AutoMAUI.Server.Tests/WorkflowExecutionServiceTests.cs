@@ -60,7 +60,7 @@ public sealed class WorkflowExecutionServiceTests
             "Unsupported Activities",
             [
                 new WorkflowStep("step-1", "unknown.action", "Unknown"),
-                new WorkflowStep("step-2", "http.request", "Planned HTTP")
+                new WorkflowStep("step-2", "workflow.subflow", "Planned subflow")
             ],
             clock.GetUtcNow());
         await workflowRepository.AddAsync(workflow);

@@ -265,7 +265,7 @@ public sealed class WorkflowExecutionService(
         switch (outcome.FinalStatus)
         {
             case WorkflowExecutionStatus.Completed:
-                record.MarkCompleted(outcome.RuntimeInstanceId, outcome.StartedAtUtc, completedAt);
+                record.MarkCompleted(outcome.RuntimeInstanceId, outcome.StartedAtUtc, completedAt, outcome.Outputs);
                 break;
 
             case WorkflowExecutionStatus.Canceled:
@@ -277,7 +277,8 @@ public sealed class WorkflowExecutionService(
                     outcome.SafeFailureMessage ?? "Workflow execution failed in the runtime.",
                     outcome.RuntimeInstanceId,
                     outcome.StartedAtUtc,
-                    completedAt);
+                    completedAt,
+                    outcome.Outputs);
                 break;
         }
     }

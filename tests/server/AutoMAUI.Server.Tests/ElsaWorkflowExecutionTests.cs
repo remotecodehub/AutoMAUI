@@ -64,7 +64,7 @@ public sealed class ElsaWorkflowExecutionTests : IDisposable
         var unsupportedWorkflow = WorkflowDefinition.Create(
             "Unsupported Step",
             null,
-            [new WorkflowStep("step-1", "delay", "Planned Stage 04")],
+            [new WorkflowStep("step-1", "workflow.subflow", "Planned subflow")],
             now);
 
         var exception = Assert.Throws<WorkflowDomainException>(

@@ -85,8 +85,24 @@ internal sealed class ElsaWorkflowExecutionEngine(
             var workflowState = result.WorkflowState;
             var runtimeInstanceId = string.IsNullOrWhiteSpace(workflowState.Id) ? correlationId : workflowState.Id;
             var completedAt = workflowState.FinishedAt ?? timeProvider.GetUtcNow();
+            var persistedOutputs = WorkflowStepOutputBag.TryGet(result.WorkflowExecutionContext)?.PersistedOutputs;
 
-            return MapWorkflowStateOutcome(workflowState, runtimeInstanceId, startedAt, completedAt);
+            return MapWorkflowStateOutcome(workflowState, runtimeInstanceId, startedAt, completedAt, persistedOutputs);
+        }
+        catch (WorkflowActivityExecutionException exception)
+        {
+            logger.LogWarning(
+                exception,
+                "Elsa execution {ExecutionId} failed due to activity error: {SafeMessage}",
+                execution.Id,
+                exception.SafeMessage);
+
+            return new WorkflowRuntimeExecutionOutcome(
+                WorkflowExecutionStatus.Failed,
+                execution.RuntimeInstanceId ?? correlationId,
+                startedAt,
+                timeProvider.GetUtcNow(),
+                exception.SafeMessage);
         }
         catch (OperationCanceledException)
         {
@@ -149,11 +165,12 @@ internal sealed class ElsaWorkflowExecutionEngine(
         DateTimeOffset startedAt,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         execution.MarkRunning(runtimeCorrelationId, startedAt);
 
         await using var scope = serviceScopeFactory.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
-        await repository.UpdateAsync(execution, cancellationToken);
+        await repository.UpdateAsync(execution, CancellationToken.None);
     }
 
     /// <summary>
@@ -168,7 +185,8 @@ internal sealed class ElsaWorkflowExecutionEngine(
         global::Elsa.Workflows.State.WorkflowState workflowState,
         string runtimeInstanceId,
         DateTimeOffset startedAt,
-        DateTimeOffset completedAt)
+        DateTimeOffset completedAt,
+        IReadOnlyDictionary<string, string>? persistedOutputs)
     {
         if (workflowState.SubStatus == WorkflowSubStatus.Cancelled)
         {
@@ -177,7 +195,8 @@ internal sealed class ElsaWorkflowExecutionEngine(
                 runtimeInstanceId,
                 startedAt,
                 completedAt,
-                SafeFailureMessage: null);
+                SafeFailureMessage: null,
+                persistedOutputs);
         }
 
         if (workflowState.SubStatus == WorkflowSubStatus.Faulted || workflowState.Incidents.Count > 0)
@@ -187,12 +206,15 @@ internal sealed class ElsaWorkflowExecutionEngine(
                 runtimeInstanceId,
                 workflowState.Incidents.Count);
 
+            var safeIncidentMessage = ExtractSafeIncidentMessage(workflowState);
+
             return new WorkflowRuntimeExecutionOutcome(
                 WorkflowExecutionStatus.Failed,
                 runtimeInstanceId,
                 startedAt,
                 completedAt,
-                "Workflow execution faulted in the Elsa runtime.");
+                safeIncidentMessage,
+                persistedOutputs);
         }
 
         if (workflowState.SubStatus == WorkflowSubStatus.Finished)
@@ -202,7 +224,8 @@ internal sealed class ElsaWorkflowExecutionEngine(
                 runtimeInstanceId,
                 startedAt,
                 completedAt,
-                SafeFailureMessage: null);
+                SafeFailureMessage: null,
+                persistedOutputs);
         }
 
         return new WorkflowRuntimeExecutionOutcome(
@@ -210,6 +233,26 @@ internal sealed class ElsaWorkflowExecutionEngine(
             runtimeInstanceId,
             startedAt,
             completedAt,
-            $"Workflow execution ended in unexpected runtime state '{workflowState.SubStatus}'.");
+            $"Workflow execution ended in unexpected runtime state '{workflowState.SubStatus}'.",
+            persistedOutputs);
+    }
+
+    /// <summary>
+    /// Extracts a sanitized failure message from Elsa incidents only when originated by <see cref="WorkflowActivityExecutionException"/>.
+    /// </summary>
+    /// <param name="workflowState">The faulted Elsa workflow state.</param>
+    /// <returns>A safe diagnostic message without raw internal exception details.</returns>
+    private static string ExtractSafeIncidentMessage(global::Elsa.Workflows.State.WorkflowState workflowState)
+    {
+        foreach (var incident in workflowState.Incidents)
+        {
+            if (incident.Exception?.Type == typeof(WorkflowActivityExecutionException) &&
+                !string.IsNullOrWhiteSpace(incident.Message))
+            {
+                return incident.Message;
+            }
+        }
+
+        return "Workflow execution faulted in the Elsa runtime.";
     }
 }

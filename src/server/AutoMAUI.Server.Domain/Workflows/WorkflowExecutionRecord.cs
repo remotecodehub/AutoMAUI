@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace AutoMAUI.Server.Domain.Workflows;
 
 /// <summary>
@@ -16,6 +18,21 @@ public sealed class WorkflowExecutionRecord
     public const int MaxFailureMessageLength = 2000;
 
     /// <summary>
+    /// Maximum number of safe output entries persisted per execution record.
+    /// </summary>
+    public const int MaxOutputEntries = 100;
+
+    /// <summary>
+    /// Maximum character length for a single persisted output value.
+    /// </summary>
+    public const int MaxOutputValueLength = 4096;
+
+    /// <summary>
+    /// Backing store for safe persisted execution outputs.
+    /// </summary>
+    private Dictionary<string, string> _outputs;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="WorkflowExecutionRecord"/> class.
     /// </summary>
     /// <param name="id">The execution record identifier.</param>
@@ -28,6 +45,7 @@ public sealed class WorkflowExecutionRecord
     /// <param name="startedAtUtc">The optional UTC timestamp when execution started.</param>
     /// <param name="completedAtUtc">The optional UTC timestamp when execution completed.</param>
     /// <param name="failureMessage">An optional safe failure summary.</param>
+    /// <param name="outputs">Optional safe execution output metadata and transform values.</param>
     private WorkflowExecutionRecord(
         WorkflowExecutionId id,
         WorkflowId workflowId,
@@ -38,7 +56,8 @@ public sealed class WorkflowExecutionRecord
         DateTimeOffset createdAtUtc,
         DateTimeOffset? startedAtUtc,
         DateTimeOffset? completedAtUtc,
-        string? failureMessage)
+        string? failureMessage,
+        IReadOnlyDictionary<string, string>? outputs)
     {
         if (id.IsEmpty)
         {
@@ -70,6 +89,7 @@ public sealed class WorkflowExecutionRecord
         StartedAtUtc = startedAtUtc;
         CompletedAtUtc = completedAtUtc;
         FailureMessage = NormalizeOptional(failureMessage, MaxFailureMessageLength);
+        _outputs = NormalizeOutputs(outputs);
     }
 
     /// <summary>
@@ -123,6 +143,11 @@ public sealed class WorkflowExecutionRecord
     public string? FailureMessage { get; private set; }
 
     /// <summary>
+    /// Gets the bounded read-only dictionary of safe execution outputs and activity metadata.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Outputs => new ReadOnlyDictionary<string, string>(_outputs);
+
+    /// <summary>
     /// Gets a value indicating whether the execution has reached a terminal state.
     /// </summary>
     public bool IsTerminal => Status is WorkflowExecutionStatus.Completed
@@ -149,7 +174,8 @@ public sealed class WorkflowExecutionRecord
             utcNow,
             startedAtUtc: null,
             completedAtUtc: null,
-            failureMessage: null);
+            failureMessage: null,
+            outputs: null);
     }
 
     /// <summary>
@@ -165,6 +191,7 @@ public sealed class WorkflowExecutionRecord
     /// <param name="completedAtUtc">The optional UTC completion timestamp.</param>
     /// <param name="failureMessage">An optional safe failure message.</param>
     /// <param name="runtimeInstanceId">An optional runtime instance correlation identifier.</param>
+    /// <param name="outputs">Optional persisted safe execution outputs.</param>
     /// <returns>The rehydrated <see cref="WorkflowExecutionRecord"/>.</returns>
     public static WorkflowExecutionRecord Rehydrate(
         WorkflowExecutionId id,
@@ -176,7 +203,8 @@ public sealed class WorkflowExecutionRecord
         DateTimeOffset? startedAtUtc,
         DateTimeOffset? completedAtUtc,
         string? failureMessage,
-        string? runtimeInstanceId = null)
+        string? runtimeInstanceId = null,
+        IReadOnlyDictionary<string, string>? outputs = null)
     {
         return new WorkflowExecutionRecord(
             id,
@@ -188,7 +216,8 @@ public sealed class WorkflowExecutionRecord
             createdAtUtc,
             startedAtUtc,
             completedAtUtc,
-            failureMessage);
+            failureMessage,
+            outputs);
     }
 
     /// <summary>
@@ -214,10 +243,12 @@ public sealed class WorkflowExecutionRecord
     /// <param name="runtimeInstanceId">The optional runtime correlation identifier.</param>
     /// <param name="startedAtUtc">The optional UTC start timestamp if not already recorded.</param>
     /// <param name="completedAtUtc">The UTC timestamp when execution finished.</param>
+    /// <param name="outputs">Optional safe execution outputs produced by completed activities.</param>
     public void MarkCompleted(
         string? runtimeInstanceId,
         DateTimeOffset? startedAtUtc,
-        DateTimeOffset completedAtUtc)
+        DateTimeOffset completedAtUtc,
+        IReadOnlyDictionary<string, string>? outputs = null)
     {
         EnsureNotTerminal(WorkflowExecutionStatus.Completed);
 
@@ -226,6 +257,10 @@ public sealed class WorkflowExecutionRecord
         CompletedAtUtc = completedAtUtc;
         RuntimeInstanceId = NormalizeOptional(runtimeInstanceId, MaxRuntimeInstanceIdLength) ?? RuntimeInstanceId;
         FailureMessage = null;
+        if (outputs is not null)
+        {
+            _outputs = NormalizeOutputs(outputs);
+        }
     }
 
     /// <summary>
@@ -235,11 +270,13 @@ public sealed class WorkflowExecutionRecord
     /// <param name="runtimeInstanceId">The optional runtime correlation identifier.</param>
     /// <param name="startedAtUtc">The optional UTC start timestamp if not already recorded.</param>
     /// <param name="completedAtUtc">The UTC timestamp when failure occurred.</param>
+    /// <param name="outputs">Optional safe execution outputs recorded prior to failure.</param>
     public void MarkFailed(
         string failureMessage,
         string? runtimeInstanceId,
         DateTimeOffset? startedAtUtc,
-        DateTimeOffset completedAtUtc)
+        DateTimeOffset completedAtUtc,
+        IReadOnlyDictionary<string, string>? outputs = null)
     {
         EnsureNotTerminal(WorkflowExecutionStatus.Failed);
 
@@ -251,6 +288,10 @@ public sealed class WorkflowExecutionRecord
         CompletedAtUtc = completedAtUtc;
         RuntimeInstanceId = NormalizeOptional(runtimeInstanceId, MaxRuntimeInstanceIdLength) ?? RuntimeInstanceId;
         FailureMessage = normalizedMessage;
+        if (outputs is not null)
+        {
+            _outputs = NormalizeOutputs(outputs);
+        }
     }
 
     /// <summary>
@@ -300,5 +341,42 @@ public sealed class WorkflowExecutionRecord
 
         var trimmed = value.Trim();
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
+    /// <summary>
+    /// Copies and bounds optional execution output entries to enforce safe storage limits.
+    /// </summary>
+    /// <param name="outputs">The raw output dictionary.</param>
+    /// <returns>A bounded normalized dictionary.</returns>
+    private static Dictionary<string, string> NormalizeOutputs(IReadOnlyDictionary<string, string>? outputs)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (outputs is null)
+        {
+            return result;
+        }
+
+        foreach (var (key, value) in outputs)
+        {
+            if (result.Count >= MaxOutputEntries)
+            {
+                break;
+            }
+
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+
+            var safeValue = value ?? string.Empty;
+            if (safeValue.Length > MaxOutputValueLength)
+            {
+                safeValue = safeValue[..MaxOutputValueLength];
+            }
+
+            result[key.Trim()] = safeValue;
+        }
+
+        return result;
     }
 }

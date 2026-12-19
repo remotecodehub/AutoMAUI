@@ -183,6 +183,7 @@ public sealed class WorkflowExecutionsController(IWorkflowExecutionService execu
             record.CreatedAtUtc,
             record.StartedAtUtc,
             record.CompletedAtUtc,
-            record.FailureMessage);
+            record.FailureMessage,
+            record.Outputs);
     }
 }
