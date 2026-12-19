@@ -20,6 +20,12 @@ public sealed class NavigationCatalog : INavigationCatalog
             Match: NavLinkMatch.All,
             Description: "AutoMAUI application overview and client host summary"),
         new(
+            Title: "Workflows",
+            Href: "/workflows",
+            Icon: Icons.Material.Filled.AccountTree,
+            Match: NavLinkMatch.Prefix,
+            Description: "Browse, inspect, create, and update persisted workflow definitions"),
+        new(
             Title: "Server Status",
             Href: "/server-status",
             Icon: Icons.Material.Filled.CloudDone,

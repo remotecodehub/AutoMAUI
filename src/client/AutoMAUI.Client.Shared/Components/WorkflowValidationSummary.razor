@@ -1,0 +1,71 @@
+@if (ValidationSuccess)
+{
+    <MudAlert Severity="Severity.Success"
+              Variant="Variant.Outlined"
+              Dense="false"
+              Class="mb-4"
+              role="status"
+              data-testid="workflow-validation-success">
+        Server validation passed with no errors.
+    </MudAlert>
+}
+
+@if (HasErrors)
+{
+    <MudAlert Severity="Severity.Error"
+              Variant="Variant.Outlined"
+              Dense="false"
+              Class="mb-4"
+              role="alert"
+              data-testid="workflow-validation-errors">
+        <MudStack Spacing="1">
+            <MudText Typo="Typo.subtitle2">@Heading</MudText>
+            @if (!string.IsNullOrWhiteSpace(SummaryMessage))
+            {
+                <MudText Typo="Typo.body2">@SummaryMessage</MudText>
+            }
+            @if (StructuredErrors.Count > 0)
+            {
+                <ul class="pl-4 ma-0">
+                    @foreach (var error in StructuredErrors)
+                    {
+                        <li>
+                            <strong>@error.Field:</strong> @error.Message
+                        </li>
+                    }
+                </ul>
+            }
+        </MudStack>
+    </MudAlert>
+}
+
+@code {
+    /// <summary>
+    /// Gets or sets a value indicating whether an explicit server validation check passed.
+    /// </summary>
+    [Parameter]
+    public bool ValidationSuccess { get; set; }
+
+    /// <summary>
+    /// Gets or sets the heading displayed for validation or API errors.
+    /// </summary>
+    [Parameter]
+    public string Heading { get; set; } = "Please resolve the following issues";
+
+    /// <summary>
+    /// Gets or sets an optional summary message from the server.
+    /// </summary>
+    [Parameter]
+    public string? SummaryMessage { get; set; }
+
+    /// <summary>
+    /// Gets or sets structured field-level validation errors returned by the server.
+    /// </summary>
+    [Parameter]
+    public IReadOnlyList<WorkflowValidationErrorResponse> StructuredErrors { get; set; } = [];
+
+    /// <summary>
+    /// Gets a value indicating whether any error message or structured error is present.
+    /// </summary>
+    private bool HasErrors => !string.IsNullOrWhiteSpace(SummaryMessage) || StructuredErrors.Count > 0;
+}

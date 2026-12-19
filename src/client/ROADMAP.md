@@ -46,11 +46,11 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 
 **Goal:** Let users manage persisted workflow definitions.
 
-- [ ] List and inspect workflows through the API.
-- [ ] Create, edit, and delete workflows using server validation.
-- [ ] Display validation errors and workflow revision information.
-- [ ] Support loading, empty, error, and confirmation states.
-- [ ] Verify responsive layouts and accessibility.
+- [x] List and inspect workflows through the API.
+- [~] Create, edit, and delete workflows using server validation. Create, edit, and confirmed archiving (`PUT /api/workflows/{id}` with `Status = Archived`) are implemented; hard deletion is blocked because `AutoMAUI.Server` does not currently expose a `DELETE /api/workflows/{id}` endpoint.
+- [x] Display validation errors and workflow revision information.
+- [x] Support loading, empty, error, and confirmation states.
+- [x] Verify responsive layouts and accessibility.
 
 ## Stage 05 — Conversational workflow creation
 

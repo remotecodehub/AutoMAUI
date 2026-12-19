@@ -1,0 +1,324 @@
+@page "/workflows/{Id:guid}/edit"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IWorkflowsApiClient WorkflowsApiClient
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Edit Workflow</PageTitle>
+
+<PageHeader Title="@(_model is null ? "Edit Workflow" : $"Edit {_model.Name}")"
+            Subtitle="@(_model?.ExpectedRevisionNumber is int rev ? $"Saving creates a new immutable revision after Rev {rev}" : "Update workflow definition")">
+    <Actions>
+        <MudButton Variant="Variant.Text"
+                   Color="Color.Default"
+                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                   Href="@($"/workflows/{Id:D}")">
+            Back to Details
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_isLoading)
+{
+    <LoadingState Title="Loading workflow"
+                  Description="Fetching latest revision for editing..."
+                  ShowSkeleton="true" />
+}
+else if (_loadError is not null && _loadError.Kind == ApiErrorKind.NotFound)
+{
+    <EmptyState Icon="@Icons.Material.Filled.SearchOff"
+                Title="Workflow not found"
+                Description="The requested workflow could not be found on the AutoMAUI Server.">
+        <Actions>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Href="/workflows">
+                Return to Workflow Library
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (_loadError is not null)
+{
+    <ErrorState Title="Unable to load workflow for editing"
+                Message="@BuildSafeErrorMessage(_loadError)"
+                RetryLabel="Retry"
+                OnRetry="LoadWorkflowAsync" />
+}
+else if (_model is not null)
+{
+    @if (_conflictDetected)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4" role="alert">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+                <MudText Typo="Typo.body2">
+                    This workflow was modified concurrently or conflicts with an existing workflow name.
+                </MudText>
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Warning"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="LoadWorkflowAsync">
+                    Reload latest revision
+                </MudButton>
+            </MudStack>
+        </MudAlert>
+    }
+
+    <WorkflowEditorForm Model="_model"
+                        IsEditMode="true"
+                        IsSubmitting="_isSubmitting"
+                        IsValidating="_isValidating"
+                        ValidationPassed="_validationPassed"
+                        ErrorHeading="@_errorHeading"
+                        ErrorMessage="@_errorMessage"
+                        ValidationErrors="_validationErrors"
+                        CancelHref="@($"/workflows/{Id:D}")"
+                        SubmitLabel="Save new revision"
+                        SubmittingLabel="Saving..."
+                        OnValidate="ValidateAsync"
+                        OnSubmit="UpdateAsync" />
+}
+
+@code {
+    /// <summary>
+    /// Gets or sets the route workflow identifier.
+    /// </summary>
+    [Parameter]
+    public Guid Id { get; set; }
+
+    /// <summary>
+    /// Cancellation source tied to this page's lifetime.
+    /// </summary>
+    private readonly CancellationTokenSource _pageLifetimeCts = new();
+
+    /// <summary>
+    /// Mutable workflow editor form model populated from the latest server revision.
+    /// </summary>
+    private WorkflowEditorModel? _model;
+
+    /// <summary>
+    /// Tracks whether the initial workflow detail is loading.
+    /// </summary>
+    private bool _isLoading = true;
+
+    /// <summary>
+    /// Guards against concurrent duplicate save submissions.
+    /// </summary>
+    private bool _isSubmitting;
+
+    /// <summary>
+    /// Guards against concurrent duplicate server validation calls.
+    /// </summary>
+    private bool _isValidating;
+
+    /// <summary>
+    /// Tracks whether the most recent explicit server validation succeeded.
+    /// </summary>
+    private bool _validationPassed;
+
+    /// <summary>
+    /// Tracks whether a 409 Conflict occurred during update.
+    /// </summary>
+    private bool _conflictDetected;
+
+    /// <summary>
+    /// Stores API errors encountered while loading the workflow.
+    /// </summary>
+    private ApiError? _loadError;
+
+    /// <summary>
+    /// Heading displayed above validation or API error alerts.
+    /// </summary>
+    private string _errorHeading = "Unable to update workflow";
+
+    /// <summary>
+    /// User-facing error summary returned by the server.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Structured field-level validation errors returned by the server.
+    /// </summary>
+    private IReadOnlyList<WorkflowValidationErrorResponse> _validationErrors = [];
+
+    /// <inheritdoc />
+    protected override Task OnParametersSetAsync() => LoadWorkflowAsync();
+
+    /// <summary>
+    /// Loads the latest workflow revision from <c>GET /api/workflows/{id}</c>.
+    /// </summary>
+    /// <returns>A task representing the asynchronous load operation.</returns>
+    private async Task LoadWorkflowAsync()
+    {
+        if (_pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _loadError = null;
+        _conflictDetected = false;
+        ClearFeedback();
+
+        var result = await WorkflowsApiClient.GetByIdAsync(Id, _pageLifetimeCts.Token);
+        if (_pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (result.IsSuccess)
+        {
+            _model = WorkflowEditorModel.FromDetail(result.Value!);
+        }
+        else if (result.Error!.Kind != ApiErrorKind.Canceled)
+        {
+            _model = null;
+            _loadError = result.Error;
+        }
+
+        _isLoading = false;
+    }
+
+    /// <summary>
+    /// Validates the edited workflow definition via <c>POST /api/workflows/validate</c>.
+    /// </summary>
+    /// <returns>A task representing the asynchronous validation call.</returns>
+    private async Task ValidateAsync()
+    {
+        if (_model is null || _isValidating || _isSubmitting || _pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isValidating = true;
+        ClearFeedback();
+
+        try
+        {
+            var result = await WorkflowsApiClient.ValidateAsync(_model.ToValidateRequest(), _pageLifetimeCts.Token);
+            if (_pageLifetimeCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                if (result.Value!.IsValid)
+                {
+                    _validationPassed = true;
+                }
+                else
+                {
+                    _errorHeading = "Workflow validation failed";
+                    _errorMessage = "Resolve the validation errors reported by the server before saving.";
+                    _validationErrors = result.Value.Errors;
+                }
+            }
+            else if (result.Error!.Kind != ApiErrorKind.Canceled)
+            {
+                ApplyApiError("Unable to validate workflow", result.Error);
+            }
+        }
+        finally
+        {
+            _isValidating = false;
+        }
+    }
+
+    /// <summary>
+    /// Persists the updated workflow revision via <c>PUT /api/workflows/{id}</c> with optimistic concurrency.
+    /// </summary>
+    /// <returns>A task representing the asynchronous update call.</returns>
+    private async Task UpdateAsync()
+    {
+        if (_model is null || _isSubmitting || _isValidating || _pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isSubmitting = true;
+        _conflictDetected = false;
+        ClearFeedback();
+
+        try
+        {
+            var result = await WorkflowsApiClient.UpdateAsync(Id, _model.ToUpdateRequest(), _pageLifetimeCts.Token);
+            if (_pageLifetimeCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                var updated = result.Value!;
+                Snackbar.Add($"Workflow '{updated.Name}' updated to Rev {updated.CurrentRevisionNumber}.", Severity.Success);
+                NavigationManager.NavigateTo($"/workflows/{updated.Id:D}");
+                return;
+            }
+
+            if (result.Error!.Kind != ApiErrorKind.Canceled)
+            {
+                _conflictDetected = result.Error.Kind == ApiErrorKind.Conflict;
+                ApplyApiError("Unable to update workflow", result.Error);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    /// <summary>
+    /// Clears prior validation and error messages before a new request.
+    /// </summary>
+    private void ClearFeedback()
+    {
+        _validationPassed = false;
+        _errorMessage = null;
+        _validationErrors = [];
+    }
+
+    /// <summary>
+    /// Populates user-facing error details and structured field validation errors from an <see cref="ApiError"/>.
+    /// </summary>
+    /// <param name="heading">The alert heading.</param>
+    /// <param name="error">The structured API error.</param>
+    private void ApplyApiError(string heading, ApiError error)
+    {
+        _errorHeading = heading;
+        _errorMessage = BuildSafeErrorMessage(error);
+
+        if (error.ValidationErrors is { Count: > 0 })
+        {
+            var flattened = new List<WorkflowValidationErrorResponse>();
+            foreach (var (field, messages) in error.ValidationErrors)
+            {
+                foreach (var message in messages)
+                {
+                    flattened.Add(new WorkflowValidationErrorResponse("validation", field, message));
+                }
+            }
+
+            _validationErrors = flattened;
+        }
+    }
+
+    /// <summary>
+    /// Builds a safe error summary including optional server Trace ID correlation.
+    /// </summary>
+    /// <param name="error">The structured API error.</param>
+    /// <returns>A safe error description.</returns>
+    private static string BuildSafeErrorMessage(ApiError error) =>
+        string.IsNullOrWhiteSpace(error.TraceId)
+            ? error.UserMessage
+            : $"{error.UserMessage} (Trace ID: {error.TraceId})";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _pageLifetimeCts.Cancel();
+        _pageLifetimeCts.Dispose();
+    }
+}

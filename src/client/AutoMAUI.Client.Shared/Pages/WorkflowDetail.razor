@@ -1,0 +1,409 @@
+@page "/workflows/{Id:guid}"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IWorkflowsApiClient WorkflowsApiClient
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — @(_workflow?.Name ?? "Workflow Details")</PageTitle>
+
+<PageHeader Title="@(_workflow?.Name ?? "Workflow Details")"
+            Subtitle="@(_workflow is null ? "Inspect workflow definition and immutable revision history" : $"Revision {_workflow.CurrentRevisionNumber} · {_workflow.Status}")">
+    <Actions>
+        <MudButton Variant="Variant.Text"
+                   Color="Color.Default"
+                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                   Href="/workflows">
+            Library
+        </MudButton>
+
+        @if (_workflow is not null)
+        {
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Edit"
+                       Href="@($"/workflows/{Id:D}/edit")"
+                       Disabled="@_isArchiving"
+                       data-testid="edit-workflow-link">
+                Edit
+            </MudButton>
+
+            @if (_workflow.Status != WorkflowStatus.Archived)
+            {
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Warning"
+                           StartIcon="@Icons.Material.Filled.Archive"
+                           Disabled="@_isArchiving"
+                           data-testid="archive-workflow-button"
+                           OnClick="ConfirmAndArchiveAsync">
+                    @(_isArchiving ? "Archiving..." : "Archive")
+                </MudButton>
+            }
+        }
+    </Actions>
+</PageHeader>
+
+@if (_isLoading)
+{
+    <LoadingState Title="Loading workflow details"
+                  Description="Fetching workflow definition and revision history..."
+                  ShowSkeleton="true" />
+}
+else if (_loadError is not null && _loadError.Kind == ApiErrorKind.NotFound)
+{
+    <EmptyState Icon="@Icons.Material.Filled.SearchOff"
+                Title="Workflow not found"
+                Description="The requested workflow identifier does not exist on the AutoMAUI Server.">
+        <Actions>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       Href="/workflows">
+                Return to Workflow Library
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (_loadError is not null)
+{
+    <ErrorState Title="Unable to load workflow details"
+                Message="@BuildSafeErrorMessage(_loadError)"
+                RetryLabel="Retry"
+                OnRetry="LoadDetailsAsync" />
+}
+else if (_workflow is not null)
+{
+    @if (_archiveError is not null)
+    {
+        <ErrorState Title="Unable to archive workflow"
+                    Message="@BuildSafeErrorMessage(_archiveError)"
+                    RetryLabel="Reload workflow"
+                    OnRetry="LoadDetailsAsync" />
+    }
+
+    <MudGrid Spacing="3" Class="mb-6">
+        <MudItem xs="12" md="8">
+            <MudCard Outlined="true" Style="height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Overview</MudText>
+                    </CardHeaderContent>
+                    <CardHeaderActions>
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="Variant.Filled"
+                                 Color="@GetStatusColor(_workflow.Status)"
+                                 data-testid="workflow-detail-status">
+                            @_workflow.Status.ToString()
+                        </MudChip>
+                    </CardHeaderActions>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudText Typo="Typo.body1" data-testid="workflow-detail-description">
+                        @(string.IsNullOrWhiteSpace(_workflow.Description)
+                            ? "No description provided."
+                            : _workflow.Description)
+                    </MudText>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="12" md="4">
+            <MudCard Outlined="true" Style="height: 100%;">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Revision Metadata</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="1">
+                        <MudText Typo="Typo.body2" data-testid="workflow-detail-revision">
+                            <strong>Current revision:</strong> Rev @_workflow.CurrentRevisionNumber
+                        </MudText>
+                        <MudText Typo="Typo.body2">
+                            <strong>Created:</strong> @_workflow.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+                        </MudText>
+                        <MudText Typo="Typo.body2">
+                            <strong>Updated:</strong> @_workflow.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+                        </MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2">
+                            Permanent deletion is not exposed by the server API; workflows use immutable revisions and archiving.
+                        </MudText>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    <MudPaper Outlined="true" Class="pa-4 mb-6" data-testid="workflow-steps-panel">
+        <MudText Typo="Typo.h6" Class="mb-3">
+            Steps (Revision @_workflow.LatestRevision.RevisionNumber)
+        </MudText>
+
+        <MudSimpleTable Dense="true" Hover="true" Outlined="true">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Step ID</th>
+                    <th>Activity Type</th>
+                    <th>Name</th>
+                    <th>Parameters</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < _workflow.LatestRevision.Steps.Count; i++)
+                {
+                    var step = _workflow.LatestRevision.Steps[i];
+                    <tr>
+                        <td>@(i + 1)</td>
+                        <td><code>@step.Id</code></td>
+                        <td><code>@step.ActivityType</code></td>
+                        <td>@step.Name</td>
+                        <td>
+                            @if (step.Parameters is { Count: > 0 })
+                            {
+                                @string.Join(", ", step.Parameters.Select(static kvp => $"{kvp.Key}={kvp.Value}"))
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+
+    <MudPaper Outlined="true" Class="pa-4" data-testid="workflow-revisions-panel">
+        <MudText Typo="Typo.h6" Class="mb-3">Immutable Revision History</MudText>
+
+        @if (_revisionsError is not null)
+        {
+            <ErrorState Title="Unable to load revision history"
+                        Message="@BuildSafeErrorMessage(_revisionsError)"
+                        RetryLabel="Retry"
+                        OnRetry="LoadDetailsAsync" />
+        }
+        else if (_revisions.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary">No revisions available.</MudText>
+        }
+        else
+        {
+            <MudSimpleTable Dense="true" Hover="true" Outlined="true">
+                <thead>
+                    <tr>
+                        <th>Revision</th>
+                        <th>Name</th>
+                        <th>Steps</th>
+                        <th>Created</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var revision in _revisions.OrderByDescending(static r => r.RevisionNumber))
+                    {
+                        <tr>
+                            <td>Rev @revision.RevisionNumber</td>
+                            <td>@revision.Name</td>
+                            <td>@revision.Steps.Count</td>
+                            <td>@revision.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </MudPaper>
+}
+
+@code {
+    /// <summary>
+    /// Gets or sets the route workflow identifier.
+    /// </summary>
+    [Parameter]
+    public Guid Id { get; set; }
+
+    /// <summary>
+    /// Cancellation source tied to this page's lifetime.
+    /// </summary>
+    private readonly CancellationTokenSource _pageLifetimeCts = new();
+
+    /// <summary>
+    /// Loaded workflow detail response.
+    /// </summary>
+    private WorkflowDetailResponse? _workflow;
+
+    /// <summary>
+    /// Loaded immutable revision history.
+    /// </summary>
+    private IReadOnlyList<WorkflowRevisionResponse> _revisions = [];
+
+    /// <summary>
+    /// Tracks whether the detail view is loading.
+    /// </summary>
+    private bool _isLoading = true;
+
+    /// <summary>
+    /// Guards against duplicate archive submissions.
+    /// </summary>
+    private bool _isArchiving;
+
+    /// <summary>
+    /// Stores API errors when loading the workflow detail.
+    /// </summary>
+    private ApiError? _loadError;
+
+    /// <summary>
+    /// Stores API errors when loading revision history.
+    /// </summary>
+    private ApiError? _revisionsError;
+
+    /// <summary>
+    /// Stores API errors when archiving the workflow.
+    /// </summary>
+    private ApiError? _archiveError;
+
+    /// <inheritdoc />
+    protected override Task OnParametersSetAsync() => LoadDetailsAsync();
+
+    /// <summary>
+    /// Loads the workflow detail and immutable revision history in parallel.
+    /// </summary>
+    /// <returns>A task representing the asynchronous load operation.</returns>
+    private async Task LoadDetailsAsync()
+    {
+        if (_pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _loadError = null;
+        _revisionsError = null;
+        _archiveError = null;
+
+        var detailTask = WorkflowsApiClient.GetByIdAsync(Id, _pageLifetimeCts.Token);
+        var revisionsTask = WorkflowsApiClient.GetRevisionsAsync(Id, _pageLifetimeCts.Token);
+
+        await Task.WhenAll(detailTask, revisionsTask);
+
+        if (_pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var detailResult = detailTask.Result;
+        var revisionsResult = revisionsTask.Result;
+
+        if (detailResult.IsSuccess)
+        {
+            _workflow = detailResult.Value;
+        }
+        else if (detailResult.Error!.Kind != ApiErrorKind.Canceled)
+        {
+            _workflow = null;
+            _loadError = detailResult.Error;
+        }
+
+        if (revisionsResult.IsSuccess)
+        {
+            _revisions = revisionsResult.Value!;
+        }
+        else if (revisionsResult.Error!.Kind != ApiErrorKind.Canceled && _workflow is not null)
+        {
+            _revisionsError = revisionsResult.Error;
+        }
+
+        _isLoading = false;
+    }
+
+    /// <summary>
+    /// Displays a confirmation dialog and archives the workflow via <c>PUT /api/workflows/{id}</c> when confirmed.
+    /// </summary>
+    /// <returns>A task representing the asynchronous archive operation.</returns>
+    private async Task ConfirmAndArchiveAsync()
+    {
+        if (_workflow is null || _isArchiving)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<WorkflowArchiveConfirmDialog>
+        {
+            { x => x.WorkflowName, _workflow.Name }
+        };
+
+        var dialog = await DialogService.ShowAsync<WorkflowArchiveConfirmDialog>("Archive workflow", parameters);
+        var dialogResult = await dialog.Result;
+        if (dialogResult is null || dialogResult.Canceled)
+        {
+            return;
+        }
+
+        _isArchiving = true;
+        _archiveError = null;
+        StateHasChanged();
+
+        try
+        {
+            var updateRequest = new UpdateWorkflowRequest
+            {
+                Name = _workflow.Name,
+                Description = string.IsNullOrWhiteSpace(_workflow.Description) ? null : _workflow.Description,
+                Status = WorkflowStatus.Archived,
+                Steps = _workflow.LatestRevision.Steps,
+                ExpectedRevisionNumber = _workflow.CurrentRevisionNumber
+            };
+
+            var result = await WorkflowsApiClient.UpdateAsync(_workflow.Id, updateRequest, _pageLifetimeCts.Token);
+            if (_pageLifetimeCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                Snackbar.Add($"Workflow '{result.Value!.Name}' archived (Rev {result.Value.CurrentRevisionNumber}).", Severity.Success);
+                await LoadDetailsAsync();
+            }
+            else if (result.Error!.Kind != ApiErrorKind.Canceled)
+            {
+                _archiveError = result.Error;
+            }
+        }
+        finally
+        {
+            _isArchiving = false;
+        }
+    }
+
+    /// <summary>
+    /// Maps a <see cref="WorkflowStatus"/> to a MudBlazor semantic color.
+    /// </summary>
+    /// <param name="status">The workflow lifecycle status.</param>
+    /// <returns>The semantic <see cref="Color"/>.</returns>
+    private static Color GetStatusColor(WorkflowStatus status) => status switch
+    {
+        WorkflowStatus.Active => Color.Success,
+        WorkflowStatus.Draft => Color.Info,
+        WorkflowStatus.Archived => Color.Default,
+        _ => Color.Default
+    };
+
+    /// <summary>
+    /// Builds a safe error summary including optional server Trace ID correlation.
+    /// </summary>
+    /// <param name="error">The structured API error.</param>
+    /// <returns>A safe error description.</returns>
+    private static string BuildSafeErrorMessage(ApiError error) =>
+        string.IsNullOrWhiteSpace(error.TraceId)
+            ? error.UserMessage
+            : $"{error.UserMessage} (Trace ID: {error.TraceId})";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _pageLifetimeCts.Cancel();
+        _pageLifetimeCts.Dispose();
+    }
+}

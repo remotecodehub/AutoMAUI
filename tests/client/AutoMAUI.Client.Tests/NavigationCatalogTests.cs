@@ -10,14 +10,14 @@ namespace AutoMAUI.Client.Tests;
 public sealed class NavigationCatalogTests
 {
     /// <summary>
-    /// Verifies that the catalog exposes only implemented Stage 01 and Stage 02 routes with valid metadata.
+    /// Verifies that the catalog exposes only implemented routes with valid metadata.
     /// </summary>
     [Fact]
     public void PrimaryItems_ContainsOnlyImplementedRoutes()
     {
         var catalog = new NavigationCatalog();
 
-        Assert.Equal(3, catalog.PrimaryItems.Count);
+        Assert.Equal(4, catalog.PrimaryItems.Count);
         Assert.Collection(
             catalog.PrimaryItems,
             overview =>
@@ -26,6 +26,13 @@ public sealed class NavigationCatalogTests
                 Assert.Equal("/", overview.Href);
                 Assert.Equal(NavLinkMatch.All, overview.Match);
                 Assert.False(string.IsNullOrWhiteSpace(overview.Icon));
+            },
+            workflows =>
+            {
+                Assert.Equal("Workflows", workflows.Title);
+                Assert.Equal("/workflows", workflows.Href);
+                Assert.Equal(NavLinkMatch.Prefix, workflows.Match);
+                Assert.False(string.IsNullOrWhiteSpace(workflows.Icon));
             },
             serverStatus =>
             {

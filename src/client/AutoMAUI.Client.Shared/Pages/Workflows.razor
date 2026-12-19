@@ -1,0 +1,294 @@
+@page "/workflows"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IWorkflowsApiClient WorkflowsApiClient
+
+<PageTitle>@AppOptions.ApplicationName — Workflow Library</PageTitle>
+
+<PageHeader Title="Workflow Library"
+            Subtitle="Browse, inspect, create, and update persisted workflow definitions">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@_isLoading"
+                   data-testid="refresh-workflows-button"
+                   OnClick="LoadWorkflowsAsync">
+            Refresh
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   Href="/workflows/new"
+                   data-testid="create-workflow-link">
+            New workflow
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudPaper Outlined="true" Class="pa-4 mb-6">
+    <MudGrid Spacing="2" Class="align-center">
+        <MudItem xs="12" sm="8">
+            <MudTextField T="string"
+                          Label="Search workflows"
+                          Placeholder="Filter by name or description..."
+                          @bind-Value="_searchText"
+                          Immediate="true"
+                          Clearable="true"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          Adornment="Adornment.Start"
+                          AdornmentIcon="@Icons.Material.Filled.Search"
+                          data-testid="workflow-search-input" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudSelect T="string"
+                       Label="Status filter"
+                       @bind-Value="_statusFilter"
+                       Variant="Variant.Outlined"
+                       Margin="Margin.Dense"
+                       data-testid="workflow-status-filter">
+                <MudSelectItem Value="@AllStatusFilter">All statuses</MudSelectItem>
+                <MudSelectItem Value="@nameof(WorkflowStatus.Draft)">Draft</MudSelectItem>
+                <MudSelectItem Value="@nameof(WorkflowStatus.Active)">Active</MudSelectItem>
+                <MudSelectItem Value="@nameof(WorkflowStatus.Archived)">Archived</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (_isLoading)
+{
+    <LoadingState Title="Loading workflows"
+                  Description="Fetching workflow definitions from the AutoMAUI Server..."
+                  ShowSkeleton="true" />
+}
+else if (_loadError is not null)
+{
+    <ErrorState Title="Unable to load workflow library"
+                Message="@BuildSafeErrorMessage(_loadError)"
+                RetryLabel="Retry loading workflows"
+                OnRetry="LoadWorkflowsAsync" />
+}
+else if (_workflows.Count == 0)
+{
+    <EmptyState Icon="@Icons.Material.Filled.AccountTree"
+                Title="No workflows yet"
+                Description="Create your first workflow definition to establish revision 1 in the AutoMAUI library.">
+        <Actions>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Add"
+                       Href="/workflows/new">
+                Create workflow
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (FilteredWorkflows.Count == 0)
+{
+    <EmptyState Icon="@Icons.Material.Filled.FilterAltOff"
+                Title="No matching workflows"
+                Description="No persisted workflows match the current search and status filters.">
+        <Actions>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       OnClick="ResetFilters">
+                Clear filters
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else
+{
+    <MudGrid Spacing="3" data-testid="workflow-list-grid">
+        @foreach (var workflow in FilteredWorkflows)
+        {
+            <MudItem xs="12" sm="6" lg="4">
+                <MudCard Outlined="true" Style="height: 100%;" data-testid="@($"workflow-card-{workflow.Id:D}")">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@workflow.Name</MudText>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Variant="Variant.Filled"
+                                     Color="@GetStatusColor(workflow.Status)">
+                                @workflow.Status.ToString()
+                            </MudChip>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="2">
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                                @(string.IsNullOrWhiteSpace(workflow.Description)
+                                    ? "No description provided."
+                                    : workflow.Description)
+                            </MudText>
+                            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
+                                    Rev @workflow.CurrentRevisionNumber
+                                </MudChip>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="align-self-center">
+                                    Updated @workflow.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                                </MudText>
+                            </MudStack>
+                        </MudStack>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.Visibility"
+                                   Href="@($"/workflows/{workflow.Id:D}")">
+                            Inspect
+                        </MudButton>
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Secondary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.Edit"
+                                   Href="@($"/workflows/{workflow.Id:D}/edit")">
+                            Edit
+                        </MudButton>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    /// <summary>
+    /// Sentinel value representing all workflow statuses in the filter dropdown.
+    /// </summary>
+    private const string AllStatusFilter = "All";
+
+    /// <summary>
+    /// Cancellation source tied to this page's lifetime.
+    /// </summary>
+    private readonly CancellationTokenSource _pageLifetimeCts = new();
+
+    /// <summary>
+    /// Loaded workflow summaries returned by the server.
+    /// </summary>
+    private IReadOnlyList<WorkflowSummaryResponse> _workflows = [];
+
+    /// <summary>
+    /// Tracks whether the workflow list is currently being loaded.
+    /// </summary>
+    private bool _isLoading = true;
+
+    /// <summary>
+    /// Stores the latest API error when loading fails.
+    /// </summary>
+    private ApiError? _loadError;
+
+    /// <summary>
+    /// Current client-side search filter text.
+    /// </summary>
+    private string _searchText = string.Empty;
+
+    /// <summary>
+    /// Current status filter selection.
+    /// </summary>
+    private string _statusFilter = AllStatusFilter;
+
+    /// <summary>
+    /// Gets the filtered view of <see cref="_workflows"/>.
+    /// </summary>
+    private IReadOnlyList<WorkflowSummaryResponse> FilteredWorkflows =>
+        _workflows
+            .Where(workflow =>
+            {
+                if (_statusFilter != AllStatusFilter &&
+                    !string.Equals(workflow.Status.ToString(), _statusFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                if (string.IsNullOrWhiteSpace(_searchText))
+                {
+                    return true;
+                }
+
+                var term = _searchText.Trim();
+                return workflow.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                       (workflow.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
+            })
+            .ToArray();
+
+    /// <inheritdoc />
+    protected override Task OnInitializedAsync() => LoadWorkflowsAsync();
+
+    /// <summary>
+    /// Fetches all persisted workflow summaries from <c>GET /api/workflows</c>.
+    /// </summary>
+    /// <returns>A task representing the asynchronous load operation.</returns>
+    private async Task LoadWorkflowsAsync()
+    {
+        if (_pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        _loadError = null;
+
+        var result = await WorkflowsApiClient.ListAsync(_pageLifetimeCts.Token);
+        if (_pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (result.IsSuccess)
+        {
+            _workflows = result.Value!;
+        }
+        else if (result.Error!.Kind != ApiErrorKind.Canceled)
+        {
+            _loadError = result.Error;
+        }
+
+        _isLoading = false;
+    }
+
+    /// <summary>
+    /// Resets the search text and status filter to show all loaded workflows.
+    /// </summary>
+    private void ResetFilters()
+    {
+        _searchText = string.Empty;
+        _statusFilter = AllStatusFilter;
+    }
+
+    /// <summary>
+    /// Maps a <see cref="WorkflowStatus"/> to a MudBlazor semantic color.
+    /// </summary>
+    /// <param name="status">The workflow lifecycle status.</param>
+    /// <returns>The semantic <see cref="Color"/>.</returns>
+    private static Color GetStatusColor(WorkflowStatus status) => status switch
+    {
+        WorkflowStatus.Active => Color.Success,
+        WorkflowStatus.Draft => Color.Info,
+        WorkflowStatus.Archived => Color.Default,
+        _ => Color.Default
+    };
+
+    /// <summary>
+    /// Builds a safe error summary including optional server Trace ID correlation.
+    /// </summary>
+    /// <param name="error">The structured API error.</param>
+    /// <returns>A safe error description.</returns>
+    private static string BuildSafeErrorMessage(ApiError error) =>
+        string.IsNullOrWhiteSpace(error.TraceId)
+            ? error.UserMessage
+            : $"{error.UserMessage} (Trace ID: {error.TraceId})";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _pageLifetimeCts.Cancel();
+        _pageLifetimeCts.Dispose();
+    }
+}

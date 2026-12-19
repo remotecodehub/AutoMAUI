@@ -1,0 +1,207 @@
+@page "/workflows/new"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IWorkflowsApiClient WorkflowsApiClient
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Create Workflow</PageTitle>
+
+<PageHeader Title="Create Workflow"
+            Subtitle="Define a new workflow and validate it against AutoMAUI Server rules before saving">
+    <Actions>
+        <MudButton Variant="Variant.Text"
+                   Color="Color.Default"
+                   StartIcon="@Icons.Material.Filled.ArrowBack"
+                   Href="/workflows">
+            Back to Library
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<WorkflowEditorForm Model="_model"
+                    IsEditMode="false"
+                    IsSubmitting="_isSubmitting"
+                    IsValidating="_isValidating"
+                    ValidationPassed="_validationPassed"
+                    ErrorHeading="@_errorHeading"
+                    ErrorMessage="@_errorMessage"
+                    ValidationErrors="_validationErrors"
+                    CancelHref="/workflows"
+                    SubmitLabel="Create workflow"
+                    SubmittingLabel="Creating..."
+                    OnValidate="ValidateAsync"
+                    OnSubmit="CreateAsync" />
+
+@code {
+    /// <summary>
+    /// Cancellation source tied to this page's lifetime.
+    /// </summary>
+    private readonly CancellationTokenSource _pageLifetimeCts = new();
+
+    /// <summary>
+    /// Mutable workflow editor form state.
+    /// </summary>
+    private readonly WorkflowEditorModel _model = WorkflowEditorModel.CreateNew();
+
+    /// <summary>
+    /// Guards against concurrent duplicate create submissions.
+    /// </summary>
+    private bool _isSubmitting;
+
+    /// <summary>
+    /// Guards against concurrent duplicate validation requests.
+    /// </summary>
+    private bool _isValidating;
+
+    /// <summary>
+    /// Tracks whether the most recent explicit server validation succeeded.
+    /// </summary>
+    private bool _validationPassed;
+
+    /// <summary>
+    /// Heading displayed above validation or API error alerts.
+    /// </summary>
+    private string _errorHeading = "Unable to create workflow";
+
+    /// <summary>
+    /// User-facing error summary returned by the server.
+    /// </summary>
+    private string? _errorMessage;
+
+    /// <summary>
+    /// Structured field-level validation errors returned by the server.
+    /// </summary>
+    private IReadOnlyList<WorkflowValidationErrorResponse> _validationErrors = [];
+
+    /// <summary>
+    /// Validates the current candidate workflow definition via <c>POST /api/workflows/validate</c>.
+    /// </summary>
+    /// <returns>A task representing the asynchronous validation call.</returns>
+    private async Task ValidateAsync()
+    {
+        if (_isValidating || _isSubmitting || _pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isValidating = true;
+        ClearFeedback();
+
+        try
+        {
+            var result = await WorkflowsApiClient.ValidateAsync(_model.ToValidateRequest(), _pageLifetimeCts.Token);
+            if (_pageLifetimeCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                if (result.Value!.IsValid)
+                {
+                    _validationPassed = true;
+                }
+                else
+                {
+                    _errorHeading = "Workflow validation failed";
+                    _errorMessage = "Resolve the validation errors reported by the server before saving.";
+                    _validationErrors = result.Value.Errors;
+                }
+            }
+            else if (result.Error!.Kind != ApiErrorKind.Canceled)
+            {
+                ApplyApiError("Unable to validate workflow", result.Error);
+            }
+        }
+        finally
+        {
+            _isValidating = false;
+        }
+    }
+
+    /// <summary>
+    /// Creates a new workflow definition via <c>POST /api/workflows</c> with duplicate-submission protection.
+    /// </summary>
+    /// <returns>A task representing the asynchronous creation call.</returns>
+    private async Task CreateAsync()
+    {
+        if (_isSubmitting || _isValidating || _pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isSubmitting = true;
+        ClearFeedback();
+
+        try
+        {
+            var result = await WorkflowsApiClient.CreateAsync(_model.ToCreateRequest(), _pageLifetimeCts.Token);
+            if (_pageLifetimeCts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.IsSuccess)
+            {
+                var created = result.Value!;
+                Snackbar.Add($"Workflow '{created.Name}' created (Rev {created.CurrentRevisionNumber}).", Severity.Success);
+                NavigationManager.NavigateTo($"/workflows/{created.Id:D}");
+                return;
+            }
+
+            if (result.Error!.Kind != ApiErrorKind.Canceled)
+            {
+                ApplyApiError("Unable to create workflow", result.Error);
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    /// <summary>
+    /// Clears prior validation and error messages before a new request.
+    /// </summary>
+    private void ClearFeedback()
+    {
+        _validationPassed = false;
+        _errorMessage = null;
+        _validationErrors = [];
+    }
+
+    /// <summary>
+    /// Populates user-facing error details and structured field validation errors from an <see cref="ApiError"/>.
+    /// </summary>
+    /// <param name="heading">The alert heading.</param>
+    /// <param name="error">The structured API error.</param>
+    private void ApplyApiError(string heading, ApiError error)
+    {
+        _errorHeading = heading;
+        _errorMessage = string.IsNullOrWhiteSpace(error.TraceId)
+            ? error.UserMessage
+            : $"{error.UserMessage} (Trace ID: {error.TraceId})";
+
+        if (error.ValidationErrors is { Count: > 0 })
+        {
+            var flattened = new List<WorkflowValidationErrorResponse>();
+            foreach (var (field, messages) in error.ValidationErrors)
+            {
+                foreach (var message in messages)
+                {
+                    flattened.Add(new WorkflowValidationErrorResponse("validation", field, message));
+                }
+            }
+
+            _validationErrors = flattened;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _pageLifetimeCts.Cancel();
+        _pageLifetimeCts.Dispose();
+    }
+}
