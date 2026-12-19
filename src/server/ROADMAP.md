@@ -82,37 +82,165 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Scope boundary:** Colab is optional and experimental. Do not automate notebook/browser login, bypass session limits, or make Colab a required production dependency. Do not assume Colab Enterprise is included in the personal Colab free tier.
 
-## Stage 07 — Natural-language workflow proposals
+## Stage 07 — Public manifest and publication infrastructure
+
+**Goal:** Establish a versioned, publicly accessible JSON manifest as the canonical metadata and validation contract for AutoMAUI built-in components and custom action manifests.
+
+### Repository manifest
+
+- [ ] Inspect the existing repository, GitHub Pages configuration, workflows, and domain/DNS documentation before making changes.
+- [ ] Create a `manifest/` directory at the repository root.
+- [ ] Create and version the canonical JSON file at `manifest/automaui.manifest.json`.
+- [ ] Define a stable manifest format identifier, schema version, manifest version, publication metadata, and compatibility policy.
+- [ ] Set the canonical public URL to `https://manifest.automaui.tech/automaui.manifest.json`.
+- [ ] Ensure the JSON is self-describing and machine-readable by .NET clients, the Server API, and compatible tooling.
+- [ ] Define stable identifiers and semantic versioning rules for the manifest and its described packages.
+- [ ] Keep the version-controlled source JSON in the repository's `manifest/` directory. Do not generate the canonical manifest only during CI or store its only copy in the `gh-pages` branch.
+
+### Built-in AutoMAUI package definition
+
+- [ ] Define the built-in AutoMAUI package in the root manifest.
+- [ ] Describe the built-in `server-api` component and the MAUI client components.
+- [ ] Include component identifiers, purpose, versions, supported platforms, compatibility constraints, dependencies, capabilities, and distribution metadata where applicable.
+- [ ] Describe the relationship between the Server API and the MAUI clients without conflating their deployment or installation lifecycles.
+- [ ] Define how clients discover the latest published manifest and determine whether their local version is compatible.
+- [ ] Define stable package/component identifiers that will not depend on display names.
+- [ ] Distinguish built-in components from custom action packages registered through the Server.
+
+### Custom manifest validation sub-manifest
+
+- [ ] Add a dedicated `manifestValidation` section inside the same root JSON manifest.
+- [ ] Treat this section as a sub-manifest: it defines the contract and validation rules for custom action manifests registered through the Server.
+- [ ] Define the accepted custom manifest format identifier and schema version.
+- [ ] Define required fields, optional fields, data types, maximum lengths, collection limits, identifier formats, and version rules.
+- [ ] Define validation rules for action identifiers, descriptions, categories, integration families, package identities, versions, compatibility, inputs, outputs, dependencies, and declared capabilities.
+- [ ] Define parameter contracts, including type, required/optional status, default values, descriptions, allowed values, numeric/string constraints, and optional regular-expression constraints.
+- [ ] Prefer structured constraints over regular expressions whenever possible.
+- [ ] Define regex safety requirements, including syntax restrictions, maximum pattern length, bounded execution, and protection against catastrophic backtracking/ReDoS.
+- [ ] Define compatibility and deprecation metadata, including how incompatible or unsupported manifests must be rejected.
+- [ ] Define validation error identifiers and machine-readable diagnostics so Server and Client can present consistent feedback.
+- [ ] Define the distinction between a registered manifest and an installed executable package.
+- [ ] Ensure the sub-manifest does not authorize arbitrary code, processes, shell commands, filesystem access, network access, or capabilities outside Server policy.
+
+### Publication through GitHub Pages
+
+- [ ] Publish the contents of the repository's `manifest/` directory to the root of the `gh-pages` publication branch, so the canonical JSON is available at `https://manifest.automaui.tech/automaui.manifest.json`.
+- [ ] Preserve the source directory in the default development branch; publication must not require moving the canonical JSON out of `manifest/`.
+- [ ] Add or update a GitHub Actions workflow to validate the JSON before publishing it.
+- [ ] Validate JSON syntax, required metadata, manifest version, schema version, and internal references during CI.
+- [ ] Publish only validated manifest content.
+- [ ] Preserve previously published immutable versions when the publication strategy supports versioned artifacts.
+- [ ] Keep a stable latest-version URL and, where appropriate, immutable version-specific URLs.
+- [ ] Add the `CNAME` file to the published GitHub Pages root with `manifest.automaui.tech`.
+- [ ] Configure the repository's GitHub Pages custom domain to `manifest.automaui.tech`.
+- [ ] Document the required DNS record for the `manifest` subdomain, using the GitHub Pages hostname appropriate to the repository owner.
+- [ ] Verify HTTPS availability and certificate provisioning.
+- [ ] Verify that the public canonical URL returns the latest successfully published JSON without authentication.
+- [ ] Verify content type, cache behavior, and publication consistency.
+- [ ] Document how to publish a new manifest version and how to recover from an invalid publication.
+
+**Scope boundary:** The public manifest is declarative metadata, not an executable package repository. Publishing a manifest must never install or execute code. Do not put secrets, credentials, private endpoints, or environment-specific configuration in the public JSON. Do not assume that a DNS record or GitHub Pages configuration has been completed until verified.
+
+## Stage 08 — Action manifest registry and validation contracts
+
+**Goal:** Allow the Server to register, validate, version, and expose custom action manifests that conform to the public validation sub-manifest.
+
+### Manifest registry
+
+- [ ] Implement Application-owned use cases and ports for custom action manifest registration and lifecycle management.
+- [ ] Implement create, list, get, update, deactivate, and remove operations according to the existing application conventions.
+- [ ] Persist registered manifest metadata and version information through Infrastructure.
+- [ ] Expose documented HTTP API contracts for registry operations.
+- [ ] Keep Domain and Application independent of HTTP, persistence provider, and executable package implementation details.
+- [ ] Enforce stable action identifiers and version-aware updates.
+- [ ] Reject duplicate identifiers, invalid version transitions, malformed manifests, and unsupported schema versions.
+- [ ] Enforce ownership and tenant boundaries according to the existing security model.
+- [ ] Record audit metadata for registration and lifecycle changes.
+
+### Validation against the public sub-manifest
+
+- [ ] Load and validate custom manifest documents against the validation contract defined in the public root manifest.
+- [ ] Define a safe strategy for consuming the public validation contract, including version compatibility and behavior when the public URL is unavailable.
+- [ ] Avoid making every registry operation depend on a live external HTTP request.
+- [ ] Ensure the Server can validate against a known, compatible schema version and report which version was used.
+- [ ] Reject unknown fields when prohibited by the contract, invalid types, missing required values, excessive payload sizes, and malformed nested structures.
+- [ ] Validate parameter definitions and structured constraints.
+- [ ] Apply safe regex validation and bounded matching.
+- [ ] Treat all submitted manifest content as untrusted input.
+- [ ] Return actionable, structured validation diagnostics.
+
+### Action and package contract
+
+- [ ] Define a language-neutral action manifest contract.
+- [ ] Support integration families such as Selenium, Robot Framework, HTTP/REST, and CLI tooling.
+- [ ] Describe action purpose, category, parameters, outputs, package identity, version, dependencies, compatibility, and declared capabilities.
+- [ ] Support implementations distributed as .NET extensions/NuGet packages or compatible CLI/tool packages implemented in other languages.
+- [ ] Define the package-to-manifest relationship without requiring the Server to execute uploaded package contents.
+- [ ] Distinguish a manifest registered in the Server from an implementation installed and available on a Client host.
+- [ ] Expose registry metadata and package availability information through typed API contracts.
+- [ ] Do not allow manifest declarations to expand Server execution permissions.
+
+### Elsa integration and policy enforcement
+
+- [ ] Connect registered and enabled action manifests to workflow validation and the supported Elsa activity catalog.
+- [ ] Define the translation boundary between a manifest-backed action reference and an actual supported Elsa activity or adapter.
+- [ ] Reject unknown action identifiers, unsupported versions, incompatible actions, missing parameters, invalid types, and violated constraints.
+- [ ] Ensure a registered manifest alone does not make an action executable.
+- [ ] Require an installed, compatible, explicitly supported implementation and an authorized execution adapter before execution.
+- [ ] Keep execution under the existing Server policy and Elsa runtime boundaries.
+- [ ] Preserve timeout, cancellation, network restrictions, resource limits, and safe error handling.
+- [ ] Do not enable arbitrary shell/process execution, unrestricted filesystem access, direct database access, or unrestricted network access through custom manifests.
+
+### Testing
+
+- [ ] Add unit tests for manifest parsing, schema validation, identifiers, versions, parameter constraints, and compatibility.
+- [ ] Add persistence integration tests for registry lifecycle and version history.
+- [ ] Add API contract tests for registration, listing, retrieval, update, deactivation, and removal.
+- [ ] Add tests for malformed, oversized, malicious, unsupported, and incompatible manifests.
+- [ ] Add regex safety and ReDoS-related tests.
+- [ ] Add workflow validation tests for registered, disabled, deprecated, missing, incompatible, and unsupported actions.
+- [ ] Add tests proving that registering a manifest does not execute or load its implementation.
+
+**Scope boundary:** This stage delivers declarative registry, validation, and workflow integration only. It does not implement arbitrary package execution or an unrestricted plugin runtime.
+
+## Stage 09 — Natural-language workflow proposals
 
 **Goal:** Convert user intent into validated structured workflow proposals.
 
-- [ ] Build prompts and schemas from the supported activity catalog.
+- [ ] Build prompts and schemas from registered, enabled, compatible action manifests and the supported Elsa activity catalog.
 - [ ] Generate structured proposals through the Application inference port.
-- [ ] Strictly validate schema, activity identifiers, arguments, and policy constraints.
+- [ ] Include stable action identifiers, manifest versions, and parameter contracts in the proposal context.
+- [ ] Strictly validate schema, action identifiers, manifest versions, arguments, compatibility, and policy constraints.
+- [ ] Reject proposals that reference unknown, disabled, deprecated, incompatible, or unsupported actions.
 - [ ] Return actionable validation diagnostics for invalid proposals.
 - [ ] Require explicit user approval before saving or executing a proposal.
-- [ ] Add tests for malformed, unsupported, and malicious model output.
+- [ ] Add tests for malformed, unsupported, stale, incompatible, and malicious model output.
+- [ ] Ensure proposal generation cannot invent executable capabilities beyond registered manifests and supported Elsa activities.
 
-## Stage 08 — Execution visibility and operational behavior
+## Stage 10 — Execution visibility and operational behavior
 
 **Goal:** Expose execution progress and recoverable operational state.
 
 - [ ] Expose execution status, history, timestamps, results, and safe diagnostics.
+- [ ] Include action/manifest references in execution diagnostics where useful, without exposing secrets.
 - [ ] Use polling initially unless a real-time transport is justified by measured requirements.
 - [ ] Support correlation IDs and state recovery after API process restarts where persistence permits.
-- [ ] Add end-to-end coverage for propose, approve, save, execute, and inspect.
+- [ ] Add end-to-end coverage for manifest discovery, proposal, approval, save, execute, and inspect.
 - [ ] Ensure inference unavailability does not prevent non-AI workflow operations.
+- [ ] Ensure missing or incompatible custom implementations fail safely and provide actionable diagnostics.
 
-## Stage 09 — MVP hardening and deployment readiness
+## Stage 11 — MVP hardening and deployment readiness
 
 **Goal:** Prepare the smallest viable server deployment.
 
 - [ ] Review authentication/authorization requirements for the MVP deployment.
+- [ ] Review manifest registration, tenant ownership, package trust, and execution authorization boundaries.
 - [ ] Apply request limits, resource limits, timeouts, secret handling, and safe logging.
 - [ ] Document container build/run configuration and environment variables.
 - [ ] Validate database migrations, persistence, restart behavior, and interrupted execution recovery.
 - [ ] Document that inference may be unavailable when an optional Colab runtime is disconnected.
+- [ ] Validate the public manifest publication process and behavior when the public manifest endpoint is unavailable.
 - [ ] Run all applicable unit, integration, and end-to-end tests; record skipped tests and external prerequisites.
 - [ ] Record deployment and operational limitations accurately.
 
-**MVP exit criteria:** The client can create and validate a workflow, persist it, obtain a structured AI proposal when an inference provider is available, require explicit approval, start an Elsa execution, and retrieve its status/result. Server startup and non-AI features remain functional without a GGUF model or active Colab runtime. Colab warm-up is best-effort and never represented as a way to revive a terminated personal runtime.
+**MVP exit criteria:** The Client can discover the public built-in manifest, retrieve registered custom action manifests, determine package compatibility, create and validate a manifest-backed workflow, persist it, obtain a structured AI proposal when an inference provider is available, require explicit approval, start a supported Elsa execution, and retrieve its status/result. Manifest registration does not execute code. Server startup and non-AI features remain functional without a GGUF model or active Colab runtime. Colab warm-up is best-effort and never represented as a way to revive a terminated personal runtime.
