@@ -1,23 +1,16 @@
+using AutoMAUI.Server.Host;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-
-builder.Services.AddControllers();
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.AddAutoMauiServerHost();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
+app.UseAutoMauiServerHost();
 
-app.UseHttpsRedirection();
+await app.RunAsync();
 
-app.UseAuthorization();
-
-app.MapControllers();
-
-app.Run();
+/// <summary>
+/// Exposes the server entry point type for ASP.NET Core integration testing.
+/// </summary>
+public partial class Program;

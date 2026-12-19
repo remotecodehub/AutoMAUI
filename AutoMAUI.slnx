@@ -11,4 +11,8 @@
     <Project Path="src/server/AutoMAUI.Server.Infrastructure/AutoMAUI.Server.Infrastructure.csproj" />
     <Project Path="src/server/AutoMAUI.Server/AutoMAUI.Server.csproj" />
   </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/server/">
+    <Project Path="tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj" />
+  </Folder>
 </Solution>

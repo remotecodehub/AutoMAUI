@@ -1,0 +1,56 @@
+using System.Text.Json;
+using AutoMAUI.Server.Application.Configuration;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
+
+namespace AutoMAUI.Server.Health;
+
+/// <summary>
+/// Writes structured JSON responses for health check endpoints.
+/// </summary>
+internal static class HealthCheckResponseWriter
+{
+    /// <summary>
+    /// Shared JSON serialization options for health responses.
+    /// </summary>
+    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Writes a structured JSON payload representing the supplied <see cref="HealthReport"/>.
+    /// </summary>
+    /// <param name="httpContext">The current HTTP context.</param>
+    /// <param name="report">The evaluated health check report.</param>
+    /// <returns>A task representing the asynchronous write operation.</returns>
+    public static Task WriteResponseAsync(HttpContext httpContext, HealthReport report)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+        ArgumentNullException.ThrowIfNull(report);
+
+        var serverOptions = httpContext.RequestServices.GetService<IOptions<ServerOptions>>()?.Value;
+        var serviceName = serverOptions?.ServiceName ?? "AutoMAUI.Server";
+
+        httpContext.Response.ContentType = "application/json; charset=utf-8";
+        httpContext.Response.Headers.CacheControl = "no-store";
+
+        var payload = new
+        {
+            service = serviceName,
+            status = report.Status.ToString(),
+            totalDurationMs = Math.Round(report.TotalDuration.TotalMilliseconds, 2),
+            checks = report.Entries.ToDictionary(
+                static entry => entry.Key,
+                static entry => new
+                {
+                    status = entry.Value.Status.ToString(),
+                    description = entry.Value.Description,
+                    durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 2)
+                })
+        };
+
+        return JsonSerializer.SerializeAsync(
+            httpContext.Response.Body,
+            payload,
+            SerializerOptions,
+            httpContext.RequestAborted);
+    }
+}

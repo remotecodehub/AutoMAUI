@@ -15,4 +15,8 @@
     <ProjectReference Include="..\AutoMAUI.Server.Composition\AutoMAUI.Server.Composition.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AutoMAUI.Server.Tests" />
+  </ItemGroup>
+
 </Project>

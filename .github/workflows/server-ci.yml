@@ -1,0 +1,38 @@
+name: Server CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build solution and run server tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET SDK from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore .NET workloads
+        run: dotnet workload restore AutoMAUI.slnx
+
+      - name: Restore solution dependencies
+        run: dotnet restore AutoMAUI.slnx
+
+      - name: Build solution
+        run: dotnet build AutoMAUI.slnx --no-restore
+
+      - name: Run server tests
+        run: dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj --no-build --verbosity normal

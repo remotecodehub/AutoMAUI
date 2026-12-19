@@ -3,17 +3,19 @@
 This is the canonical roadmap for `src/server`. Keep all repository text in en-US. Status markers: `[x]` completed and validated, `[~]` partial/in progress/blocked, `[ ]` not started. Do not mark a stage complete without recorded implementation and validation evidence.
 
 ## Stage 01 — Server foundation
+
 **Goal:** Establish the ASP.NET Core host and enforce the existing project boundaries.
 
-- [ ] Validate .NET 11 SDK and `AutoMAUI.slnx`.
-- [ ] Verify the five existing server projects and allowed project references.
-- [ ] Configure startup, dependency injection through Composition, configuration, logging, health checks, and consistent error responses.
-- [ ] Establish test scaffolding under `tests/server/`.
-- [ ] Add or verify basic CI build/test validation.
+- [x] Validate .NET 11 SDK and `AutoMAUI.slnx`.
+- [x] Verify the five existing server projects and allowed project references.
+- [x] Configure startup, dependency injection through Composition, configuration, logging, health checks, and consistent error responses.
+- [x] Establish test scaffolding under `tests/server/`.
+- [x] Add or verify basic CI build/test validation.
 
 **Scope boundary:** No Elsa execution or real model inference in this stage. Do not add production projects.
 
 ## Stage 02 — Persistence and core workflow model
+
 **Goal:** Persist the minimum workflow lifecycle required by the MVP.
 
 - [ ] Define minimal workflow definition, revision, and execution domain concepts.
@@ -24,6 +26,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [ ] Add unit and persistence integration tests.
 
 ## Stage 03 — Elsa workflow execution
+
 **Goal:** Execute validated workflow definitions through Elsa.
 
 - [ ] Integrate Elsa in Infrastructure and register it through Composition.
@@ -34,6 +37,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [ ] Add integration and end-to-end tests for the execution lifecycle.
 
 ## Stage 04 — First automation capabilities
+
 **Goal:** Deliver a small, safe set of useful activities.
 
 - [ ] Implement a minimal activity set such as HTTP request, delay, and simple data transformation.
@@ -43,6 +47,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [ ] Do not expose arbitrary shell/process execution, unrestricted filesystem access, or direct database access.
 
 ## Stage 05 — GGUF inference provider and lifecycle
+
 **Goal:** Add an inference boundary that can use local or remote GGUF-serving infrastructure.
 
 - [ ] Define Application-owned inference ports for model/provider status, warm-up, and structured generation.
@@ -56,6 +61,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 **Scope boundary:** The server does not require a GPU, a live Colab session, or a downloaded model for normal startup, build, or unit tests.
 
 ## Stage 06 — Optional Google Colab inference environment and warm-up
+
 **Goal:** Allow an already-running personal Colab notebook to serve as an experimental GGUF inference target, without making it a production availability guarantee.
 
 - [ ] Document a manual Colab notebook setup that downloads/locates a GGUF model and starts an OpenAI-compatible `llama.cpp` HTTP endpoint while the runtime is active.
@@ -72,6 +78,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 **Scope boundary:** Colab is optional and experimental. Do not automate notebook/browser login, bypass session limits, or make Colab a required production dependency. Do not assume Colab Enterprise is included in the personal Colab free tier.
 
 ## Stage 07 — Natural-language workflow proposals
+
 **Goal:** Convert user intent into validated structured workflow proposals.
 
 - [ ] Build prompts and schemas from the supported activity catalog.
@@ -82,6 +89,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [ ] Add tests for malformed, unsupported, and malicious model output.
 
 ## Stage 08 — Execution visibility and operational behavior
+
 **Goal:** Expose execution progress and recoverable operational state.
 
 - [ ] Expose execution status, history, timestamps, results, and safe diagnostics.
@@ -91,6 +99,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [ ] Ensure inference unavailability does not prevent non-AI workflow operations.
 
 ## Stage 09 — MVP hardening and deployment readiness
+
 **Goal:** Prepare the smallest viable server deployment.
 
 - [ ] Review authentication/authorization requirements for the MVP deployment.
