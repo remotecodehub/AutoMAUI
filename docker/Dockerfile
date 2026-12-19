@@ -130,7 +130,9 @@ RUN sed -i 's/\r$//' /app/scripts/entrypoint.sh \
     && chmod 0755 /app/scripts/entrypoint.sh \
     && mkdir -p /models /data
 
-# Portable runtime defaults (override via environment variables / provider secret injection)
+# Portable runtime defaults (non-secret; override via runtime env vars / provider secret injection)
+# Flat-to-hierarchical (.NET __) resolution for runtime overrides and secrets is performed in /app/scripts/entrypoint.sh.
+# Never embed secrets, passwords, API keys, or tokens into image layers.
 ENV AUTOMAI_CONTAINER_ROLE=api \
     AUTOMAI_INFERENCE_BACKEND=cuda \
     AUTOMAI_SCALAR_ENABLED=false \
@@ -142,7 +144,103 @@ ENV AUTOMAI_CONTAINER_ROLE=api \
     AUTOMAI_STARTUP_TIMEOUT=300 \
     AUTOMAI_LOG_LEVEL=Information \
     AUTOMAI_ALLOW_CPU_FALLBACK=false \
-    AUTOMAI_TUNNEL_MODE=none
+    AUTOMAI_TUNNEL_MODE=none \
+    AUTOMAI_GGUF_VERBOSE=false \
+    ASPNETCORE_ENVIRONMENT=Production \
+    AllowedHosts=* \
+    Logging__LogLevel__Default=Information \
+    Logging__LogLevel__Microsoft.AspNetCore=Warning \
+    Logging__LogLevel__Microsoft.Hosting.Lifetime=Information \
+    Server__ServiceName=AutoMAUI.Server \
+    Server__ShutdownTimeoutSeconds=30 \
+    Server__EnableHttpsRedirection=false \
+    Database__ConnectionString="Data Source=/data/automaui.db;Cache=Shared;Foreign Keys=True;" \
+    Database__AutoMigrateOnStartup=true \
+    Jwt__Issuer=AutoMAUI.Server \
+    Jwt__Audience=AutoMAUI.Client \
+    Jwt__AccessTokenExpirationMinutes=60 \
+    Jwt__ClockSkewSeconds=30 \
+    BootstrapAdmin__RequireEmailDeliveryOnBootstrap=true \
+    Smtp__Port=587 \
+    Smtp__FromName="AutoMAUI Server" \
+    Smtp__UseStartTls=true \
+    Smtp__TimeoutMilliseconds=15000 \
+    Inference__Provider=Disabled \
+    Inference__RequestTimeoutSeconds=30 \
+    Inference__ConnectionTimeoutSeconds=10 \
+    Inference__HealthCheckTimeoutSeconds=10 \
+    Inference__WarmUpTimeoutSeconds=60 \
+    Inference__RequireHttpsForRemoteEndpoints=true \
+    Inference__MaxRequestCharacters=16384 \
+    Inference__MaxResponseBytes=65536 \
+    Inference__MaxConcurrentRequests=2 \
+    Inference__SupportsModelWarmUp=true \
+    Inference__Embedded__Backend=Cpu \
+    Inference__Embedded__AllowCpuFallback=false \
+    Inference__Embedded__ContextSize=4096 \
+    Inference__Embedded__GpuLayerCount=0 \
+    Inference__Embedded__MaxTokens=512 \
+    Inference__Embedded__Temperature=0.0 \
+    Inference__Embedded__TopP=0.95 \
+    Inference__Embedded__Seed=42 \
+    Inference__Embedded__UseJsonGrammar=true \
+    ModelStorage__ModelsDirectory=/models \
+    ModelStorage__Revision=main \
+    ModelStorage__HuggingFaceBaseUrl=https://huggingface.co \
+    ModelStorage__MinimumValidFileSizeBytes=1048576 \
+    ModelStorage__DownloadTimeoutSeconds=1800 \
+    Provisioning__DefaultDockerImage=ghcr.io/remotecodehub/automaui-inference:latest \
+    Provisioning__DefaultModelRepoId=Qwen/Qwen2.5-1.5B-Instruct-GGUF \
+    Provisioning__DefaultModelFilename=qwen2.5-1.5b-instruct-q4_k_m.gguf \
+    Provisioning__DefaultModelRevision=main \
+    Provisioning__DefaultContextSize=4096 \
+    Provisioning__DefaultGpuLayers=-1 \
+    Provisioning__ProviderApiTimeoutSeconds=30 \
+    Provisioning__HealthCheckTimeoutSeconds=15 \
+    Provisioning__Colab__NotebookPath=docs/server/colab/automaui_gguf_inference.ipynb \
+    Provisioning__Colab__DefaultSessionName=automaui-inference \
+    Provisioning__Colab__DefaultGpuType=T4 \
+    Provisioning__Colab__CliExecutable=colab \
+    Provisioning__Colab__ExecutionTimeoutSeconds=300 \
+    Provisioning__RunPod__ApiBaseUrl=https://rest.runpod.io/v1 \
+    Provisioning__RunPod__DefaultGpuTypeId="NVIDIA GeForce RTX 4090" \
+    Provisioning__RunPod__DefaultVolumeInGb=40 \
+    Provisioning__RunPod__DefaultContainerDiskInGb=30 \
+    Provisioning__VastAi__ApiBaseUrl=https://console.vast.ai/api/v0 \
+    Provisioning__VastAi__MaxHourlyPriceUsd=1.50 \
+    Provisioning__VastAi__DefaultDiskGb=40 \
+    Provisioning__LambdaCloud__ApiBaseUrl=https://cloud.lambdalabs.com/api/v1 \
+    Provisioning__LambdaCloud__DefaultInstanceTypeName=gpu_1x_a10 \
+    Provisioning__LambdaCloud__DefaultRegionName=us-east-1 \
+    Provisioning__Kaggle__CliExecutable=kaggle \
+    Provisioning__Kaggle__NotebookPath=docs/server/kaggle/automaui_gguf_inference.ipynb \
+    Provisioning__Kaggle__DefaultAccelerator=NvidiaTeslaT4 \
+    Provisioning__Kaggle__DefaultExecutionMode=Programmatic \
+    Provisioning__Kaggle__ExecutionTimeoutSeconds=600 \
+    Provisioning__Kaggle__PollingIntervalSeconds=15 \
+    Provisioning__Kaggle__MaxExecutionAttempts=2 \
+    Provisioning__AdminConfiguration__Enabled=false \
+    Provisioning__AdminConfiguration__AllowHttpInDevelopment=false \
+    WorkflowExecution__ExecutionTimeoutSeconds=60 \
+    Automation__Http__RequireHttps=true \
+    Automation__Http__AllowPrivateNetworkAddresses=false \
+    Automation__Http__DefaultTimeoutSeconds=10 \
+    Automation__Http__MaxTimeoutSeconds=30 \
+    Automation__Http__MaxRequestBodyBytes=65536 \
+    Automation__Http__MaxResponseBodyBytes=262144 \
+    Automation__Http__MaxRedirects=3 \
+    Automation__Delay__MinDurationMilliseconds=0 \
+    Automation__Delay__MaxDurationMilliseconds=30000 \
+    Automation__DataTransform__MaxOutputLength=4096 \
+    ManifestRegistry__PublicManifestUrl=https://manifest.automaui.tech/automaui.manifest.json \
+    ManifestRegistry__EnableRemoteSchemaFetch=false \
+    ManifestRegistry__SchemaFetchTimeoutSeconds=10 \
+    ManifestRegistry__SchemaCacheDurationMinutes=60 \
+    ManifestRegistry__MaxPublicManifestBytes=524288 \
+    ManifestRegistry__MaxSubmittedManifestBytes=65536 \
+    ManifestRegistry__ServerVersion=0.4.0 \
+    ManifestRegistry__ServerApiVersion=v1 \
+    ManifestRegistry__DefaultOwnerScope=default
 
 EXPOSE 8080
 

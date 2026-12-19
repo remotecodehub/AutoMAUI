@@ -3,6 +3,11 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+    env_file:
+      - path: ../.env
+        required: false
+      - path: .env
+        required: false
     environment:
       AUTOMAI_CONTAINER_ROLE: api
       AUTOMAI_SERVER_HOST: 0.0.0.0
@@ -10,11 +15,6 @@ services:
       AUTOMAI_SCALAR_ENABLED: ${AUTOMAI_SCALAR_ENABLED:-false}
       AUTOMAI_MODELS_DIR: /models
       Database__ConnectionString: "Data Source=/data/automaui.db;Cache=Shared;Foreign Keys=True;"
-      HF_TOKEN: ${HF_TOKEN:-}
-      AUTOMAI_INFERENCE_API_KEY: ${AUTOMAI_INFERENCE_API_KEY:-}
-      RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
-      VASTAI_API_KEY: ${VASTAI_API_KEY:-}
-      LAMBDA_API_KEY: ${LAMBDA_API_KEY:-}
     ports:
       - "5055:8080"
     volumes:
@@ -41,7 +41,7 @@ services:
       AUTOMAI_CONTEXT_SIZE: ${AUTOMAI_CONTEXT_SIZE:-4096}
       AUTOMAI_GPU_LAYERS: ${AUTOMAI_GPU_LAYERS:--1}
       AUTOMAI_TUNNEL_MODE: ${AUTOMAI_TUNNEL_MODE:-quick}
-      CLOUDFLARE_TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      CLOUDFLARE_TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-${TUNNEL_TOKEN:-}}
       CLOUDFLARE_TUNNEL_HOSTNAME: ${CLOUDFLARE_TUNNEL_HOSTNAME:-}
     ports:
       - "8080:8080"
