@@ -1,8 +1,16 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AutoMAUI.Server.Domain\AutoMAUI.Server.Domain.csproj" />
     <ProjectReference Include="..\AutoMAUI.Server.Application\AutoMAUI.Server.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AutoMAUI.Server.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

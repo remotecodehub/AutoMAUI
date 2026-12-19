@@ -22,6 +22,8 @@
     <ProjectReference Include="..\..\..\src\server\AutoMAUI.Server\AutoMAUI.Server.csproj" />
     <ProjectReference Include="..\..\..\src\server\AutoMAUI.Server.Application\AutoMAUI.Server.Application.csproj" />
     <ProjectReference Include="..\..\..\src\server\AutoMAUI.Server.Composition\AutoMAUI.Server.Composition.csproj" />
+    <ProjectReference Include="..\..\..\src\server\AutoMAUI.Server.Domain\AutoMAUI.Server.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\server\AutoMAUI.Server.Infrastructure\AutoMAUI.Server.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

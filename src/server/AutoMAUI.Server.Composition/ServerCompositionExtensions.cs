@@ -1,4 +1,6 @@
 using AutoMAUI.Server.Application.Configuration;
+using AutoMAUI.Server.Application.Workflows;
+using AutoMAUI.Server.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -11,7 +13,7 @@ namespace AutoMAUI.Server.Composition;
 public static class ServerCompositionExtensions
 {
     /// <summary>
-    /// Registers AutoMAUI server application services and validated configuration options.
+    /// Registers AutoMAUI server application services, persistence adapters, and validated configuration options.
     /// </summary>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configuration">The application configuration root.</param>
@@ -28,7 +30,14 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<DatabaseOptions>()
+            .Bind(configuration.GetSection(DatabaseOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IWorkflowService, WorkflowService>();
+        services.AddAutoMauiPersistence();
 
         return services;
     }

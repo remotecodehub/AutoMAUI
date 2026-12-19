@@ -1,4 +1,7 @@
 using AutoMAUI.Server.Application.Configuration;
+using AutoMAUI.Server.Application.Persistence;
+using AutoMAUI.Server.Application.Workflows;
+using AutoMAUI.Server.Application.Workflows.Ports;
 using AutoMAUI.Server.Composition;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,14 +27,24 @@ public sealed class ServerCompositionTests
         services.AddAutoMauiServer(configuration);
 
         using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
 
         var timeProvider = provider.GetRequiredService<TimeProvider>();
         var options = provider.GetRequiredService<IOptions<ServerOptions>>().Value;
+        var databaseOptions = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+        var workflowService = scope.ServiceProvider.GetRequiredService<IWorkflowService>();
+        var workflowRepository = scope.ServiceProvider.GetRequiredService<IWorkflowRepository>();
+        var databaseInitializer = scope.ServiceProvider.GetRequiredService<IWorkflowDatabaseInitializer>();
 
         Assert.Same(TimeProvider.System, timeProvider);
         Assert.Equal("AutoMAUI.Server", options.ServiceName);
         Assert.Equal(30, options.ShutdownTimeoutSeconds);
         Assert.False(options.EnableHttpsRedirection);
+        Assert.Equal("Data Source=automaui.db", databaseOptions.ConnectionString);
+        Assert.True(databaseOptions.AutoMigrateOnStartup);
+        Assert.NotNull(workflowService);
+        Assert.NotNull(workflowRepository);
+        Assert.NotNull(databaseInitializer);
     }
 
     /// <summary>

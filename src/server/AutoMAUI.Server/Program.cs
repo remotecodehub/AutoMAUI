@@ -6,6 +6,8 @@ builder.AddAutoMauiServerHost();
 
 var app = builder.Build();
 
+await app.InitializeAutoMauiDatabaseAsync();
+
 app.UseAutoMauiServerHost();
 
 await app.RunAsync();

@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using AutoMAUI.Server.Application.Configuration;
+using AutoMAUI.Server.Application.Persistence;
 using AutoMAUI.Server.Composition;
 using AutoMAUI.Server.Errors;
 using AutoMAUI.Server.Health;
@@ -69,7 +71,11 @@ internal static class ServerHostExtensions
                 "readiness",
                 tags: [ReadyHealthTag]);
 
-        builder.Services.AddControllers();
+        builder.Services.AddControllers()
+            .AddJsonOptions(static options =>
+            {
+                options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            });
         builder.Services.AddOpenApi();
 
         return builder;
@@ -113,5 +119,28 @@ internal static class ServerHostExtensions
         app.MapControllers();
 
         return app;
+    }
+
+    /// <summary>
+    /// Explicitly initializes the configured server database using non-destructive migrations when enabled.
+    /// </summary>
+    /// <param name="app">The built web application.</param>
+    /// <param name="cancellationToken">A token that cancels database initialization.</param>
+    /// <returns>A task representing the asynchronous initialization operation.</returns>
+    public static async Task InitializeAutoMauiDatabaseAsync(
+        this WebApplication app,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        var databaseOptions = app.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+        if (!databaseOptions.AutoMigrateOnStartup)
+        {
+            return;
+        }
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var initializer = scope.ServiceProvider.GetRequiredService<IWorkflowDatabaseInitializer>();
+        await initializer.InitializeAsync(cancellationToken);
     }
 }

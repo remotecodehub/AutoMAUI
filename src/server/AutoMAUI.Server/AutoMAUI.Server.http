@@ -14,3 +14,28 @@ GET {{AutoMAUI.Server_HostAddress}}/openapi/v1.json
 Accept: application/json
 
 ###
+
+POST {{AutoMAUI.Server_HostAddress}}/api/workflows/validate
+Content-Type: application/json
+
+{
+  "name": "Sample Notification Flow",
+  "description": "Validates a simple two-step workflow definition.",
+  "steps": [
+    {
+      "id": "step-1",
+      "activityType": "delay",
+      "name": "Wait before request",
+      "parameters": {
+        "durationSeconds": "5"
+      }
+    }
+  ]
+}
+
+###
+
+GET {{AutoMAUI.Server_HostAddress}}/api/workflows
+Accept: application/json
+
+###

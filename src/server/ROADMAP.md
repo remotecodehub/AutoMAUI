@@ -18,12 +18,12 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Goal:** Persist the minimum workflow lifecycle required by the MVP.
 
-- [ ] Define minimal workflow definition, revision, and execution domain concepts.
-- [ ] Implement Application use cases and ports for workflow CRUD and validation.
-- [ ] Implement persistence in Infrastructure using the selected database provider.
-- [ ] Keep Domain and Application independent of Elsa persistence/runtime types.
-- [ ] Expose workflow CRUD and validation API endpoints.
-- [ ] Add unit and persistence integration tests.
+- [x] Define minimal workflow definition, revision, and execution domain concepts.
+- [x] Implement Application use cases and ports for workflow CRUD and validation.
+- [x] Implement persistence in Infrastructure using the selected database provider.
+- [x] Keep Domain and Application independent of Elsa persistence/runtime types.
+- [x] Expose workflow CRUD and validation API endpoints.
+- [x] Add unit and persistence integration tests.
 
 ## Stage 03 — Elsa workflow execution
 
