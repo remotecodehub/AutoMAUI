@@ -72,6 +72,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AutoMAUI.Client.Shared\AutoMAUI.Client.Shared.csproj" />
+    <ProjectReference Include="..\AutoMAUI.Client.Core\AutoMAUI.Client.Core.csproj" />
   </ItemGroup>
 
 </Project>
