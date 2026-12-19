@@ -1,0 +1,84 @@
+{
+  "format": "automaui.custom-action.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestId": "remotecodehub.actions.cli-checksum",
+  "version": "1.0.0",
+  "displayName": "Allowlisted CLI Checksum Tool",
+  "description": "Declarative client-hosted CLI package computing file hashes through an explicitly allowlisted PowerShell adapter.",
+  "publisher": "RemoteCodeHub",
+  "license": "MIT",
+  "package": {
+    "packageId": "automaui-cli-checksum",
+    "version": "1.0.0",
+    "distributionType": "cli-tool",
+    "runtime": "native-binary",
+    "implementationLanguage": "powershell",
+    "executionTarget": "client-hosted",
+    "supportedPlatforms": [
+      "windows-x64",
+      "linux-x64"
+    ],
+    "integrity": {
+      "sha256": "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3"
+    },
+    "entrypoint": {
+      "kind": "cli-executable",
+      "target": "automaui-checksum",
+      "requiresUserApprovalToInstall": true
+    }
+  },
+  "compatibility": {
+    "minServerVersion": "0.2.0",
+    "supportedPlatforms": [
+      "windows-x64",
+      "linux-x64"
+    ]
+  },
+  "actions": [
+    {
+      "id": "cli.checksum-verify",
+      "displayName": "Verify Artifact Checksum",
+      "description": "Verifies an artifact against a declared SHA-256 hash using an allowlisted CLI tool.",
+      "category": "diagnostics",
+      "integrationFamily": "cli-powershell",
+      "executionTarget": "client-hosted",
+      "implementationBinding": {
+        "packageId": "automaui-cli-checksum",
+        "handler": "verify-sha256"
+      },
+      "inputs": [
+        {
+          "name": "algorithm",
+          "type": "string",
+          "required": true,
+          "description": "Hash algorithm identifier.",
+          "allowedValues": [
+            "SHA256",
+            "SHA512"
+          ]
+        },
+        {
+          "name": "expectedHash",
+          "type": "string",
+          "required": true,
+          "description": "Expected lowercase hex hash.",
+          "stringConstraints": {
+            "minLength": 64,
+            "maxLength": 128,
+            "regex": "^[a-f0-9]{64,128}$"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "matched",
+          "type": "boolean",
+          "description": "True when the computed digest matches expectedHash."
+        }
+      ],
+      "capabilities": [
+        "cli.allowlisted-tool"
+      ]
+    }
+  ]
+}

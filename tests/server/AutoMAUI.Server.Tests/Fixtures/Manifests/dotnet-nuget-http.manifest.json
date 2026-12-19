@@ -1,0 +1,95 @@
+{
+  "format": "automaui.custom-action.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestId": "remotecodehub.actions.http-probe",
+  "version": "1.0.0",
+  "displayName": "HTTP Health Probe Pack",
+  "description": "Declarative .NET NuGet action package providing structured HTTP health checks under Server destination policies.",
+  "publisher": "RemoteCodeHub",
+  "license": "MIT",
+  "homepageUrl": "https://github.com/remotecodehub/AutoMAUI",
+  "package": {
+    "packageId": "RemoteCodeHub.AutoMAUI.Actions.HttpProbe",
+    "version": "1.0.0",
+    "distributionType": "dotnet-nuget",
+    "runtime": "dotnet-11",
+    "implementationLanguage": "csharp",
+    "executionTarget": "server-hosted",
+    "supportedPlatforms": [
+      "linux-x64",
+      "windows-x64"
+    ],
+    "requiredRuntimeVersion": "11.0.100",
+    "sourceUrl": "https://api.nuget.org/v3/index.json",
+    "integrity": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "entrypoint": {
+      "kind": "dotnet-assembly-type",
+      "target": "RemoteCodeHub.AutoMAUI.Actions.HttpProbe.HealthProbeActivity",
+      "requiresUserApprovalToInstall": true
+    }
+  },
+  "compatibility": {
+    "minServerVersion": "0.2.0",
+    "requiredServerApiVersion": "v1",
+    "supportedPlatforms": [
+      "linux-x64",
+      "windows-x64"
+    ]
+  },
+  "dependencies": [
+    {
+      "id": "Elsa.Workflows.Core",
+      "versionRange": ">=3.11.3 <4.0.0",
+      "required": true
+    }
+  ],
+  "actions": [
+    {
+      "id": "http.health-probe",
+      "displayName": "HTTP Health Probe",
+      "description": "Sends an allowlisted HTTPS GET request and checks for an expected HTTP status code.",
+      "category": "network",
+      "integrationFamily": "http-rest",
+      "executionTarget": "server-hosted",
+      "implementationBinding": {
+        "packageId": "RemoteCodeHub.AutoMAUI.Actions.HttpProbe",
+        "handler": "HealthProbeActivity"
+      },
+      "inputs": [
+        {
+          "name": "targetUrl",
+          "type": "uri",
+          "required": true,
+          "description": "Allowlisted HTTPS endpoint to probe.",
+          "stringConstraints": {
+            "format": "uri",
+            "prefix": "https://"
+          }
+        },
+        {
+          "name": "expectedStatus",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 200,
+          "description": "Expected HTTP response status code.",
+          "numericConstraints": {
+            "minimum": 100,
+            "maximum": 599
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "isHealthy",
+          "type": "boolean",
+          "description": "True when the endpoint returned the expected status code."
+        }
+      ],
+      "capabilities": [
+        "network.http.allowlisted"
+      ]
+    }
+  ]
+}

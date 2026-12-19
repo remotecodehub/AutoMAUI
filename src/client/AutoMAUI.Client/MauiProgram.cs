@@ -33,6 +33,7 @@ public static class MauiProgram
         var serverApiOptions = MauiServerApiConfigurationLoader.Load();
 
         builder.Services.AddSingleton<IFormFactor, FormFactor>();
+        builder.Services.AddSingleton<IAppDataStorageService, MauiAppDataStorageService>();
         builder.Services.AddAutoMauiClientShared(
             configure: options =>
             {

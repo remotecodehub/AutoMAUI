@@ -1,12 +1,17 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using AutoMAUI.Server.Application.Workflows.Activities;
+using AutoMAUI.Server.Infrastructure.Workflows.Elsa;
 using Xunit;
 
 namespace AutoMAUI.Server.Tests;
 
 /// <summary>
-/// Validates the canonical public AutoMAUI manifest (<c>manifest/automaui.manifest.json</c>)
-/// and its GitHub Pages publication workflow offline using standard .NET JSON parsing.
+/// Validates the canonical public AutoMAUI manifest (<c>manifest/automaui.manifest.json</c>),
+/// built-in action catalog parity, custom action JSON Schema contract, representative fixtures,
+/// MAUI identity alignment, and GitHub Pages publication workflow offline.
 /// </summary>
 [Trait("Category", "PublicManifest")]
 public sealed class PublicManifestTests
@@ -32,11 +37,13 @@ public sealed class PublicManifestTests
         Assert.Equal("automaui.root.manifest", GetRequiredString(root, "format"));
         AssertValidSemVer(GetRequiredString(root, "schemaVersion"));
         AssertValidSemVer(GetRequiredString(root, "manifestVersion"));
+        Assert.Equal("0.2.0", GetRequiredString(root, "manifestVersion"));
         Assert.Equal("https://manifest.automaui.tech/automaui.manifest.json", GetRequiredString(root, "canonicalUrl"));
         Assert.Contains("{manifestVersion}", GetRequiredString(root, "versionedUrlTemplate"), StringComparison.Ordinal);
 
         var publication = GetRequiredObject(root, "publication");
-        Assert.Equal("remotecodehub", GetRequiredString(publication, "publisher"));
+        Assert.Equal("RemoteCodeHub", GetRequiredString(publication, "publisher"));
+        Assert.Equal("remotecodehub", GetRequiredString(publication, "repositoryOwner"));
         Assert.Equal("manifest/automaui.manifest.json", GetRequiredString(publication, "sourcePath"));
         Assert.Equal("gh-pages", GetRequiredString(publication, "publicationBranch"));
         Assert.Equal("manifest.automaui.tech", GetRequiredString(publication, "customDomain"));
@@ -65,11 +72,11 @@ public sealed class PublicManifestTests
     }
 
     /// <summary>
-    /// Verifies built-in <c>server-api</c> and <c>maui-clients</c> component definitions, compatibility metadata,
-    /// distinct deployment/installation lifecycles, and internal references.
+    /// Verifies built-in <c>server-api</c>, <c>maui-client</c>, <c>client-shared-ui</c>, and <c>web-client</c> definitions,
+    /// MAUI identity alignment, lifecycle separation, and internal component references.
     /// </summary>
     [Fact]
-    public void BuiltInComponents_DefineServerApiAndMauiClientsWithValidInternalReferences()
+    public void BuiltInComponents_SeparateServerNativeMauiSharedUiAndWebClientWithAccurateIdentity()
     {
         using var document = LoadManifestDocument();
         var root = document.RootElement;
@@ -78,14 +85,12 @@ public sealed class PublicManifestTests
 
         Assert.Equal("automaui.core", GetRequiredString(builtInPackage, "packageId"));
         Assert.Equal("built-in", GetRequiredString(builtInPackage, "packageKind"));
+        Assert.Equal("RemoteCodeHub", GetRequiredString(builtInPackage, "publisher"));
         AssertValidSemVer(GetRequiredString(builtInPackage, "version"));
         Assert.True(builtInPackage.GetProperty("distinguishesFromCustomPackages").GetBoolean());
 
-        var components = builtInPackage.GetProperty("components");
-        Assert.Equal(JsonValueKind.Array, components.ValueKind);
-
         var byId = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var component in components.EnumerateArray())
+        foreach (var component in builtInPackage.GetProperty("components").EnumerateArray())
         {
             var id = GetRequiredString(component, "id");
             Assert.True(byId.TryAdd(id, component), $"Duplicate built-in component id '{id}'.");
@@ -97,107 +102,268 @@ public sealed class PublicManifestTests
             Assert.True(component.GetProperty("dependencies").GetArrayLength() > 0);
         }
 
-        Assert.True(byId.ContainsKey("server-api"), "Missing built-in 'server-api' component.");
-        Assert.True(byId.ContainsKey("maui-clients"), "Missing built-in 'maui-clients' component.");
+        Assert.True(byId.ContainsKey("server-api"));
+        Assert.True(byId.ContainsKey("maui-client"));
+        Assert.True(byId.ContainsKey("client-shared-ui"));
+        Assert.True(byId.ContainsKey("web-client"));
 
-        var serverApi = byId["server-api"];
-        var mauiClients = byId["maui-clients"];
+        var serverDist = GetRequiredObject(byId["server-api"], "distribution");
+        var mauiDist = GetRequiredObject(byId["maui-client"], "distribution");
+        var webDist = GetRequiredObject(byId["web-client"], "distribution");
 
-        var serverLifecycle = GetRequiredString(GetRequiredObject(serverApi, "distribution"), "lifecycleBoundary");
-        var clientLifecycle = GetRequiredString(GetRequiredObject(mauiClients, "distribution"), "lifecycleBoundary");
-        Assert.NotEqual(serverLifecycle, clientLifecycle);
+        Assert.Equal("server-deployment", GetRequiredString(serverDist, "lifecycleBoundary"));
+        Assert.Equal("client-installation", GetRequiredString(mauiDist, "lifecycleBoundary"));
+        Assert.Equal("web-deployment", GetRequiredString(webDist, "lifecycleBoundary"));
 
-        var clientCompatibility = GetRequiredObject(mauiClients, "compatibility");
-        var targetServerId = GetRequiredString(clientCompatibility, "communicatesWithComponentId");
-        Assert.True(byId.ContainsKey(targetServerId), $"Client references unknown component '{targetServerId}'.");
-        Assert.Equal("server-api", targetServerId);
-        Assert.Equal(canonicalUrl, GetRequiredString(clientCompatibility, "manifestDiscoveryUrl"));
+        Assert.Equal("tech.remotecodehub.automaui", GetRequiredString(mauiDist, "applicationId"));
+        Assert.Equal("RemoteCodeHub", GetRequiredString(mauiDist, "company"));
+        Assert.Equal("AutoMAUI.Client", GetRequiredString(mauiDist, "product"));
+        Assert.Equal("RemoteCodeHub/AutoMAUI.Client", GetRequiredString(mauiDist, "desktopAppDataRelativePath"));
+        Assert.True(mauiDist.GetProperty("supportsLocalFileSystem").GetBoolean());
 
-        var serverSupportedSchemas = GetStringArray(
-            GetRequiredObject(serverApi, "compatibility"),
-            "supportedCustomManifestSchemaVersions");
-        var validationSupportedSchemas = GetStringArray(
-            GetRequiredObject(root, "manifestValidation"),
-            "supportedSchemaVersions");
-        Assert.Equal(validationSupportedSchemas, serverSupportedSchemas);
+        Assert.False(webDist.TryGetProperty("applicationId", out _), "Web host must not declare a native MAUI ApplicationId.");
+        Assert.False(webDist.GetProperty("supportsLocalFileSystem").GetBoolean());
+
+        var mauiCompat = GetRequiredObject(byId["maui-client"], "compatibility");
+        Assert.Equal("server-api", GetRequiredString(mauiCompat, "communicatesWithComponentId"));
+        Assert.Equal("client-shared-ui", GetRequiredString(mauiCompat, "sharedUiComponentId"));
+        Assert.Equal(canonicalUrl, GetRequiredString(mauiCompat, "manifestDiscoveryUrl"));
+
+        var webCompat = GetRequiredObject(byId["web-client"], "compatibility");
+        Assert.Equal("server-api", GetRequiredString(webCompat, "communicatesWithComponentId"));
+        Assert.Equal("client-shared-ui", GetRequiredString(webCompat, "sharedUiComponentId"));
+        Assert.Equal(canonicalUrl, GetRequiredString(webCompat, "manifestDiscoveryUrl"));
+
+        var serverSchemas = GetStringArray(GetRequiredObject(byId["server-api"], "compatibility"), "supportedCustomManifestSchemaVersions");
+        var validationSchemas = GetStringArray(GetRequiredObject(root, "manifestValidation"), "supportedSchemaVersions");
+        Assert.Equal(validationSchemas, serverSchemas);
     }
 
     /// <summary>
-    /// Verifies the <c>manifestValidation</c> sub-manifest defines language-neutral contracts, integration families,
-    /// bounded limits, structured constraints, regex/ReDoS safety, capability boundaries, and machine-readable error codes.
+    /// Cross-checks every built-in action in <c>manifest/automaui.manifest.json</c> against the actual
+    /// <see cref="DefaultActivityCatalog"/> implementation, including execution statuses, parameter contracts, and transform operations.
     /// </summary>
     [Fact]
-    public void ManifestValidationSubManifest_DefinesCompleteContractSecurityLimitsAndErrorCodes()
+    public void BuiltInActions_MatchActualDefaultActivityCatalogAndTransformOperations()
+    {
+        using var document = LoadManifestDocument();
+        var serverComponent = document.RootElement
+            .GetProperty("builtInPackage")
+            .GetProperty("components")
+            .EnumerateArray()
+            .Single(c => c.GetProperty("id").GetString() == "server-api");
+
+        var manifestActions = serverComponent.GetProperty("builtInActions")
+            .EnumerateArray()
+            .ToDictionary(a => GetRequiredString(a, "id"), StringComparer.OrdinalIgnoreCase);
+
+        var catalogEntries = new DefaultActivityCatalog().GetAll();
+        Assert.Equal(catalogEntries.Count, manifestActions.Count);
+
+        foreach (var entry in catalogEntries)
+        {
+            Assert.True(manifestActions.TryGetValue(entry.ActivityType, out var action),
+                $"Built-in catalog activity '{entry.ActivityType}' is missing from manifest.");
+
+            Assert.Equal(entry.DisplayName, GetRequiredString(action, "displayName"));
+
+            var expectedExecutable = entry.SupportStatus == ActivitySupportStatus.Executable;
+            Assert.Equal(expectedExecutable, action.GetProperty("executable").GetBoolean());
+            Assert.Equal(entry.SupportStatus.ToString(), GetRequiredString(action, "executionStatus"));
+
+            var manifestInputs = action.GetProperty("inputs").EnumerateArray().ToList();
+            var manifestInputNames = manifestInputs.Select(i => GetRequiredString(i, "name")).ToHashSet(StringComparer.Ordinal);
+            var manifestRequiredNames = manifestInputs
+                .Where(i => i.GetProperty("required").GetBoolean())
+                .Select(i => GetRequiredString(i, "name"))
+                .ToHashSet(StringComparer.Ordinal);
+
+            Assert.Equal(entry.AllowedParameters.ToHashSet(StringComparer.Ordinal), manifestInputNames);
+            Assert.Equal(entry.RequiredParameters.ToHashSet(StringComparer.Ordinal), manifestRequiredNames);
+        }
+
+        var subflow = manifestActions["workflow.subflow"];
+        Assert.False(subflow.GetProperty("executable").GetBoolean());
+        Assert.Equal("NotImplemented", GetRequiredString(subflow, "executionStatus"));
+
+        var transform = manifestActions["data.transform"];
+        var opInput = transform.GetProperty("inputs").EnumerateArray().Single(i => i.GetProperty("name").GetString() == "operation");
+        var allowedOps = GetStringArray(opInput, "allowedValues");
+        string[] expectedOps = ["concat", "format", "uppercase", "lowercase", "trim", "add", "subtract", "multiply", "divide", "json.select"];
+        Assert.Equal(expectedOps, allowedOps);
+
+        var opContracts = GetRequiredObject(transform, "operationContracts");
+        foreach (var op in expectedOps)
+        {
+            Assert.True(opContracts.TryGetProperty(op, out _), $"Missing operationContract for data.transform '{op}'.");
+        }
+    }
+
+    /// <summary>
+    /// Verifies integration families (including Appium), separation from distribution/runtime/platform taxonomies,
+    /// and the embedded Draft 2020-12 JSON Schema in <c>manifestValidation</c>.
+    /// </summary>
+    [Fact]
+    public void ManifestValidation_DefinesAppiumTaxonomiesAndFormalJsonSchema202012()
     {
         using var document = LoadManifestDocument();
         var validation = GetRequiredObject(document.RootElement, "manifestValidation");
 
         Assert.Equal("automaui.custom-action.manifest", GetRequiredString(validation, "acceptedCustomManifestFormat"));
-        var currentSchema = GetRequiredString(validation, "currentSchemaVersion");
-        AssertValidSemVer(currentSchema);
-        var supportedSchemas = GetStringArray(validation, "supportedSchemaVersions");
-        Assert.Contains(currentSchema, supportedSchemas);
         Assert.True(validation.GetProperty("languageNeutral").GetBoolean());
         Assert.Equal("reject", GetRequiredString(validation, "unknownFieldsPolicy"));
 
-        var limits = GetRequiredObject(validation, "limits");
-        foreach (var limitProp in limits.EnumerateObject())
+        var families = validation.GetProperty("integrationFamilies")
+            .EnumerateArray()
+            .ToDictionary(f => GetRequiredString(f, "id"), StringComparer.Ordinal);
+
+        string[] expectedFamilies = ["selenium", "appium", "robot-framework", "http-rest", "cli-powershell", "cli-bash", "cli-generic"];
+        foreach (var familyId in expectedFamilies)
         {
-            Assert.True(limitProp.Value.GetInt32() > 0, $"Limit '{limitProp.Name}' must be positive.");
+            Assert.True(families.ContainsKey(familyId), $"Missing integration family '{familyId}'.");
         }
 
-        Assert.True(limits.GetProperty("maxPayloadBytes").GetInt32() <= 1_048_576);
-        Assert.True(limits.GetProperty("maxRegexPatternLength").GetInt32() <= 512);
+        var appium = families["appium"];
+        Assert.False(appium.GetProperty("implementedInServer").GetBoolean());
+        Assert.True(appium.GetProperty("requiresInstalledImplementation").GetBoolean());
+        Assert.True(appium.GetProperty("requiresAuthorizedAdapter").GetBoolean());
+        Assert.Contains("mobile", GetRequiredString(appium, "description"), StringComparison.OrdinalIgnoreCase);
 
-        var identifierRules = GetRequiredObject(validation, "identifierRules");
-        foreach (var rule in identifierRules.EnumerateObject())
+        var distTypes = GetStringArray(validation, "packageDistributionTypes");
+        var runtimes = GetStringArray(validation, "implementationRuntimes");
+        var targets = GetStringArray(validation, "executionTargets");
+        var platforms = GetStringArray(validation, "hostPlatforms");
+
+        Assert.Empty(families.Keys.Intersect(distTypes, StringComparer.Ordinal));
+        Assert.Empty(families.Keys.Intersect(runtimes, StringComparer.Ordinal));
+        Assert.Contains("dotnet-nuget", distTypes);
+        Assert.Contains("cli-tool", distTypes);
+        Assert.Contains("python-package", distTypes);
+        Assert.Contains("container-tool", distTypes);
+        Assert.Contains("external-adapter", distTypes);
+        Assert.Equal(["server-hosted", "client-hosted", "externally-hosted"], targets);
+        Assert.Contains("browser-wasm", platforms);
+
+        var schema = GetRequiredObject(validation, "customActionManifestSchema");
+        Assert.Equal("https://json-schema.org/draft/2020-12/schema", GetRequiredString(schema, "$schema"));
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+
+        var defs = GetRequiredObject(schema, "$defs");
+        foreach (var def in defs.EnumerateObject())
         {
-            var pattern = rule.Value.GetString();
-            Assert.False(string.IsNullOrWhiteSpace(pattern));
-            _ = new Regex(pattern!, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            Assert.False(def.Value.GetProperty("additionalProperties").GetBoolean(),
+                $"Schema $defs.{def.Name} must set additionalProperties: false.");
         }
 
-        var familyIds = validation.GetProperty("integrationFamilies")
-            .EnumerateArray()
-            .Select(item => GetRequiredString(item, "id"))
-            .ToList();
+        var lifecycle = GetRequiredObject(validation, "manifestPackageLifecycle");
+        Assert.True(lifecycle.GetProperty("registrationDoesNotImplyInstallation").GetBoolean());
+        Assert.True(lifecycle.GetProperty("registrationDoesNotImplyArtifactTrust").GetBoolean());
+        Assert.Equal(8, lifecycle.GetProperty("steps").GetArrayLength());
+    }
 
-        Assert.Contains("selenium", familyIds);
-        Assert.Contains("robot-framework", familyIds);
-        Assert.Contains("http-rest", familyIds);
-        Assert.Contains("cli-powershell", familyIds);
-        Assert.Contains("cli-bash", familyIds);
+    /// <summary>
+    /// Validates all three representative custom package manifest fixtures (.NET/NuGet, CLI tool, Appium) against the
+    /// public <c>manifestValidation</c> contract without downloading or executing any external packages.
+    /// </summary>
+    /// <param name="fixtureName">The fixture file name under <c>Fixtures/Manifests</c>.</param>
+    [Theory]
+    [InlineData("dotnet-nuget-http.manifest.json")]
+    [InlineData("cli-powershell-tool.manifest.json")]
+    [InlineData("appium-mobile.manifest.json")]
+    public void CustomManifestFixtures_ConformToManifestValidationContract(string fixtureName)
+    {
+        using var rootDoc = LoadManifestDocument();
+        var fixturePath = Path.Combine(ResolveRepositoryRoot(), "tests", "server", "AutoMAUI.Server.Tests", "Fixtures", "Manifests", fixtureName);
+        Assert.True(File.Exists(fixturePath), $"Missing fixture {fixturePath}.");
 
-        var parameterContract = GetRequiredObject(validation, "parameterContract");
-        Assert.True(parameterContract.GetProperty("structuredConstraintsPreferred").GetBoolean());
-        var paramTypes = GetStringArray(parameterContract, "supportedTypes");
-        Assert.Contains("string", paramTypes);
-        Assert.Contains("integer", paramTypes);
-        Assert.Contains("number", paramTypes);
-        Assert.Contains("boolean", paramTypes);
+        var rawJson = File.ReadAllText(fixturePath);
+        var errors = ValidateCustomManifestAgainstContract(rawJson, rootDoc.RootElement.GetProperty("manifestValidation"));
+        Assert.Empty(errors);
+    }
 
-        var regexSafety = GetRequiredObject(validation, "regexSafety");
-        Assert.True(regexSafety.GetProperty("preferStructuredConstraints").GetBoolean());
-        Assert.True(regexSafety.GetProperty("requireNonBacktrackingEngine").GetBoolean());
-        Assert.True(regexSafety.GetProperty("redosProtectionRequired").GetBoolean());
-        Assert.True(regexSafety.GetProperty("maxPatternLength").GetInt32() > 0);
-        Assert.True(regexSafety.GetProperty("maxMatchTimeoutMilliseconds").GetInt32() > 0);
-        Assert.NotEmpty(GetStringArray(regexSafety, "prohibitedConstructs"));
+    /// <summary>
+    /// Verifies the custom manifest contract rejects missing required fields, unknown fields, invalid IDs/versions,
+    /// incompatible platforms/runtimes, mismatched package bindings, prohibited capabilities, unsafe regexes, and limit violations.
+    /// </summary>
+    [Fact]
+    public void CustomManifestContract_RejectsInvalidUnknownIncompatibleProhibitedAndUnsafeRegexManifests()
+    {
+        using var rootDoc = LoadManifestDocument();
+        var contract = rootDoc.RootElement.GetProperty("manifestValidation");
+        var baseFixture = File.ReadAllText(Path.Combine(
+            ResolveRepositoryRoot(), "tests", "server", "AutoMAUI.Server.Tests", "Fixtures", "Manifests", "dotnet-nuget-http.manifest.json"));
 
-        var capabilityPolicy = GetRequiredObject(validation, "capabilityPolicy");
-        Assert.True(capabilityPolicy.GetProperty("manifestRegistrationDoesNotAuthorizeExecution").GetBoolean());
-        Assert.True(capabilityPolicy.GetProperty("requireExplicitExecutionAdapter").GetBoolean());
-        Assert.Contains("arbitrary-code-execution", GetStringArray(capabilityPolicy, "prohibitedCapabilities"));
+        // 1. Missing required field
+        var missingField = JsonNode.Parse(baseFixture)!.AsObject();
+        missingField.Remove("publisher");
+        Assert.Contains("MANIFEST_MISSING_REQUIRED_FIELD", ValidateCustomManifestAgainstContract(missingField.ToJsonString(), contract));
 
-        var errorCodes = validation.GetProperty("errorCodes")
-            .EnumerateArray()
-            .Select(item => GetRequiredString(item, "code"))
-            .ToList();
-        Assert.NotEmpty(errorCodes);
-        Assert.Equal(errorCodes.Count, errorCodes.Distinct(StringComparer.Ordinal).Count());
-        Assert.Contains("MANIFEST_UNSAFE_REGEX", errorCodes);
-        Assert.Contains("MANIFEST_PROHIBITED_CAPABILITY", errorCodes);
-        Assert.Contains("MANIFEST_UNSUPPORTED_SCHEMA_VERSION", errorCodes);
+        // 2. Unknown field (additionalProperties: false)
+        var unknownField = JsonNode.Parse(baseFixture)!.AsObject();
+        unknownField["unexpectedExtra"] = "nope";
+        Assert.Contains("MANIFEST_UNKNOWN_FIELD", ValidateCustomManifestAgainstContract(unknownField.ToJsonString(), contract));
+
+        // 3. Invalid identifier & version
+        var badIdVersion = JsonNode.Parse(baseFixture)!.AsObject();
+        badIdVersion["manifestId"] = "INVALID ID";
+        badIdVersion["version"] = "not-semver";
+        var idVerErrors = ValidateCustomManifestAgainstContract(badIdVersion.ToJsonString(), contract);
+        Assert.Contains("MANIFEST_INVALID_IDENTIFIER", idVerErrors);
+        Assert.Contains("MANIFEST_INVALID_VERSION", idVerErrors);
+
+        // 4. Incompatible runtime and platform
+        var badRuntime = JsonNode.Parse(baseFixture)!.AsObject();
+        badRuntime["package"]!["runtime"] = "unsupported-runtime";
+        badRuntime["package"]!["supportedPlatforms"] = new JsonArray("unsupported-os");
+        Assert.Contains("MANIFEST_INCOMPATIBLE_VERSION", ValidateCustomManifestAgainstContract(badRuntime.ToJsonString(), contract));
+
+        // 5. Mismatched action implementationBinding.packageId vs package.packageId
+        var badBinding = JsonNode.Parse(baseFixture)!.AsObject();
+        badBinding["actions"]![0]!["implementationBinding"]!["packageId"] = "Different.Package";
+        Assert.Contains("MANIFEST_INVALID_PACKAGE_BINDING", ValidateCustomManifestAgainstContract(badBinding.ToJsonString(), contract));
+
+        // 6. Prohibited capability
+        var badCapability = JsonNode.Parse(baseFixture)!.AsObject();
+        badCapability["actions"]![0]!["capabilities"] = new JsonArray("arbitrary-code-execution");
+        Assert.Contains("MANIFEST_PROHIBITED_CAPABILITY", ValidateCustomManifestAgainstContract(badCapability.ToJsonString(), contract));
+
+        // 7. Unsafe regex (ReDoS nested quantifier and over-length)
+        var badRegex = JsonNode.Parse(baseFixture)!.AsObject();
+        badRegex["actions"]![0]!["inputs"]![0]!["stringConstraints"]!["regex"] = "(a+)+$";
+        Assert.Contains("MANIFEST_UNSAFE_REGEX", ValidateCustomManifestAgainstContract(badRegex.ToJsonString(), contract));
+
+        var longRegex = JsonNode.Parse(baseFixture)!.AsObject();
+        longRegex["actions"]![0]!["inputs"]![0]!["stringConstraints"]!["regex"] = new string('a', 300);
+        Assert.Contains("MANIFEST_UNSAFE_REGEX", ValidateCustomManifestAgainstContract(longRegex.ToJsonString(), contract));
+
+        // 8. Payload size limit exceeded
+        var oversized = JsonNode.Parse(baseFixture)!.AsObject();
+        oversized["description"] = new string('x', 70_000);
+        Assert.Contains("MANIFEST_PAYLOAD_TOO_LARGE", ValidateCustomManifestAgainstContract(oversized.ToJsonString(), contract));
+    }
+
+    /// <summary>
+    /// Verifies the native MAUI project and Windows manifest use the canonical <c>tech.remotecodehub.automaui</c>
+    /// application ID and <c>RemoteCodeHub</c> / <c>AutoMAUI.Client</c> metadata while WebAssembly has no native ApplicationId.
+    /// </summary>
+    [Fact]
+    public void MauiProjectAndPlatformManifest_UseCanonicalIdentityAndPublisherMetadata()
+    {
+        var repoRoot = ResolveRepositoryRoot();
+        var mauiCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "client", "AutoMAUI.Client", "AutoMAUI.Client.csproj"));
+        var webCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "client", "AutoMAUI.Client.Web", "AutoMAUI.Client.Web.csproj"));
+        var appxManifest = File.ReadAllText(Path.Combine(repoRoot, "src", "client", "AutoMAUI.Client", "Platforms", "Windows", "Package.appxmanifest"));
+
+        Assert.Contains("<ApplicationId>tech.remotecodehub.automaui</ApplicationId>", mauiCsproj, StringComparison.Ordinal);
+        Assert.Contains("<Company>RemoteCodeHub</Company>", mauiCsproj, StringComparison.Ordinal);
+        Assert.Contains("<Product>AutoMAUI.Client</Product>", mauiCsproj, StringComparison.Ordinal);
+        Assert.DoesNotContain("com.companyname.automaui.client", mauiCsproj, StringComparison.OrdinalIgnoreCase);
+
+        Assert.DoesNotContain("<ApplicationId>", webCsproj, StringComparison.Ordinal);
+
+        Assert.Contains("Name=\"tech.remotecodehub.automaui\"", appxManifest, StringComparison.Ordinal);
+        Assert.Contains("Publisher=\"CN=RemoteCodeHub\"", appxManifest, StringComparison.Ordinal);
+        Assert.Contains("<PublisherDisplayName>RemoteCodeHub</PublisherDisplayName>", appxManifest, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -219,6 +385,212 @@ public sealed class PublicManifestTests
         Assert.Contains("gh-pages", yaml, StringComparison.Ordinal);
         Assert.Contains("CNAME", yaml, StringComparison.Ordinal);
         Assert.Contains("versions/${VERSION}", yaml, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Validates a candidate custom action manifest JSON string against the rules and JSON Schema metadata declared in
+    /// <c>manifestValidation</c>, returning machine-readable error codes.
+    /// </summary>
+    /// <param name="rawJson">The raw UTF-8 JSON manifest document.</param>
+    /// <param name="contract">The <c>manifestValidation</c> JSON element from the canonical root manifest.</param>
+    /// <returns>The list of machine-readable validation error codes (empty when valid).</returns>
+    private static List<string> ValidateCustomManifestAgainstContract(string rawJson, JsonElement contract)
+    {
+        var errors = new List<string>();
+        var limits = contract.GetProperty("limits");
+        if (Encoding.UTF8.GetByteCount(rawJson) > limits.GetProperty("maxPayloadBytes").GetInt32())
+        {
+            errors.Add("MANIFEST_PAYLOAD_TOO_LARGE");
+            return errors;
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(rawJson);
+        }
+        catch (JsonException)
+        {
+            errors.Add("MANIFEST_INVALID_JSON");
+            return errors;
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var schema = contract.GetProperty("customActionManifestSchema");
+            var requiredRoot = GetStringArray(schema, "required");
+            var allowedRoot = schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+
+            foreach (var req in requiredRoot)
+            {
+                if (!root.TryGetProperty(req, out _))
+                {
+                    errors.Add("MANIFEST_MISSING_REQUIRED_FIELD");
+                }
+            }
+
+            foreach (var prop in root.EnumerateObject())
+            {
+                if (!allowedRoot.Contains(prop.Name))
+                {
+                    errors.Add("MANIFEST_UNKNOWN_FIELD");
+                }
+            }
+
+            var idRules = contract.GetProperty("identifierRules");
+            var manifestIdRegex = new Regex(idRules.GetProperty("manifestIdPattern").GetString()!, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            var actionIdRegex = new Regex(idRules.GetProperty("actionIdPattern").GetString()!, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            var semverRegex = new Regex(idRules.GetProperty("semverPattern").GetString()!, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+            if (root.TryGetProperty("format", out var formatEl) && formatEl.GetString() != contract.GetProperty("acceptedCustomManifestFormat").GetString())
+            {
+                errors.Add("MANIFEST_UNSUPPORTED_FORMAT");
+            }
+
+            if (root.TryGetProperty("schemaVersion", out var schemaVerEl) &&
+                !GetStringArray(contract, "supportedSchemaVersions").Contains(schemaVerEl.GetString() ?? string.Empty))
+            {
+                errors.Add("MANIFEST_UNSUPPORTED_SCHEMA_VERSION");
+            }
+
+            if (root.TryGetProperty("manifestId", out var manifestIdEl) && !manifestIdRegex.IsMatch(manifestIdEl.GetString() ?? string.Empty))
+            {
+                errors.Add("MANIFEST_INVALID_IDENTIFIER");
+            }
+
+            if (root.TryGetProperty("version", out var versionEl) && !semverRegex.IsMatch(versionEl.GetString() ?? string.Empty))
+            {
+                errors.Add("MANIFEST_INVALID_VERSION");
+            }
+
+            var allowedRuntimes = GetStringArray(contract, "implementationRuntimes").ToHashSet(StringComparer.Ordinal);
+            var allowedPlatforms = GetStringArray(contract, "hostPlatforms").ToHashSet(StringComparer.Ordinal);
+            var allowedFamilies = contract.GetProperty("integrationFamilies").EnumerateArray().Select(f => f.GetProperty("id").GetString()!).ToHashSet(StringComparer.Ordinal);
+            var allowedCapabilities = GetStringArray(contract.GetProperty("capabilityPolicy"), "allowedDeclaredCapabilities").ToHashSet(StringComparer.Ordinal);
+            var maxRegexLen = contract.GetProperty("regexSafety").GetProperty("maxPatternLength").GetInt32();
+
+            string? declaredPackageId = null;
+            if (root.TryGetProperty("package", out var pkg) && pkg.ValueKind == JsonValueKind.Object)
+            {
+                declaredPackageId = pkg.TryGetProperty("packageId", out var pid) ? pid.GetString() : null;
+                if (pkg.TryGetProperty("runtime", out var rt) && !allowedRuntimes.Contains(rt.GetString() ?? string.Empty))
+                {
+                    errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
+                }
+
+                if (pkg.TryGetProperty("supportedPlatforms", out var plats) && plats.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var p in plats.EnumerateArray())
+                    {
+                        if (!allowedPlatforms.Contains(p.GetString() ?? string.Empty))
+                        {
+                            errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
+                        }
+                    }
+                }
+            }
+
+            if (root.TryGetProperty("actions", out var actions) && actions.ValueKind == JsonValueKind.Array)
+            {
+                if (actions.GetArrayLength() > limits.GetProperty("maxActionsPerManifest").GetInt32())
+                {
+                    errors.Add("MANIFEST_LIMIT_EXCEEDED");
+                }
+
+                var seenActionIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var action in actions.EnumerateArray())
+                {
+                    var actionId = action.TryGetProperty("id", out var aid) ? aid.GetString() ?? string.Empty : string.Empty;
+                    if (!actionIdRegex.IsMatch(actionId))
+                    {
+                        errors.Add("MANIFEST_INVALID_IDENTIFIER");
+                    }
+                    else if (!seenActionIds.Add(actionId))
+                    {
+                        errors.Add("MANIFEST_DUPLICATE_ACTION_ID");
+                    }
+
+                    if (action.TryGetProperty("integrationFamily", out var fam) && !allowedFamilies.Contains(fam.GetString() ?? string.Empty))
+                    {
+                        errors.Add("MANIFEST_UNSUPPORTED_INTEGRATION_FAMILY");
+                    }
+
+                    if (action.TryGetProperty("implementationBinding", out var binding) && binding.ValueKind == JsonValueKind.Object)
+                    {
+                        var bindingPkg = binding.TryGetProperty("packageId", out var bpid) ? bpid.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(bindingPkg) || !string.Equals(bindingPkg, declaredPackageId, StringComparison.Ordinal))
+                        {
+                            errors.Add("MANIFEST_INVALID_PACKAGE_BINDING");
+                        }
+                    }
+                    else
+                    {
+                        errors.Add("MANIFEST_INVALID_PACKAGE_BINDING");
+                    }
+
+                    if (action.TryGetProperty("capabilities", out var caps) && caps.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var cap in caps.EnumerateArray())
+                        {
+                            if (!allowedCapabilities.Contains(cap.GetString() ?? string.Empty))
+                            {
+                                errors.Add("MANIFEST_PROHIBITED_CAPABILITY");
+                            }
+                        }
+                    }
+
+                    if (action.TryGetProperty("inputs", out var inputs) && inputs.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var input in inputs.EnumerateArray())
+                        {
+                            if (input.TryGetProperty("stringConstraints", out var sc) &&
+                                sc.ValueKind == JsonValueKind.Object &&
+                                sc.TryGetProperty("regex", out var regexEl) &&
+                                regexEl.ValueKind == JsonValueKind.String)
+                            {
+                                var pattern = regexEl.GetString() ?? string.Empty;
+                                if (!IsSafeRegex(pattern, maxRegexLen))
+                                {
+                                    errors.Add("MANIFEST_UNSAFE_REGEX");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// Enforces regex length, prohibited ReDoS constructs, and <see cref="RegexOptions.NonBacktracking"/> compilation.
+    /// </summary>
+    /// <param name="pattern">The candidate regex pattern.</param>
+    /// <param name="maxLength">The maximum permitted pattern length.</param>
+    /// <returns><see langword="true"/> when safe; otherwise <see langword="false"/>.</returns>
+    private static bool IsSafeRegex(string pattern, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(pattern) || pattern.Length > maxLength)
+        {
+            return false;
+        }
+
+        if (Regex.IsMatch(pattern, @"\([^)]*[+*][^)]*\)[+*{]", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
+        {
+            return false;
+        }
+
+        try
+        {
+            _ = new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -286,7 +658,7 @@ public sealed class PublicManifestTests
     /// </summary>
     /// <param name="element">The parent JSON object.</param>
     /// <param name="propertyName">The property name to read.</param>
-    /// <returns>The list of non-empty string items.</returns>
+    /// <returns>The list of string items.</returns>
     private static IReadOnlyList<string> GetStringArray(JsonElement element, string propertyName)
     {
         Assert.True(element.TryGetProperty(propertyName, out var prop), $"Missing required array '{propertyName}'.");

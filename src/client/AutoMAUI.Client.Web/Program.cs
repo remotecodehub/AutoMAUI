@@ -33,6 +33,7 @@ var healthCheckTimeoutSeconds = int.TryParse(
     : ServerApiOptions.DefaultHealthCheckTimeoutSeconds;
 
 builder.Services.AddSingleton<IFormFactor, FormFactor>();
+builder.Services.AddSingleton<IAppDataStorageService, WebAppDataStorageService>();
 builder.Services.AddAutoMauiClientShared(
     configure: options =>
     {

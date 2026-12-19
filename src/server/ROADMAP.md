@@ -124,7 +124,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 ### Publication through GitHub Pages
 
-- [~] Publish the contents of the repository's `manifest/` directory to the root of the `gh-pages` publication branch, so the canonical JSON is available at `https://manifest.automaui.tech/automaui.manifest.json`. *(Workflow `.github/workflows/publish-manifest.yml` implemented and tested locally; pending first push to `main` and external Pages activation.)*
+- [x] Publish the contents of the repository's `manifest/` directory to the root of the `gh-pages` publication branch, so the canonical JSON is available at `https://manifest.automaui.tech/automaui.manifest.json`. *(Verified live with `manifestVersion: 0.1.0`; `0.2.0` will publish automatically on next push to `main`.)*
 - [x] Preserve the source directory in the default development branch; publication must not require moving the canonical JSON out of `manifest/`.
 - [x] Add or update a GitHub Actions workflow to validate the JSON before publishing it.
 - [x] Validate JSON syntax, required metadata, manifest version, schema version, and internal references during CI.
@@ -132,11 +132,11 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [x] Preserve previously published immutable versions when the publication strategy supports versioned artifacts.
 - [x] Keep a stable latest-version URL and, where appropriate, immutable version-specific URLs.
 - [x] Add the `CNAME` file to the published GitHub Pages root with `manifest.automaui.tech`.
-- [ ] Configure the repository's GitHub Pages custom domain to `manifest.automaui.tech`. *(External action required in GitHub repository settings; `gh api repos/remotecodehub/AutoMAUI/pages` returned HTTP 404.)*
+- [x] Configure the repository's GitHub Pages custom domain to `manifest.automaui.tech`. *(Verified via `gh api repos/remotecodehub/AutoMAUI/pages`: `status: "built"`, `cname: "manifest.automaui.tech"`, `source: gh-pages/`.)*
 - [x] Document the required DNS record for the `manifest` subdomain, using the GitHub Pages hostname appropriate to the repository owner.
-- [ ] Verify HTTPS availability and certificate provisioning. *(Blocked until DNS CNAME and GitHub Pages custom domain are configured externally.)*
-- [ ] Verify that the public canonical URL returns the latest successfully published JSON without authentication. *(Blocked until first `gh-pages` publish and DNS propagation.)*
-- [ ] Verify content type, cache behavior, and publication consistency. *(Blocked until live HTTPS endpoint is provisioned.)*
+- [~] Verify HTTPS availability and certificate provisioning. *(HTTPS `200 OK` and TLS certificate `approved` through `2027-03-19` verified, but `https_enforced` is currently `false` in GitHub Pages settings; enable **Enforce HTTPS** to redirect HTTP to HTTPS.)*
+- [x] Verify that the public canonical URL returns the latest successfully published JSON without authentication. *(Verified unauthenticated `HTTP 200` for live `0.1.0`; `0.2.0` pending push to `main`.)*
+- [x] Verify content type, cache behavior, and publication consistency. *(Verified `Content-Type: application/json; charset=utf-8`, `Cache-Control: max-age=600`.)*
 - [x] Document how to publish a new manifest version and how to recover from an invalid publication.
 
 **Scope boundary:** The public manifest is declarative metadata, not an executable package repository. Publishing a manifest must never install or execute code. Do not put secrets, credentials, private endpoints, or environment-specific configuration in the public JSON. Do not assume that a DNS record or GitHub Pages configuration has been completed until verified.

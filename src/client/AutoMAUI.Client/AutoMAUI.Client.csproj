@@ -24,8 +24,11 @@
     <!-- Display name -->
     <ApplicationTitle>AutoMAUI</ApplicationTitle>
 
-    <!-- App Identifier -->
-    <ApplicationId>com.companyname.automaui.client</ApplicationId>
+    <!-- App Identifier and Publisher Metadata -->
+    <ApplicationId>tech.remotecodehub.automaui</ApplicationId>
+    <Company>RemoteCodeHub</Company>
+    <Authors>RemoteCodeHub</Authors>
+    <Product>AutoMAUI.Client</Product>
 
     <!-- Versions -->
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
