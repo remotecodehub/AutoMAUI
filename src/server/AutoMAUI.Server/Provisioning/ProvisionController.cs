@@ -63,7 +63,9 @@ public sealed class ProvisionController(
             request.TunnelMode,
             request.DockerImage,
             request.ColabSessionName,
-            request.AllowDuplicateActive);
+            request.AllowDuplicateActive,
+            request.KaggleExecutionMode,
+            request.KaggleKernelSlug);
 
         var result = await provisioningService.ProvisionAsync(command, cancellationToken);
         if (!result.IsSuccess)
@@ -73,6 +75,16 @@ public sealed class ProvisionController(
 
         var response = MapInstanceResponse(result.Value!);
         return CreatedAtAction(nameof(GetInstance), new { instanceId = response.Id }, response);
+    }
+
+    /// <summary>
+    /// Lists all registered compute providers along with their billing tier, execution model, and operational limitations.
+    /// </summary>
+    [HttpGet("providers")]
+    [ProducesResponseType<IReadOnlyList<ComputeProviderCapabilityMetadata>>(StatusCodes.Status200OK)]
+    public ActionResult<IReadOnlyList<ComputeProviderCapabilityMetadata>> ListProviders()
+    {
+        return Ok(provisioningService.GetProviderCapabilities());
     }
 
     /// <summary>
@@ -487,6 +499,12 @@ public sealed class ProvisionController(
             op.LastErrorMessage,
             op.TerminatedAtUtc,
             op.IsStaleEndpoint,
-            op.IsActive);
+            op.IsActive,
+            op.SupportsLiveInferenceEndpoint,
+            op.NotebookUrl,
+            op.ExecutionMode,
+            op.DetectedAccelerator,
+            op.OutputArtifactsSummary,
+            op.CompletedAtUtc);
     }
 }

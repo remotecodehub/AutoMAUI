@@ -304,7 +304,10 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
         {
             b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
             b.Property<int>("ContextSize").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset?>("CompletedAtUtc").HasColumnType("TEXT");
             b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("DetectedAccelerator").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("ExecutionMode").HasMaxLength(32).HasColumnType("TEXT");
             b.Property<int>("GpuLayers").HasColumnType("INTEGER");
             b.Property<string>("InferenceEndpoint").HasMaxLength(512).HasColumnType("TEXT");
             b.Property<bool>("IsStaleEndpoint").HasColumnType("INTEGER");
@@ -316,6 +319,8 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.Property<string>("ModelRevision").HasMaxLength(128).HasColumnType("TEXT");
             b.Property<string>("NotebookExecutionStatus").HasMaxLength(128).HasColumnType("TEXT");
             b.Property<string>("NotebookSessionName").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("NotebookUrl").HasMaxLength(512).HasColumnType("TEXT");
+            b.Property<string>("OutputArtifactsSummary").HasMaxLength(1024).HasColumnType("TEXT");
             b.Property<int>("Provider").HasColumnType("INTEGER");
             b.Property<string>("ProviderResourceId").HasMaxLength(256).HasColumnType("TEXT");
             b.Property<int>("RequestedGpuCount").HasColumnType("INTEGER");

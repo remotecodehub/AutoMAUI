@@ -38,6 +38,7 @@ public static class InfrastructureProvisioningExtensions
         services.TryAddSingleton<ICliProcessRunner, SystemCliProcessRunner>();
 
         services.AddSingleton<IComputeProvider, ColabNotebookComputeProvider>();
+        services.AddSingleton<IComputeProvider, KaggleNotebookComputeProvider>();
         services.AddSingleton<IComputeProvider, RunPodComputeProvider>();
         services.AddSingleton<IComputeProvider, VastAiComputeProvider>();
         services.AddSingleton<IComputeProvider, LambdaCloudComputeProvider>();

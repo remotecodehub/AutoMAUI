@@ -246,6 +246,19 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Scope boundary:** Real external GPU provisioning and live Docker daemon build tests remain opt-in/host-dependent and never run automatically in ordinary CI.
 
+## Stage 09.02 — Kaggle Free GPU Inference Provider
+
+**Goal:** Add Kaggle Notebooks (`ComputeProviderKind.Kaggle`) as an independent, free, quota-limited batch/notebook GPU compute provider without replacing Google Colab or violating Kaggle platform usage constraints.
+
+- [x] **Provider identity & architecture:** Added `ComputeProviderKind.Kaggle = 4`, `ProvisioningLifecycleState.Completed = 14`, `KaggleExecutionMode` (`Interactive` / `Programmatic`), and `KaggleNotebookComputeProvider` registered in `IComputeProviderRegistry` while preserving all existing providers untouched.
+- [x] **Verified Kaggle CLI 2.2.5 integration:** Implemented authentication validation (`KAGGLE_API_TOKEN`, `~/.kaggle/access_token`, legacy `~/.kaggle/kaggle.json`, read-only `kaggle kernels list --mine --page-size 1`), `kaggle kernels push` (`--no-run` for Interactive, `-t` + `--accelerator` for Programmatic), `kaggle kernels status`, and `kaggle kernels output`.
+- [x] **Kaggle notebook template:** Added PyTorch-free `docs/server/kaggle/automaui_gguf_inference.ipynb` with all 6 required AutoMAUI cell IDs, Kaggle Secrets `HF_TOKEN` support, lightweight `llama.cpp` smoke test, and structured `/kaggle/working/automaui_inference_result.json` output.
+- [x] **Strict endpoint isolation & policy compliance:** Enforced `TunnelMode.None` (rejecting Cloudflare Tunnel), prohibited fabricating `InferenceEndpoint` or transitioning completed Kaggle batch runs to `Ready`, ensured `GET /api/v1/provision/endpoint` never selects a Kaggle notebook URL, and avoided keep-alive/heartbeat traffic or destructive `kaggle kernels delete` calls.
+- [x] **Persistence & provider discovery:** Added additive EF Core migration `20261219050000_AddKaggleNotebookMetadata` for non-secret notebook metadata (`NotebookUrl`, `ExecutionMode`, `DetectedAccelerator`, `OutputArtifactsSummary`, `CompletedAtUtc`) and `GET /api/v1/provision/providers` capability/cost metadata.
+- [x] **Automated tests & documentation:** Added offline unit and HTTP integration tests in `KaggleNotebookProviderTests.cs` and documented Kaggle setup, CLI 2.2.5 contract, and limitations in `docs/server/portable-gpu-inference.md`.
+
+**Scope boundary:** Kaggle Notebooks is a batch/notebook provider without a supported persistent HTTP inference endpoint. Real Kaggle runs require user credentials and remain outside ordinary CI.
+
 ## Stage 10 — Execution visibility and operational behavior
 
 **Goal:** Expose execution progress and recoverable operational state.

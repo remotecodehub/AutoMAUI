@@ -123,6 +123,15 @@ public static class ServerCompositionExtensions
         opts.RunPod.ApiKey ??= config["RUNPOD_API_KEY"];
         opts.VastAi.ApiKey ??= config["VASTAI_API_KEY"];
         opts.LambdaCloud.ApiKey ??= config["LAMBDA_API_KEY"];
+
+        opts.Kaggle.ApiToken ??= config["KAGGLE_API_TOKEN"];
+        opts.Kaggle.Username ??= config["KAGGLE_USERNAME"];
+        if (!string.IsNullOrWhiteSpace(config["AUTOMAI_KAGGLE_KERNEL"])) opts.Kaggle.KernelSlug = config["AUTOMAI_KAGGLE_KERNEL"];
+        if (!string.IsNullOrWhiteSpace(config["AUTOMAI_KAGGLE_ACCELERATOR"])) opts.Kaggle.DefaultAccelerator = config["AUTOMAI_KAGGLE_ACCELERATOR"]!;
+        if (int.TryParse(config["AUTOMAI_KAGGLE_EXECUTION_TIMEOUT_SECONDS"], out var kaggleTimeout) && kaggleTimeout is >= 30 and <= 3600)
+        {
+            opts.Kaggle.ExecutionTimeoutSeconds = kaggleTimeout;
+        }
     }
 
     /// <summary>

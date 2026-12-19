@@ -84,4 +84,9 @@ public interface IInferenceProvisioningService
     Task<ApplicationResult<ProvisioningOperation>> RefreshEndpointAsync(
         Guid instanceId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns capability, billing-tier, and limitation metadata for all registered compute providers.
+    /// </summary>
+    IReadOnlyList<ComputeProviderCapabilityMetadata> GetProviderCapabilities();
 }

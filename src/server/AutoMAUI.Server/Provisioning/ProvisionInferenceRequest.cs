@@ -77,4 +77,14 @@ public sealed class ProvisionInferenceRequest
     /// Gets or sets a value indicating whether duplicate active provisioning for the same provider and model is permitted.
     /// </summary>
     public bool AllowDuplicateActive { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional explicit Kaggle execution mode (<c>Interactive</c> or <c>Programmatic</c>).
+    /// </summary>
+    public KaggleExecutionMode? KaggleExecutionMode { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional Kaggle kernel slug override (<c>slug</c> or <c>owner/slug</c>).
+    /// </summary>
+    public string? KaggleKernelSlug { get; set; }
 }

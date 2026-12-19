@@ -13,6 +13,10 @@ namespace AutoMAUI.Server.Application.Provisioning.Contracts;
 /// <param name="NotebookExecutionStatus">Colab-specific notebook execution status summary, if applicable.</param>
 /// <param name="ErrorCode">Machine-readable error code when unsuccessful (e.g. <c>PROVIDER_AUTH_INVALID</c>, <c>PROVIDER_QUOTA_EXHAUSTED</c>).</param>
 /// <param name="SafeErrorMessage">Secret-redacted diagnostic error message when unsuccessful.</param>
+/// <param name="NotebookUrl">Viewer URL for notebook-based providers (distinct from <paramref name="InferenceEndpoint"/>).</param>
+/// <param name="ExecutionMode">Explicit execution mode used for notebook-based providers.</param>
+/// <param name="DetectedAccelerator">Actual GPU/accelerator detected during notebook execution, if available.</param>
+/// <param name="OutputArtifactsSummary">Safe non-secret summary of notebook output artifacts and batch smoke-test results.</param>
 public sealed record ComputeProvisionResult(
     bool IsSuccess,
     ProvisioningLifecycleState ResultingState,
@@ -21,4 +25,8 @@ public sealed record ComputeProvisionResult(
     string? TunnelEndpoint = null,
     string? NotebookExecutionStatus = null,
     string? ErrorCode = null,
-    string? SafeErrorMessage = null);
+    string? SafeErrorMessage = null,
+    string? NotebookUrl = null,
+    string? ExecutionMode = null,
+    string? DetectedAccelerator = null,
+    string? OutputArtifactsSummary = null);

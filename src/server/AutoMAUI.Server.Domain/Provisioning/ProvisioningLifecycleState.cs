@@ -73,5 +73,10 @@ public enum ProvisioningLifecycleState
     /// <summary>
     /// The compute instance or notebook session has been terminated.
     /// </summary>
-    Terminated = 13
+    Terminated = 13,
+
+    /// <summary>
+    /// A batch or notebook-only workload (such as a Kaggle kernel run) finished execution without exposing a live HTTP inference endpoint.
+    /// </summary>
+    Completed = 14
 }

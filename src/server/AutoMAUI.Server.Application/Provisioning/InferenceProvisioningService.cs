@@ -78,6 +78,12 @@ public sealed class InferenceProvisioningService(
         var colabSession = command.Provider == ComputeProviderKind.GoogleColab
             ? (string.IsNullOrWhiteSpace(command.ColabSessionName) ? options.Colab.DefaultSessionName : command.ColabSessionName.Trim())
             : null;
+        var kaggleExecutionMode = command.Provider == ComputeProviderKind.Kaggle
+            ? ResolveKaggleExecutionMode(command.KaggleExecutionMode)
+            : (KaggleExecutionMode?)null;
+        var effectiveTunnelMode = command.Provider == ComputeProviderKind.Kaggle
+            ? TunnelMode.None
+            : command.TunnelMode;
 
         if (!command.AllowDuplicateActive)
         {
@@ -99,13 +105,21 @@ public sealed class InferenceProvisioningService(
             command.MinVramGb,
             contextSize,
             gpuLayers,
-            command.TunnelMode,
+            effectiveTunnelMode,
             colabSession,
-            timeProvider.GetUtcNow());
+            timeProvider.GetUtcNow(),
+            kaggleExecutionMode?.ToString());
 
         await repository.AddAsync(operation, cancellationToken);
 
-        return await ExecuteProvisioningAsync(operation, provider, dockerImage, command.MaxHourlyPriceUsd, cancellationToken);
+        return await ExecuteProvisioningAsync(
+            operation,
+            provider,
+            dockerImage,
+            command.MaxHourlyPriceUsd,
+            kaggleExecutionMode,
+            command.KaggleKernelSlug,
+            cancellationToken);
     }
 
     /// <summary>
@@ -186,7 +200,11 @@ public sealed class InferenceProvisioningService(
     {
         var active = await repository.ListActiveAsync(cancellationToken);
         var ready = active
-            .Where(static op => op.State == ProvisioningLifecycleState.Ready && !string.IsNullOrWhiteSpace(op.InferenceEndpoint) && !op.IsStaleEndpoint)
+            .Where(static op =>
+                op.SupportsLiveInferenceEndpoint &&
+                op.State == ProvisioningLifecycleState.Ready &&
+                !string.IsNullOrWhiteSpace(op.InferenceEndpoint) &&
+                !op.IsStaleEndpoint)
             .OrderByDescending(static op => op.LastHealthCheckAtUtc ?? op.UpdatedAtUtc)
             .FirstOrDefault();
 
@@ -337,7 +355,10 @@ public sealed class InferenceProvisioningService(
         }
 
         await repository.UpdateAsync(op, cancellationToken);
-        return await ExecuteProvisioningAsync(op, provider, options.DefaultDockerImage, maxHourlyPriceUsd: null, cancellationToken);
+        var retryKaggleMode = op.Provider == ComputeProviderKind.Kaggle
+            ? ResolveKaggleExecutionMode(Enum.TryParse<KaggleExecutionMode>(op.ExecutionMode, true, out var parsed) ? parsed : null)
+            : (KaggleExecutionMode?)null;
+        return await ExecuteProvisioningAsync(op, provider, options.DefaultDockerImage, maxHourlyPriceUsd: null, retryKaggleMode, op.ProviderResourceId, cancellationToken);
     }
 
     /// <summary>
@@ -367,15 +388,126 @@ public sealed class InferenceProvisioningService(
         var refreshed = await provider.RefreshEndpointAsync(op, cancellationToken);
         var now = timeProvider.GetUtcNow();
 
-        if (!string.IsNullOrWhiteSpace(refreshed.InferenceEndpoint))
+        if (op.SupportsLiveInferenceEndpoint && !string.IsNullOrWhiteSpace(refreshed.InferenceEndpoint))
         {
             op.UpdateEndpoint(refreshed.InferenceEndpoint, refreshed.TunnelEndpoint, now);
         }
 
-        op.TransitionTo(refreshed.State, now, notebookExecutionStatus: refreshed.NotebookExecutionStatus);
+        if (!string.IsNullOrWhiteSpace(refreshed.NotebookUrl) ||
+            !string.IsNullOrWhiteSpace(refreshed.DetectedAccelerator) ||
+            !string.IsNullOrWhiteSpace(refreshed.OutputArtifactsSummary))
+        {
+            op.UpdateNotebookMetadata(
+                refreshed.NotebookUrl,
+                op.ExecutionMode,
+                refreshed.DetectedAccelerator,
+                refreshed.OutputArtifactsSummary,
+                now);
+        }
+
+        if (refreshed.State == ProvisioningLifecycleState.Completed)
+        {
+            op.MarkCompleted(now, refreshed.NotebookExecutionStatus, refreshed.DetectedAccelerator, refreshed.OutputArtifactsSummary);
+        }
+        else
+        {
+            op.TransitionTo(refreshed.State, now, notebookExecutionStatus: refreshed.NotebookExecutionStatus);
+        }
+
         await repository.UpdateAsync(op, cancellationToken);
 
         return ApplicationResult<ProvisioningOperation>.Success(op);
+    }
+
+    /// <summary>
+    /// Returns capability, billing-tier, and limitation metadata for all registered compute providers.
+    /// </summary>
+    public IReadOnlyList<ComputeProviderCapabilityMetadata> GetProviderCapabilities()
+    {
+        var registered = providerRegistry.GetRegisteredProviders().ToHashSet();
+        var all = new List<ComputeProviderCapabilityMetadata>
+        {
+            new(
+                ComputeProviderKind.GoogleColab,
+                "Google Colab",
+                "FreeQuotaLimited",
+                "InteractiveNotebook",
+                SupportsLiveInferenceEndpoint: true,
+                SupportsCloudflareTunnel: true,
+                SupportsProgrammaticTermination: true,
+                IsEphemeralRuntime: true,
+                RequiresAccountAuthentication: true,
+                Limitations:
+                [
+                    "Ephemeral runtime subject to session timeouts and dynamic GPU quota.",
+                    "Requires Google ADC authentication and google-colab-cli."
+                ]),
+            new(
+                ComputeProviderKind.Kaggle,
+                "Kaggle Notebooks",
+                "FreeQuotaLimited",
+                "BatchNotebook",
+                SupportsLiveInferenceEndpoint: false,
+                SupportsCloudflareTunnel: false,
+                SupportsProgrammaticTermination: false,
+                IsEphemeralRuntime: true,
+                RequiresAccountAuthentication: true,
+                Limitations:
+                [
+                    "Free-tier notebook provider subject to account GPU quota and platform capacity; no guaranteed free GPU hours.",
+                    "Batch/notebook execution only: does not provide a supported persistent HTTP inference endpoint or tunnel.",
+                    "Ephemeral runtime memory and filesystem; outputs are persisted under /kaggle/working.",
+                    "Interactive mode requires opening and running the notebook in the Kaggle UI.",
+                    "Kaggle CLI 2.2.5 does not support programmatic cancellation of a running kernel."
+                ]),
+            new(
+                ComputeProviderKind.RunPod,
+                "RunPod",
+                "PayAsYouGo",
+                "DockerContainer",
+                SupportsLiveInferenceEndpoint: true,
+                SupportsCloudflareTunnel: true,
+                SupportsProgrammaticTermination: true,
+                IsEphemeralRuntime: false,
+                RequiresAccountAuthentication: true,
+                Limitations:
+                [
+                    "Billable GPU compute; terminate pods explicitly when finished.",
+                    "GPU availability varies by region and demand."
+                ]),
+            new(
+                ComputeProviderKind.VastAi,
+                "Vast.ai",
+                "PayAsYouGo",
+                "DockerContainer",
+                SupportsLiveInferenceEndpoint: true,
+                SupportsCloudflareTunnel: true,
+                SupportsProgrammaticTermination: true,
+                IsEphemeralRuntime: false,
+                RequiresAccountAuthentication: true,
+                Limitations:
+                [
+                    "Marketplace hosts vary in networking, reliability, and pricing.",
+                    "Billable GPU compute; terminate instances explicitly when finished."
+                ]),
+            new(
+                ComputeProviderKind.LambdaCloud,
+                "Lambda Cloud",
+                "PayAsYouGo",
+                "VirtualMachine",
+                SupportsLiveInferenceEndpoint: true,
+                SupportsCloudflareTunnel: true,
+                SupportsProgrammaticTermination: true,
+                IsEphemeralRuntime: false,
+                RequiresAccountAuthentication: true,
+                Limitations:
+                [
+                    "Provisions GPU VMs rather than native container pods; requires a registered SSH key.",
+                    "Billable GPU compute; terminate VMs explicitly when finished."
+                ])
+        };
+
+        return all.Where(p => registered.Contains(p.Provider)).ToArray();
     }
 
     /// <summary>
@@ -386,6 +518,8 @@ public sealed class InferenceProvisioningService(
         IComputeProvider provider,
         string dockerImage,
         decimal? maxHourlyPriceUsd,
+        KaggleExecutionMode? kaggleExecutionMode,
+        string? kaggleKernelSlug,
         CancellationToken cancellationToken)
     {
         operation.TransitionTo(ProvisioningLifecycleState.Provisioning, timeProvider.GetUtcNow());
@@ -405,7 +539,9 @@ public sealed class InferenceProvisioningService(
             operation.GpuLayers,
             operation.TunnelMode,
             dockerImage,
-            operation.NotebookSessionName);
+            operation.NotebookSessionName,
+            kaggleExecutionMode,
+            kaggleKernelSlug);
 
         ComputeProvisionResult result;
         try
@@ -437,13 +573,38 @@ public sealed class InferenceProvisioningService(
             return ApplicationResult<ProvisioningOperation>.Success(operation);
         }
 
+        if (!string.IsNullOrWhiteSpace(result.NotebookUrl) ||
+            !string.IsNullOrWhiteSpace(result.ExecutionMode) ||
+            !string.IsNullOrWhiteSpace(result.DetectedAccelerator) ||
+            !string.IsNullOrWhiteSpace(result.OutputArtifactsSummary))
+        {
+            operation.UpdateNotebookMetadata(
+                result.NotebookUrl,
+                result.ExecutionMode,
+                result.DetectedAccelerator,
+                result.OutputArtifactsSummary,
+                now);
+        }
+
+        if (result.ResultingState == ProvisioningLifecycleState.Completed)
+        {
+            operation.TransitionTo(
+                ProvisioningLifecycleState.ExecutingNotebook,
+                now,
+                providerResourceId: result.ProviderResourceId,
+                notebookExecutionStatus: result.NotebookExecutionStatus);
+            operation.MarkCompleted(now, result.NotebookExecutionStatus, result.DetectedAccelerator, result.OutputArtifactsSummary);
+            await repository.UpdateAsync(operation, CancellationToken.None);
+            return ApplicationResult<ProvisioningOperation>.Success(operation);
+        }
+
         operation.TransitionTo(
             result.ResultingState,
             now,
             providerResourceId: result.ProviderResourceId,
             notebookExecutionStatus: result.NotebookExecutionStatus);
 
-        if (!string.IsNullOrWhiteSpace(result.InferenceEndpoint))
+        if (operation.SupportsLiveInferenceEndpoint && !string.IsNullOrWhiteSpace(result.InferenceEndpoint))
         {
             operation.UpdateEndpoint(result.InferenceEndpoint, result.TunnelEndpoint, now);
 
@@ -475,6 +636,71 @@ public sealed class InferenceProvisioningService(
         CancellationToken cancellationToken)
     {
         string? notebookStatus = instance.NotebookExecutionStatus;
+
+        if (instance.Provider == ComputeProviderKind.Kaggle)
+        {
+            var kaggleProvider = providerRegistry.GetProvider(ComputeProviderKind.Kaggle);
+            if (kaggleProvider is not null)
+            {
+                try
+                {
+                    var status = await kaggleProvider.GetStatusAsync(instance, cancellationToken);
+                    notebookStatus = status.NotebookExecutionStatus ?? notebookStatus;
+                    var nowKaggle = timeProvider.GetUtcNow();
+                    if (!string.IsNullOrWhiteSpace(status.NotebookUrl) ||
+                        !string.IsNullOrWhiteSpace(status.DetectedAccelerator) ||
+                        !string.IsNullOrWhiteSpace(status.OutputArtifactsSummary))
+                    {
+                        instance.UpdateNotebookMetadata(
+                            status.NotebookUrl,
+                            instance.ExecutionMode,
+                            status.DetectedAccelerator,
+                            status.OutputArtifactsSummary,
+                            nowKaggle);
+                    }
+
+                    if (status.State == ProvisioningLifecycleState.Completed)
+                    {
+                        instance.MarkCompleted(nowKaggle, notebookStatus, status.DetectedAccelerator, status.OutputArtifactsSummary);
+                    }
+                    else
+                    {
+                        instance.TransitionTo(status.State, nowKaggle, notebookExecutionStatus: notebookStatus);
+                    }
+
+                    await repository.UpdateAsync(instance, CancellationToken.None);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    notebookStatus = "Unavailable";
+                }
+            }
+
+            return new InferenceInstanceHealthReport(
+                instance.Id,
+                instance.Provider,
+                instance.ProviderResourceId,
+                instance.DetectedAccelerator ?? instance.RequestedGpuType,
+                instance.ModelRepoId,
+                instance.ModelFilename,
+                notebookStatus,
+                ModelAvailable: !string.IsNullOrWhiteSpace(instance.OutputArtifactsSummary),
+                RuntimeStatus: $"BatchNotebook ({notebookStatus ?? instance.State.ToString()})",
+                EndpointAvailable: false,
+                TunnelStatus: "NotSupported",
+                AuthenticationStatus: "CliTokenManaged",
+                ModelsEndpointSucceeded: false,
+                IdentifiedModelId: null,
+                SmokeTestSucceeded: false,
+                LatencyMilliseconds: null,
+                LastSuccessfulCheckAtUtc: instance.CompletedAtUtc,
+                LastFailureDetails: "Kaggle Notebooks is a batch notebook execution provider and does not expose a live OpenAI-compatible HTTP inference endpoint.",
+                OperationalState: instance.State);
+        }
 
         if (instance.Provider == ComputeProviderKind.GoogleColab)
         {
@@ -560,6 +786,23 @@ public sealed class InferenceProvisioningService(
             errors.Add(new WorkflowValidationError("PROVISION_PRICE_INVALID", "maxHourlyPriceUsd", "maxHourlyPriceUsd must be positive."));
         }
 
+        if (command.Provider == ComputeProviderKind.Kaggle &&
+            command.TunnelMode is TunnelMode.CloudflareQuickTunnel or TunnelMode.CloudflareNamedTunnel)
+        {
+            errors.Add(new WorkflowValidationError(
+                "KAGGLE_TUNNEL_NOT_SUPPORTED",
+                "tunnelMode",
+                "Kaggle Notebooks does not permit Cloudflare Tunnel or persistent inbound HTTP endpoints. Set tunnelMode to None."));
+        }
+
+        if (command.KaggleExecutionMode.HasValue && !Enum.IsDefined(command.KaggleExecutionMode.Value))
+        {
+            errors.Add(new WorkflowValidationError(
+                "KAGGLE_EXECUTION_MODE_INVALID",
+                "kaggleExecutionMode",
+                "Unsupported Kaggle execution mode. Expected Interactive or Programmatic."));
+        }
+
         return errors;
     }
 
@@ -571,9 +814,25 @@ public sealed class InferenceProvisioningService(
         return provider switch
         {
             ComputeProviderKind.GoogleColab => options.Colab.DefaultGpuType,
+            ComputeProviderKind.Kaggle => options.Kaggle.DefaultAccelerator,
             ComputeProviderKind.RunPod => options.RunPod.DefaultGpuTypeId,
             ComputeProviderKind.LambdaCloud => options.LambdaCloud.DefaultInstanceTypeName,
             _ => "RTX 4090"
         };
+    }
+
+    /// <summary>
+    /// Resolves the explicit Kaggle execution mode from command override or configured default without silently switching modes.
+    /// </summary>
+    private KaggleExecutionMode ResolveKaggleExecutionMode(KaggleExecutionMode? requested)
+    {
+        if (requested.HasValue)
+        {
+            return requested.Value;
+        }
+
+        return Enum.TryParse<KaggleExecutionMode>(options.Kaggle.DefaultExecutionMode, ignoreCase: true, out var parsed)
+            ? parsed
+            : KaggleExecutionMode.Programmatic;
     }
 }

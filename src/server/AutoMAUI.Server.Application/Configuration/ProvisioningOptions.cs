@@ -108,6 +108,11 @@ public sealed class ProvisioningOptions
     public LambdaCloudProviderSettings LambdaCloud { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets Kaggle Notebooks free-tier batch/notebook compute provider configuration.
+    /// </summary>
+    public KaggleProviderSettings Kaggle { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets opt-in administrative runtime configuration settings for desktop setup tests.
     /// Disabled by default (fail-closed).
     /// </summary>
@@ -295,5 +300,69 @@ public sealed class ProvisioningOptions
         /// Gets or sets the configured SSH key name registered in Lambda Cloud (required by Lambda's launch API).
         /// </summary>
         public string? SshKeyName { get; set; }
+    }
+
+    /// <summary>
+    /// Kaggle Notebooks free-tier GPU compute provider configuration using official Kaggle CLI 2.2.5.
+    /// </summary>
+    public sealed class KaggleProviderSettings
+    {
+        /// <summary>
+        /// Gets or sets the Kaggle CLI executable name or path (<c>kaggle</c>).
+        /// </summary>
+        public string CliExecutable { get; set; } = "kaggle";
+
+        /// <summary>
+        /// Gets or sets the official Kaggle API token (<c>KAGGLE_API_TOKEN</c>). Never logged or persisted.
+        /// </summary>
+        public string? ApiToken { get; set; }
+
+        /// <summary>
+        /// Gets or sets the Kaggle account username / kernel owner (<c>KAGGLE_USERNAME</c>).
+        /// </summary>
+        public string? Username { get; set; }
+
+        /// <summary>
+        /// Gets or sets the Kaggle kernel slug (either <c>slug</c> or <c>owner/slug</c>, via <c>AUTOMAI_KAGGLE_KERNEL</c>).
+        /// </summary>
+        public string? KernelSlug { get; set; }
+
+        /// <summary>
+        /// Gets or sets the repository-relative or absolute path to the Kaggle notebook template.
+        /// </summary>
+        public string NotebookPath { get; set; } = "docs/server/kaggle/automaui_gguf_inference.ipynb";
+
+        /// <summary>
+        /// Gets or sets the preferred Kaggle hardware accelerator (e.g. <c>NvidiaTeslaT4</c>, <c>NvidiaL4</c>, <c>None</c>).
+        /// </summary>
+        public string DefaultAccelerator { get; set; } = "NvidiaTeslaT4";
+
+        /// <summary>
+        /// Gets or sets the explicit default Kaggle execution mode (<c>Interactive</c> or <c>Programmatic</c>).
+        /// </summary>
+        public string DefaultExecutionMode { get; set; } = "Programmatic";
+
+        /// <summary>
+        /// Gets or sets the bounded execution timeout in seconds passed to <c>kaggle kernels push -t</c>.
+        /// </summary>
+        [Range(30, 3600)]
+        public int ExecutionTimeoutSeconds { get; set; } = 600;
+
+        /// <summary>
+        /// Gets or sets the polling interval in seconds for bounded programmatic status checks.
+        /// </summary>
+        [Range(1, 120)]
+        public int PollingIntervalSeconds { get; set; } = 15;
+
+        /// <summary>
+        /// Gets or sets the maximum number of explicit execution retry attempts.
+        /// </summary>
+        [Range(1, 5)]
+        public int MaxExecutionAttempts { get; set; } = 2;
+
+        /// <summary>
+        /// Gets or sets the optional local directory where Kaggle kernel outputs are downloaded and validated.
+        /// </summary>
+        public string? OutputDirectory { get; set; }
     }
 }

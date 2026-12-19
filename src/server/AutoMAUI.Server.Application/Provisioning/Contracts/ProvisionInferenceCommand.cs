@@ -19,6 +19,8 @@ namespace AutoMAUI.Server.Application.Provisioning.Contracts;
 /// <param name="DockerImage">Optional portable Docker image override for container-based providers.</param>
 /// <param name="ColabSessionName">Optional Colab session name override.</param>
 /// <param name="AllowDuplicateActive">When <see langword="false"/> (default), prevents duplicate active provisioning for the same provider and model.</param>
+/// <param name="KaggleExecutionMode">Optional explicit Kaggle execution mode (<see cref="KaggleExecutionMode.Interactive"/> or <see cref="KaggleExecutionMode.Programmatic"/>).</param>
+/// <param name="KaggleKernelSlug">Optional Kaggle kernel slug override (<c>slug</c> or <c>owner/slug</c>).</param>
 public sealed record ProvisionInferenceCommand(
     ComputeProviderKind Provider,
     string? ModelRepoId = null,
@@ -33,4 +35,6 @@ public sealed record ProvisionInferenceCommand(
     TunnelMode TunnelMode = TunnelMode.CloudflareQuickTunnel,
     string? DockerImage = null,
     string? ColabSessionName = null,
-    bool AllowDuplicateActive = false);
+    bool AllowDuplicateActive = false,
+    KaggleExecutionMode? KaggleExecutionMode = null,
+    string? KaggleKernelSlug = null);

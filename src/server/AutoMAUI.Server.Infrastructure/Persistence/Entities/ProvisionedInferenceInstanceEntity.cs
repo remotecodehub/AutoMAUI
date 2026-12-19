@@ -130,4 +130,29 @@ internal sealed class ProvisionedInferenceInstanceEntity
     /// Gets or sets a value indicating whether the recorded endpoint is stale.
     /// </summary>
     public bool IsStaleEndpoint { get; set; }
+
+    /// <summary>
+    /// Gets or sets the viewer URL for notebook-based providers (distinct from <see cref="InferenceEndpoint"/>).
+    /// </summary>
+    public string? NotebookUrl { get; set; }
+
+    /// <summary>
+    /// Gets or sets the explicit execution mode for notebook providers (<c>Interactive</c> or <c>Programmatic</c>).
+    /// </summary>
+    public string? ExecutionMode { get; set; }
+
+    /// <summary>
+    /// Gets or sets the actual accelerator detected inside the notebook execution environment.
+    /// </summary>
+    public string? DetectedAccelerator { get; set; }
+
+    /// <summary>
+    /// Gets or sets a safe, non-secret summary of notebook output artifacts and batch smoke-test results.
+    /// </summary>
+    public string? OutputArtifactsSummary { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp when a batch or notebook execution completed.
+    /// </summary>
+    public DateTimeOffset? CompletedAtUtc { get; set; }
 }

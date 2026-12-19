@@ -19,6 +19,8 @@ namespace AutoMAUI.Server.Application.Provisioning.Contracts;
 /// <param name="TunnelMode">Requested tunnel mode.</param>
 /// <param name="DockerImage">Portable inference Docker image to run on container providers.</param>
 /// <param name="ColabSessionName">Optional Colab session name.</param>
+/// <param name="KaggleExecutionMode">Optional explicit Kaggle execution mode.</param>
+/// <param name="KaggleKernelSlug">Optional Kaggle kernel slug override.</param>
 public sealed record ComputeProvisionRequest(
     Guid OperationId,
     ComputeProviderKind Provider,
@@ -33,4 +35,6 @@ public sealed record ComputeProvisionRequest(
     int GpuLayers,
     TunnelMode TunnelMode,
     string DockerImage,
-    string? ColabSessionName);
+    string? ColabSessionName,
+    KaggleExecutionMode? KaggleExecutionMode = null,
+    string? KaggleKernelSlug = null);

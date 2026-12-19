@@ -290,6 +290,10 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
             entity.Property(static item => item.NotebookExecutionStatus).HasMaxLength(128);
             entity.Property(static item => item.LastErrorCode).HasMaxLength(64);
             entity.Property(static item => item.LastErrorMessage).HasMaxLength(1024);
+            entity.Property(static item => item.NotebookUrl).HasMaxLength(512);
+            entity.Property(static item => item.ExecutionMode).HasMaxLength(32);
+            entity.Property(static item => item.DetectedAccelerator).HasMaxLength(128);
+            entity.Property(static item => item.OutputArtifactsSummary).HasMaxLength(1024);
 
             entity.HasIndex(static item => new { item.Provider, item.State })
                 .HasDatabaseName("IX_ProvisionedInferenceInstances_Provider_State");

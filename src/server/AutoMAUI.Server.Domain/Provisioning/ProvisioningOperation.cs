@@ -34,7 +34,12 @@ public sealed class ProvisioningOperation
         string? lastErrorCode,
         string? lastErrorMessage,
         DateTimeOffset? terminatedAtUtc,
-        bool isStaleEndpoint)
+        bool isStaleEndpoint,
+        string? notebookUrl = null,
+        string? executionMode = null,
+        string? detectedAccelerator = null,
+        string? outputArtifactsSummary = null,
+        DateTimeOffset? completedAtUtc = null)
     {
         Id = id;
         Provider = provider;
@@ -61,6 +66,11 @@ public sealed class ProvisioningOperation
         LastErrorMessage = lastErrorMessage;
         TerminatedAtUtc = terminatedAtUtc;
         IsStaleEndpoint = isStaleEndpoint;
+        NotebookUrl = notebookUrl;
+        ExecutionMode = executionMode;
+        DetectedAccelerator = detectedAccelerator;
+        OutputArtifactsSummary = outputArtifactsSummary;
+        CompletedAtUtc = completedAtUtc;
     }
 
     /// <summary>
@@ -189,9 +199,43 @@ public sealed class ProvisioningOperation
     public bool IsStaleEndpoint { get; private set; }
 
     /// <summary>
-    /// Gets a value indicating whether this instance is currently active (neither failed nor terminated).
+    /// Gets the viewer URL for a notebook-based workload (e.g. Kaggle notebook URL).
+    /// Explicitly distinct from <see cref="InferenceEndpoint"/> and never used as an OpenAI-compatible HTTP endpoint.
     /// </summary>
-    public bool IsActive => State is not (ProvisioningLifecycleState.Failed or ProvisioningLifecycleState.Terminated);
+    public string? NotebookUrl { get; private set; }
+
+    /// <summary>
+    /// Gets the explicit execution mode for notebook-based providers (e.g. <c>Interactive</c> or <c>Programmatic</c>).
+    /// </summary>
+    public string? ExecutionMode { get; private set; }
+
+    /// <summary>
+    /// Gets the actual GPU/accelerator hardware detected inside the notebook execution environment, if reported.
+    /// </summary>
+    public string? DetectedAccelerator { get; private set; }
+
+    /// <summary>
+    /// Gets a safe, non-secret summary of output artifacts or batch smoke-test results retrieved from notebook execution.
+    /// </summary>
+    public string? OutputArtifactsSummary { get; private set; }
+
+    /// <summary>
+    /// Gets the UTC timestamp when a batch or notebook execution completed, if applicable.
+    /// </summary>
+    public DateTimeOffset? CompletedAtUtc { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether this provider supports exposing a live HTTP inference endpoint.
+    /// </summary>
+    public bool SupportsLiveInferenceEndpoint => Provider != ComputeProviderKind.Kaggle;
+
+    /// <summary>
+    /// Gets a value indicating whether this instance is currently active (not failed, terminated, or completed batch execution).
+    /// </summary>
+    public bool IsActive => State is not (
+        ProvisioningLifecycleState.Failed or
+        ProvisioningLifecycleState.Terminated or
+        ProvisioningLifecycleState.Completed);
 
     /// <summary>
     /// Creates a new provisioning operation in the <see cref="ProvisioningLifecycleState.Requested"/> state.
@@ -208,7 +252,8 @@ public sealed class ProvisioningOperation
         int gpuLayers,
         TunnelMode tunnelMode,
         string? notebookSessionName,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        string? executionMode = null)
     {
         if (string.IsNullOrWhiteSpace(modelRepoId))
         {
@@ -230,7 +275,7 @@ public sealed class ProvisioningOperation
             throw new ProvisioningDomainException("Context size must be between 256 and 131072.");
         }
 
-        var role = provider == ComputeProviderKind.GoogleColab ? "notebook" : "inference";
+        var role = provider is ComputeProviderKind.GoogleColab or ComputeProviderKind.Kaggle ? "notebook" : "inference";
 
         return new ProvisioningOperation(
             id: Guid.NewGuid(),
@@ -257,7 +302,12 @@ public sealed class ProvisioningOperation
             lastErrorCode: null,
             lastErrorMessage: null,
             terminatedAtUtc: null,
-            isStaleEndpoint: false);
+            isStaleEndpoint: false,
+            notebookUrl: null,
+            executionMode: string.IsNullOrWhiteSpace(executionMode) ? null : executionMode.Trim(),
+            detectedAccelerator: null,
+            outputArtifactsSummary: null,
+            completedAtUtc: null);
     }
 
     /// <summary>
@@ -288,7 +338,12 @@ public sealed class ProvisioningOperation
         string? lastErrorCode,
         string? lastErrorMessage,
         DateTimeOffset? terminatedAtUtc,
-        bool isStaleEndpoint)
+        bool isStaleEndpoint,
+        string? notebookUrl = null,
+        string? executionMode = null,
+        string? detectedAccelerator = null,
+        string? outputArtifactsSummary = null,
+        DateTimeOffset? completedAtUtc = null)
     {
         return new ProvisioningOperation(
             id,
@@ -315,7 +370,12 @@ public sealed class ProvisioningOperation
             lastErrorCode,
             lastErrorMessage,
             terminatedAtUtc,
-            isStaleEndpoint);
+            isStaleEndpoint,
+            notebookUrl,
+            executionMode,
+            detectedAccelerator,
+            outputArtifactsSummary,
+            completedAtUtc);
     }
 
     /// <summary>
@@ -370,10 +430,81 @@ public sealed class ProvisioningOperation
     }
 
     /// <summary>
+    /// Updates non-secret notebook execution metadata (viewer URL, detected accelerator, output summary) without setting a live HTTP endpoint.
+    /// </summary>
+    public void UpdateNotebookMetadata(
+        string? notebookUrl,
+        string? executionMode,
+        string? detectedAccelerator,
+        string? outputArtifactsSummary,
+        DateTimeOffset utcNow)
+    {
+        if (!string.IsNullOrWhiteSpace(notebookUrl))
+        {
+            NotebookUrl = notebookUrl.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(executionMode))
+        {
+            ExecutionMode = executionMode.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(detectedAccelerator))
+        {
+            DetectedAccelerator = detectedAccelerator.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(outputArtifactsSummary))
+        {
+            OutputArtifactsSummary = TruncateSafeMessage(outputArtifactsSummary);
+        }
+
+        UpdatedAtUtc = utcNow;
+    }
+
+    /// <summary>
+    /// Marks a batch or notebook-only workload (such as a Kaggle kernel run) as <see cref="ProvisioningLifecycleState.Completed"/>
+    /// without marking it as a ready live HTTP inference endpoint.
+    /// </summary>
+    public void MarkCompleted(
+        DateTimeOffset utcNow,
+        string? notebookExecutionStatus = null,
+        string? detectedAccelerator = null,
+        string? outputArtifactsSummary = null)
+    {
+        State = ProvisioningLifecycleState.Completed;
+        CompletedAtUtc = utcNow;
+        UpdatedAtUtc = utcNow;
+        LastErrorCode = null;
+        LastErrorMessage = null;
+
+        if (!string.IsNullOrWhiteSpace(notebookExecutionStatus))
+        {
+            NotebookExecutionStatus = notebookExecutionStatus.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(detectedAccelerator))
+        {
+            DetectedAccelerator = detectedAccelerator.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(outputArtifactsSummary))
+        {
+            OutputArtifactsSummary = TruncateSafeMessage(outputArtifactsSummary);
+        }
+    }
+
+    /// <summary>
     /// Marks the instance as <see cref="ProvisioningLifecycleState.Ready"/> following verified inference readiness.
     /// </summary>
     public void MarkReady(DateTimeOffset utcNow, string? notebookExecutionStatus = null)
     {
+        if (!SupportsLiveInferenceEndpoint)
+        {
+            throw new ProvisioningDomainException(
+                $"Provider '{Provider}' does not support a live HTTP inference endpoint and cannot transition to Ready.");
+        }
+
         State = ProvisioningLifecycleState.Ready;
         LastHealthCheckAtUtc = utcNow;
         LastErrorCode = null;

@@ -77,6 +77,7 @@ All secrets are injected via environment variables or provider secret managers �
 - **RunPod (`RunPod`)**: Container-native GPU pods via RunPod REST API v1 (`POST /pods`, `GET /pods/{id}`, `DELETE /pods/{id}`) deploying the portable inference image with persistent `/models` volume and direct proxy or Cloudflare Tunnel exposure.
 - **Vast.ai (`VastAi`)**: Marketplace offer discovery (`POST /bundles/` filtered by GPU, VRAM, and `MaxHourlyPriceUsd`) + container creation (`PUT /asks/{offerId}/`) reusing the same portable Docker image.
 - **Lambda Cloud (`LambdaCloud`)**: VM-based GPU provisioning via Lambda Cloud REST API v1 (`POST /instance-operations/launch`, `GET /instances/{id}`, `POST /instance-operations/terminate`). Requires a pre-registered SSH key (`Provisioning:LambdaCloud:SshKeyName`); because Lambda provisions VMs rather than container pods directly, the portable Docker image runs on the launched VM.
+- **Kaggle Notebooks (`Kaggle`)**: Free, quota-limited batch/notebook GPU compute provider (see Section 6 below). Does **not** expose a persistent live HTTP inference endpoint or tunnel.
 
 ### Long-Running Manual Sessions & Cost Control
 
@@ -129,3 +130,38 @@ AutoMAUI does **not** automatically terminate intentionally long-running manual 
   ]
 }
 ```
+
+## 6. Kaggle Notebooks Free GPU Provider (Stage 09.02)
+
+Kaggle Notebooks is supported as a first-class, free-tier, quota-limited batch/notebook compute provider (`ComputeProviderKind.Kaggle`) independent of Google Colab.
+
+### Account & Authentication Setup
+
+1. Create a Kaggle account and verify phone/account eligibility for free GPU quotas on Kaggle.
+2. Generate an API token in Kaggle Account Settings (`KAGGLE_API_TOKEN`) or configure `~/.kaggle/access_token` (legacy `~/.kaggle/kaggle.json` is also detected when supported by the installed CLI).
+3. Inject secrets strictly via environment variables (never in SQLite, notebook source, or CLI arguments):
+   - `KAGGLE_API_TOKEN` — Official Kaggle API token.
+   - `KAGGLE_USERNAME` — Kaggle owner username.
+   - `AUTOMAI_KAGGLE_KERNEL` — Target kernel slug (`owner/slug` or `slug` combined with `KAGGLE_USERNAME`).
+   - `AUTOMAI_KAGGLE_ACCELERATOR` — Preferred accelerator (`NvidiaTeslaT4`, `NvidiaL4`, `NvidiaH100`, `None`, `Cpu`).
+   - `AUTOMAI_KAGGLE_EXECUTION_TIMEOUT_SECONDS` — Bounded execution timeout (`30`–`3600`, default `600`).
+
+### Verified Official Kaggle CLI Contract (`Kaggle CLI 2.2.5`)
+
+AutoMAUI invokes only verified Kaggle CLI 2.2.5 commands:
+
+- Read-only authentication check: `kaggle kernels list --mine --page-size 1`
+- **Interactive mode** (`KaggleExecutionMode.Interactive`): `kaggle kernels push -p <staging-dir> --no-run [--accelerator <ACC>]` — performs a Quick Save without running cells and returns `notebookUrl` (`https://www.kaggle.com/code/<owner>/<slug>`) so the user can open and start it in Kaggle's web UI.
+- **Programmatic mode** (`KaggleExecutionMode.Programmatic`): `kaggle kernels push -p <staging-dir> -t <timeout> [--accelerator <ACC>]` — pushes and executes the batch notebook, polls status with `kaggle kernels status <owner>/<slug>`, and retrieves outputs from `/kaggle/working` with `kaggle kernels output <owner>/<slug> -p <dir> -q -o`.
+- **Termination limitation:** Kaggle CLI 2.2.5 does not provide a non-destructive `stop`/`cancel` command for an in-progress run (only `kaggle kernels delete`, which permanently deletes the kernel). AutoMAUI therefore never invokes `delete`; calling `POST /api/v1/provision/instances/{id}/terminate` marks the local provisioning record `Terminated` and instructs the user to stop any active run in the Kaggle web UI if needed.
+
+### Notebook Template & Batch Outputs
+
+Template: `docs/server/kaggle/automaui_gguf_inference.ipynb` (PyTorch-free, lightweight `llama.cpp`, optional `HF_TOKEN` via Kaggle Secrets `UserSecretsClient`, writes structured metadata and smoke-test results to `/kaggle/working/automaui_inference_result.json`).
+
+### Live Endpoint & Quota Limitations
+
+- **No live HTTP endpoint:** Kaggle Notebooks is strictly a batch/notebook workload. AutoMAUI never fabricates an `InferenceEndpoint`, never uses Cloudflare Tunnel / ngrok / reverse SSH, never marks a completed Kaggle run as `Ready`, and `GET /api/v1/provision/endpoint` never returns a Kaggle notebook URL. Completed runs transition to `Completed`.
+- **Free-tier quota & availability:** GPU quotas and accelerator allocation are subject to Kaggle platform policies and capacity. AutoMAUI never assumes a guaranteed number of free GPU hours and never generates keep-alive or heartbeat traffic.
+- Provider characteristics are exposed programmatically via `GET /api/v1/provision/providers`.
+

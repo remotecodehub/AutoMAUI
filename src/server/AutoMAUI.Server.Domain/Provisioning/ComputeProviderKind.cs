@@ -23,5 +23,10 @@ public enum ComputeProviderKind
     /// <summary>
     /// Lambda Cloud VM-based GPU compute provider.
     /// </summary>
-    LambdaCloud = 3
+    LambdaCloud = 3,
+
+    /// <summary>
+    /// Kaggle Notebooks free, quota-limited batch/notebook GPU compute provider (no persistent HTTP inference endpoint).
+    /// </summary>
+    Kaggle = 4
 }

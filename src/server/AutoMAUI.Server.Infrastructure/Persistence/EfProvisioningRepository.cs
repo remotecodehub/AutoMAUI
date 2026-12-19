@@ -45,10 +45,11 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
     {
         var failed = (int)ProvisioningLifecycleState.Failed;
         var terminated = (int)ProvisioningLifecycleState.Terminated;
+        var completed = (int)ProvisioningLifecycleState.Completed;
 
         var entities = await dbContext.ProvisionedInferenceInstances
             .AsNoTracking()
-            .Where(e => e.State != failed && e.State != terminated)
+            .Where(e => e.State != failed && e.State != terminated && e.State != completed)
             .ToListAsync(cancellationToken);
 
         return entities
@@ -68,6 +69,7 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
         var providerInt = (int)provider;
         var failed = (int)ProvisioningLifecycleState.Failed;
         var terminated = (int)ProvisioningLifecycleState.Terminated;
+        var completed = (int)ProvisioningLifecycleState.Completed;
 
         var entity = await dbContext.ProvisionedInferenceInstances
             .AsNoTracking()
@@ -75,7 +77,8 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
                 e => e.Provider == providerInt &&
                      e.ModelFilename == modelFilename &&
                      e.State != failed &&
-                     e.State != terminated,
+                     e.State != terminated &&
+                     e.State != completed,
                 cancellationToken);
 
         return entity is null ? null : MapToDomain(entity);
@@ -121,6 +124,11 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             entity.LastErrorMessage = operation.LastErrorMessage;
             entity.TerminatedAtUtc = operation.TerminatedAtUtc;
             entity.IsStaleEndpoint = operation.IsStaleEndpoint;
+            entity.NotebookUrl = operation.NotebookUrl;
+            entity.ExecutionMode = operation.ExecutionMode;
+            entity.DetectedAccelerator = operation.DetectedAccelerator;
+            entity.OutputArtifactsSummary = operation.OutputArtifactsSummary;
+            entity.CompletedAtUtc = operation.CompletedAtUtc;
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -157,7 +165,12 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             e.LastErrorCode,
             e.LastErrorMessage,
             e.TerminatedAtUtc,
-            e.IsStaleEndpoint);
+            e.IsStaleEndpoint,
+            e.NotebookUrl,
+            e.ExecutionMode,
+            e.DetectedAccelerator,
+            e.OutputArtifactsSummary,
+            e.CompletedAtUtc);
     }
 
     /// <summary>
@@ -191,7 +204,12 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             LastErrorCode = op.LastErrorCode,
             LastErrorMessage = op.LastErrorMessage,
             TerminatedAtUtc = op.TerminatedAtUtc,
-            IsStaleEndpoint = op.IsStaleEndpoint
+            IsStaleEndpoint = op.IsStaleEndpoint,
+            NotebookUrl = op.NotebookUrl,
+            ExecutionMode = op.ExecutionMode,
+            DetectedAccelerator = op.DetectedAccelerator,
+            OutputArtifactsSummary = op.OutputArtifactsSummary,
+            CompletedAtUtc = op.CompletedAtUtc
         };
     }
 }
