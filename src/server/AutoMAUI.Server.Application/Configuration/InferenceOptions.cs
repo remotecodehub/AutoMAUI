@@ -28,7 +28,15 @@ public sealed class InferenceOptions
     public const string EmbeddedLlamaSharpProvider = "EmbeddedLlamaSharp";
 
     /// <summary>
-    /// Gets or sets the selected inference provider mode (<c>Disabled</c> or <c>OpenAiCompatibleHttp</c>).
+    /// Gets or sets an optional flag indicating whether inference is explicitly enabled.
+    /// When <see langword="false"/>, inference is disabled. When <see langword="null"/> (omitted),
+    /// missing endpoint or model-path configuration is treated as <c>NotConfigured</c> rather than a startup failure.
+    /// When <see langword="true"/>, the selected provider's required settings (such as <see cref="Endpoint"/>) are enforced strictly at startup.
+    /// </summary>
+    public bool? Enabled { get; set; }
+
+    /// <summary>
+    /// Gets or sets the selected inference provider mode (<c>Disabled</c>, <c>OpenAiCompatibleHttp</c>, or <c>EmbeddedLlamaSharp</c>).
     /// </summary>
     [Required(AllowEmptyStrings = false)]
     public string Provider { get; set; } = DisabledProvider;
@@ -105,4 +113,37 @@ public sealed class InferenceOptions
     /// Gets or sets configuration options for the embedded in-process LLamaSharp GGUF provider.
     /// </summary>
     public EmbeddedGgufOptions Embedded { get; set; } = new();
+
+    /// <summary>
+    /// Gets a value indicating whether an inference provider is enabled and has its minimum required target configured.
+    /// </summary>
+    public bool IsConfigured
+    {
+        get
+        {
+            if (Enabled == false)
+            {
+                return false;
+            }
+
+            var provider = (Provider ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(provider) ||
+                string.Equals(provider, DisabledProvider, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (string.Equals(provider, OpenAiCompatibleHttpProvider, StringComparison.OrdinalIgnoreCase))
+            {
+                return !string.IsNullOrWhiteSpace(Endpoint);
+            }
+
+            if (string.Equals(provider, EmbeddedLlamaSharpProvider, StringComparison.OrdinalIgnoreCase))
+            {
+                return !string.IsNullOrWhiteSpace(Embedded?.ModelPath);
+            }
+
+            return true;
+        }
+    }
 }

@@ -53,6 +53,40 @@ public sealed class InferenceHttpIntegrationTests
     }
 
     /// <summary>
+    /// Verifies that when OpenAiCompatibleHttp is selected without an Endpoint and without explicit Enabled=true,
+    /// the server starts cleanly, treats inference as NotConfigured in health/status, and keeps liveness independent.
+    /// </summary>
+    [Fact]
+    public async Task ServerWithOpenAiProviderAndMissingEndpoint_StartsCleanlyAndReportsNotConfigured()
+    {
+        await using var factory = new TestServerFactory("Development", new Dictionary<string, string?>
+        {
+            ["Inference:Provider"] = InferenceOptions.OpenAiCompatibleHttpProvider,
+            ["Inference:Endpoint"] = null,
+            ["Inference:ModelId"] = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+        });
+        using var client = factory.CreateClient();
+
+        using var liveResponse = await client.GetAsync("/health/live");
+        Assert.Equal(HttpStatusCode.OK, liveResponse.StatusCode);
+
+        using var readyResponse = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, readyResponse.StatusCode);
+        using var readyDoc = JsonDocument.Parse(await readyResponse.Content.ReadAsStringAsync());
+        var inferenceCheck = readyDoc.RootElement.GetProperty("checks").GetProperty("inference_provider");
+        Assert.Equal("Healthy", inferenceCheck.GetProperty("status").GetString());
+        Assert.Equal("unconfigured", inferenceCheck.GetProperty("state").GetString());
+        Assert.Equal("NotConfigured", inferenceCheck.GetProperty("data").GetProperty("configurationStatus").GetString());
+
+        var status = await client.GetFromJsonAsync<InferenceStatusResponse>("/api/inference/status", JsonOptions);
+        Assert.NotNull(status);
+        Assert.Equal(InferenceProviderState.Unavailable, status.State);
+        Assert.Contains("NotConfigured", status.Message, StringComparison.OrdinalIgnoreCase);
+
+        await VerifyNonAiWorkflowExecutionAsync(client, "NotConfigured Endpoint Non-AI Flow");
+    }
+
+    /// <summary>
     /// Verifies server startup with an unreachable inference endpoint succeeds lazily without blocking non-AI workflows.
     /// </summary>
     /// <returns>A task representing the asynchronous test execution.</returns>

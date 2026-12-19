@@ -53,9 +53,15 @@ internal sealed class SmtpEmailSender(
         };
         message.To.Add(new MailAddress(recipientEmail));
 
+        if (smtp.Port != 587)
+        {
+            throw new InvalidOperationException(
+                "SMTP port 587 is required for explicit STARTTLS.");
+        }
+
         using var client = new SmtpClient(smtp.Host!, smtp.Port)
         {
-            EnableSsl = smtp.UseStartTls,
+            EnableSsl = true,
             DeliveryMethod = SmtpDeliveryMethod.Network,
             UseDefaultCredentials = false,
             Credentials = new NetworkCredential(smtp.User, smtp.Password),
@@ -79,15 +85,32 @@ internal sealed class SmtpEmailSender(
         catch (Exception ex)
         {
             logger.LogError(
-                ex,
-                "Failed to deliver transactional email template {TemplateKind} to domain {RecipientDomain} via {SmtpHost}:{SmtpPort}.",
-                templateKind,
-                recipientDomain,
-                smtp.Host,
-                smtp.Port);
-            throw new InvalidOperationException(
-                $"SMTP delivery failed for template '{templateKind}' via '{smtp.Host}:{smtp.Port}'.",
-                ex);
+                "SMTP failure. ExceptionType: {ExceptionType}, HResult: {HResult}, Message: {Message}",
+                ex.GetType().FullName,
+                ex.HResult,
+                ex.Message);
+
+            var current = ex.InnerException;
+
+            while (current is not null)
+            {
+                logger.LogError(
+                    "SMTP inner exception. ExceptionType: {ExceptionType}, HResult: {HResult}, Message: {Message}",
+                    current.GetType().FullName,
+                    current.HResult,
+                    current.Message);
+
+                current = current.InnerException;
+            }
+
+            if (ex is SmtpException smtpException)
+            {
+                logger.LogError(
+                    "SMTP StatusCode: {StatusCode}",
+                    smtpException.StatusCode);
+            }
+
+            throw;
         }
     }
 

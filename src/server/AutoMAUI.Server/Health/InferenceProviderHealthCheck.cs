@@ -28,22 +28,18 @@ internal sealed class InferenceProviderHealthCheck(
         cancellationToken.ThrowIfCancellationRequested();
 
         var options = inferenceOptions.CurrentValue;
-        var isDisabled = string.Equals(
-            options.Provider,
-            InferenceOptions.DisabledProvider,
-            StringComparison.OrdinalIgnoreCase);
-
-        if (isDisabled)
+        if (!options.IsConfigured)
         {
             var unconfiguredData = new Dictionary<string, object>
             {
                 [HealthCheckStateNames.StateKey] = HealthCheckStateNames.Unconfigured,
+                ["configurationStatus"] = "NotConfigured",
                 ["provider"] = options.Provider,
                 ["lifecycleState"] = InferenceProviderState.Stopped.ToString()
             };
 
             return HealthCheckResult.Healthy(
-                "Inference provider is not configured (optional).",
+                "Inference provider is NotConfigured (optional).",
                 unconfiguredData);
         }
 

@@ -148,7 +148,20 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider : IInferenceProvider
     public Task<InferenceProviderStatus> GetStatusAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        SyncEndpointChange(_optionsAccessor());
+        var settings = _optionsAccessor();
+        SyncEndpointChange(settings);
+
+        if (string.IsNullOrWhiteSpace(settings.Endpoint))
+        {
+            return Task.FromResult(new InferenceProviderStatus(
+                ProviderName,
+                InferenceProviderState.Unavailable,
+                settings.ModelId,
+                Capabilities,
+                _lastTransitionAtUtc ?? _timeProvider.GetUtcNow(),
+                "Remote inference endpoint is not configured (NotConfigured)."));
+        }
+
         return Task.FromResult(SnapshotStatus());
     }
 

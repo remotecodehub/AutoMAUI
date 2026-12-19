@@ -38,10 +38,7 @@ internal sealed class ServerConfigurationHealthCheck(
         var models = modelStorageOptions.CurrentValue;
 
         var databaseConfigured = !string.IsNullOrWhiteSpace(database.ConnectionString);
-        var inferenceConfigured = !string.Equals(
-            inference.Provider,
-            InferenceOptions.DisabledProvider,
-            StringComparison.OrdinalIgnoreCase);
+        var inferenceConfigured = inference.IsConfigured;
 
         var anyComputeProviderConfigured =
             !string.IsNullOrWhiteSpace(provisioning.RunPod.ApiKey) ||

@@ -19,6 +19,11 @@ internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOpti
     {
         ArgumentNullException.ThrowIfNull(options);
 
+        if (options.Enabled == false)
+        {
+            return ValidateOptionsResult.Success;
+        }
+
         var provider = (options.Provider ?? string.Empty).Trim();
 
         if (string.Equals(provider, InferenceOptions.DisabledProvider, StringComparison.OrdinalIgnoreCase))
@@ -47,6 +52,13 @@ internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOpti
     /// <returns>The validation result.</returns>
     private static ValidateOptionsResult ValidateOpenAiCompatibleHttp(InferenceOptions options)
     {
+        // When OpenAiCompatibleHttp is not explicitly enabled (Enabled != true) and no endpoint is configured,
+        // treat inference as NotConfigured instead of failing server startup.
+        if (options.Enabled != true && string.IsNullOrWhiteSpace(options.Endpoint))
+        {
+            return ValidateOptionsResult.Success;
+        }
+
         var errors = new List<string>();
 
         if (string.IsNullOrWhiteSpace(options.Endpoint) ||
@@ -87,8 +99,13 @@ internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOpti
     /// <returns>The validation result.</returns>
     private static ValidateOptionsResult ValidateEmbeddedLlamaSharp(InferenceOptions options)
     {
-        var errors = new List<string>();
         var embedded = options.Embedded ?? new EmbeddedGgufOptions();
+        if (options.Enabled != true && string.IsNullOrWhiteSpace(embedded.ModelPath))
+        {
+            return ValidateOptionsResult.Success;
+        }
+
+        var errors = new List<string>();
 
         if (string.IsNullOrWhiteSpace(embedded.ModelPath))
         {

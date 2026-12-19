@@ -38,6 +38,11 @@ public static class InfrastructureInferenceExtensions
         services.AddSingleton<IInferenceProvider>(static serviceProvider =>
         {
             var options = serviceProvider.GetRequiredService<IOptions<InferenceOptions>>();
+            if (options.Value.Enabled == false)
+            {
+                return new DisabledInferenceProvider(serviceProvider.GetRequiredService<TimeProvider>());
+            }
+
             var providerMode = options.Value.Provider.Trim();
 
             if (string.Equals(providerMode, InferenceOptions.OpenAiCompatibleHttpProvider, StringComparison.OrdinalIgnoreCase))

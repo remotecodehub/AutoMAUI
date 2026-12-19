@@ -32,7 +32,8 @@ public sealed class ColabRemoteInferenceTests
     private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
 
     /// <summary>
-    /// Verifies remote configuration validation: missing endpoint fails, non-HTTPS public tunnel fails,
+    /// Verifies remote configuration validation: explicitly enabled missing endpoint fails,
+    /// non-explicitly enabled missing endpoint succeeds as NotConfigured, non-HTTPS public tunnel fails,
     /// HTTPS public tunnel succeeds, and local loopback HTTP remains allowed.
     /// </summary>
     [Fact]
@@ -42,10 +43,18 @@ public sealed class ColabRemoteInferenceTests
 
         Assert.True(validator.Validate(null, new InferenceOptions
         {
+            Enabled = true,
             Provider = InferenceOptions.OpenAiCompatibleHttpProvider,
             Endpoint = null,
             ModelId = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
         }).Failed);
+
+        Assert.True(validator.Validate(null, new InferenceOptions
+        {
+            Provider = InferenceOptions.OpenAiCompatibleHttpProvider,
+            Endpoint = null,
+            ModelId = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+        }).Succeeded);
 
         Assert.True(validator.Validate(null, new InferenceOptions
         {
