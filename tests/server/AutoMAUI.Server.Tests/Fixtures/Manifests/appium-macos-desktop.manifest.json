@@ -1,0 +1,92 @@
+{
+  "format": "automaui.custom-action.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestId": "remotecodehub.actions.appium-macos-desktop",
+  "version": "1.0.0",
+  "displayName": "Appium macOS Desktop UI Actions",
+  "description": "Declarative macOS desktop automation manifest using Appium and appium-mac2-driver over Apple XCTest / WebDriverAgentMac.",
+  "publisher": "RemoteCodeHub",
+  "license": "MIT",
+  "package": {
+    "packageId": "remotecodehub-appium-mac2-adapter",
+    "version": "1.0.0",
+    "distributionType": "external-adapter",
+    "runtime": "nodejs-20+",
+    "implementationLanguage": "typescript",
+    "executionTarget": "client-hosted",
+    "supportedPlatforms": [
+      "macos-arm64"
+    ],
+    "requiredRuntimeVersion": "20.0.0",
+    "integrity": {
+      "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"
+    },
+    "entrypoint": {
+      "kind": "http-endpoint",
+      "target": "appium-mac2-desktop-adapter",
+      "requiresUserApprovalToInstall": true
+    }
+  },
+  "compatibility": {
+    "minServerVersion": "0.4.0",
+    "requiredServerApiVersion": "v1",
+    "supportedPlatforms": [
+      "macos-arm64"
+    ]
+  },
+  "actions": [
+    {
+      "id": "appium.macos.click-element",
+      "displayName": "macOS Click Element",
+      "description": "Locates a macOS desktop element by accessibility identifier and clicks it via appium-mac2-driver.",
+      "category": "desktop-ui",
+      "integrationFamily": "appium-macos-desktop",
+      "executionTarget": "client-hosted",
+      "implementationBinding": {
+        "packageId": "remotecodehub-appium-mac2-adapter",
+        "handler": "clickElement"
+      },
+      "driverRequirements": {
+        "framework": "Appium",
+        "driver": "appium-mac2-driver",
+        "automationBackend": "Apple XCTest / WebDriverAgentMac",
+        "requiredPermissions": [
+          "macos-accessibility-xcode-helper"
+        ]
+      },
+      "inputs": [
+        {
+          "name": "accessibilityIdentifier",
+          "type": "string",
+          "required": true,
+          "description": "macOS accessibility identifier of the target UI element.",
+          "stringConstraints": {
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        {
+          "name": "timeoutSeconds",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 10,
+          "description": "Bounded wait timeout in seconds.",
+          "numericConstraints": {
+            "minimum": 1,
+            "maximum": 60
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "clicked",
+          "type": "boolean",
+          "description": "True when the macOS element was found and clicked."
+        }
+      ],
+      "capabilities": [
+        "desktop.appium.macos.managed"
+      ]
+    }
+  ]
+}

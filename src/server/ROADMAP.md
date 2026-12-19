@@ -122,10 +122,11 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [x] Define the distinction between a registered manifest and an installed executable package.
 - [x] Ensure the sub-manifest does not authorize arbitrary code, processes, shell commands, filesystem access, network access, or capabilities outside Server policy.
 - [x] Declare built-in MCP HTTP (`mcp.http`) and STDIO (`mcp.stdio`) action contracts (explicitly marked `NotImplemented` until authorized runtime adapters exist), add `dnx-tool` and `dotnet-tool` custom package distribution types to `manifestValidation` and its embedded JSON Schema, and cover both with automated validation tests.
+- [x] Add cross-platform Appium desktop automation integration families (`appium-windows-desktop` via `appium-wincore-driver` and `appium-macos-desktop` via `appium-mac2-driver`), schema driver/permission validation, fixtures, and automated tests while preserving `appium` (mobile) and `selenium`.
 
 ### Publication through GitHub Pages
 
-- [x] Publish the contents of the repository's `manifest/` directory to the root of the `gh-pages` publication branch, so the canonical JSON is available at `https://manifest.automaui.tech/automaui.manifest.json`. *(Verified live with `manifestVersion: 0.1.0`; `0.2.0` will publish automatically on next push to `main`.)*
+- [x] Publish the contents of the repository's `manifest/` directory to the root of the `gh-pages` publication branch, so the canonical JSON is available at `https://manifest.automaui.tech/automaui.manifest.json`. *(Verified live for previously published versions; publication of `0.3.0`/`0.4.0` remains pending until committed and pushed to `main`.)*
 - [x] Preserve the source directory in the default development branch; publication must not require moving the canonical JSON out of `manifest/`.
 - [x] Add or update a GitHub Actions workflow to validate the JSON before publishing it.
 - [x] Validate JSON syntax, required metadata, manifest version, schema version, and internal references during CI.
@@ -135,8 +136,8 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [x] Add the `CNAME` file to the published GitHub Pages root with `manifest.automaui.tech`.
 - [x] Configure the repository's GitHub Pages custom domain to `manifest.automaui.tech`. *(Verified via `gh api repos/remotecodehub/AutoMAUI/pages`: `status: "built"`, `cname: "manifest.automaui.tech"`, `source: gh-pages/`.)*
 - [x] Document the required DNS record for the `manifest` subdomain, using the GitHub Pages hostname appropriate to the repository owner.
-- [~] Verify HTTPS availability and certificate provisioning. *(HTTPS `200 OK` and TLS certificate `approved` through `2027-03-19` verified, but `https_enforced` is currently `false` in GitHub Pages settings; enable **Enforce HTTPS** to redirect HTTP to HTTPS.)*
-- [x] Verify that the public canonical URL returns the latest successfully published JSON without authentication. *(Verified unauthenticated `HTTP 200` for live `0.1.0`; `0.2.0` pending push to `main`.)*
+- [x] Verify HTTPS availability and certificate provisioning. *(HTTPS `200 OK`, TLS certificate `approved` through `2027-03-19`, and GitHub Pages **Enforce HTTPS** manually verified by the repository owner in repository Pages settings.)*
+- [x] Verify that the public canonical URL returns the latest successfully published JSON without authentication. *(Verified unauthenticated `HTTP 200`; publication of `0.3.0`/`0.4.0` remains pending until committed and pushed to `main`.)*
 - [x] Verify content type, cache behavior, and publication consistency. *(Verified `Content-Type: application/json; charset=utf-8`, `Cache-Control: max-age=600`.)*
 - [x] Document how to publish a new manifest version and how to recover from an invalid publication.
 

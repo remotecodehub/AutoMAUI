@@ -1,11 +1,11 @@
 {
   "format": "automaui.root.manifest",
   "schemaVersion": "1.0.0",
-  "manifestVersion": "0.3.0",
+  "manifestVersion": "0.4.0",
   "canonicalUrl": "https://manifest.automaui.tech/automaui.manifest.json",
   "versionedUrlTemplate": "https://manifest.automaui.tech/versions/{manifestVersion}/automaui.manifest.json",
   "publication": {
-    "publishedAtUtc": "2026-12-19T14:45:00Z",
+    "publishedAtUtc": "2026-12-19T14:55:00Z",
     "publisher": "RemoteCodeHub",
     "repositoryOwner": "remotecodehub",
     "repository": "https://github.com/remotecodehub/AutoMAUI",
@@ -45,7 +45,7 @@
     "packageKind": "built-in",
     "publisher": "RemoteCodeHub",
     "displayName": "AutoMAUI Core Platform",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "distinguishesFromCustomPackages": true,
     "components": [
       {
@@ -60,7 +60,7 @@
           "Optional local embedded LLamaSharp or remote OpenAI-compatible HTTP/Colab GGUF inference lifecycle and warm-up",
           "Liveness/readiness health endpoints and RFC 7807 Problem Details HTTP error responses"
         ],
-        "version": "0.3.0",
+        "version": "0.4.0",
         "apiVersion": "v1",
         "supportedPlatforms": [
           "linux-x64",
@@ -906,8 +906,9 @@
       },
       {
         "id": "appium",
-        "displayName": "Appium Mobile and Desktop Automation",
-        "description": "Mobile (Android/iOS) and desktop UI automation actions backed by an Appium WebDriver server and platform drivers (such as UiAutomator2, XCUITest, or WinAppDriver).",
+        "displayName": "Appium Mobile Automation",
+        "framework": "Appium",
+        "description": "Mobile (Android/iOS) UI automation actions backed by an Appium WebDriver server and mobile platform drivers (such as UiAutomator2 or XCUITest).",
         "implementedInServer": false,
         "requiresInstalledImplementation": true,
         "requiresAuthorizedAdapter": true,
@@ -915,7 +916,73 @@
           "client-hosted",
           "externally-hosted"
         ],
-        "hostConsiderations": "Requires a reachable Appium server, compatible platform drivers, and authorized device/emulator access on the execution host. Declaring Appium in a manifest does not install Appium or authorize device access."
+        "hostConsiderations": "Requires a reachable Appium server, compatible mobile platform drivers, and authorized device/emulator access on the execution host. Declaring Appium in a manifest does not install Appium or authorize device access."
+      },
+      {
+        "id": "appium-windows-desktop",
+        "displayName": "Appium Windows Desktop Automation",
+        "framework": "Appium",
+        "driver": "appium-wincore-driver",
+        "automationBackend": "Windows UI Automation",
+        "description": "Windows desktop application automation powered by Appium and the modern Appium WinCore Driver (appium-wincore-driver) directly over Windows UI Automation without legacy WinAppDriver.",
+        "supportedApplicationTechnologies": [
+          "WinUI 3",
+          "WPF",
+          "WinForms",
+          "UWP",
+          "Win32"
+        ],
+        "allowedHostPlatforms": [
+          "windows-x64"
+        ],
+        "desktopExecutionTarget": "windows-desktop-application",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted",
+          "externally-hosted"
+        ],
+        "prerequisites": [
+          "Appium server (Appium 3+)",
+          "Appium WinCore Driver (appium-wincore-driver)",
+          "Windows 10/11 desktop host (windows-x64)",
+          "Target application exposing Windows UI Automation accessibility tree elements (AutomationId / UIA properties)"
+        ],
+        "requiredPermissions": [
+          "windows-ui-automation"
+        ],
+        "hostConsiderations": "Requires a Windows desktop host running Appium with appium-wincore-driver. Legacy WinAppDriver is unmaintained and must not be used as the default driver. Unavailable on macOS, Linux, Android, iOS, and browser-wasm."
+      },
+      {
+        "id": "appium-macos-desktop",
+        "displayName": "Appium macOS Desktop Automation",
+        "framework": "Appium",
+        "driver": "appium-mac2-driver",
+        "automationBackend": "Apple XCTest / WebDriverAgentMac",
+        "description": "macOS desktop application automation powered by Appium and the Appium Mac2 Driver (appium-mac2-driver) using Apple XCTest and WebDriverAgentMac.",
+        "allowedHostPlatforms": [
+          "macos-arm64"
+        ],
+        "desktopExecutionTarget": "macos-desktop-application",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted",
+          "externally-hosted"
+        ],
+        "prerequisites": [
+          "Appium server",
+          "Appium Mac2 Driver (appium-mac2-driver)",
+          "macOS 10.15+ host with Xcode 12+ and xcode-select configured to Xcode.app",
+          "WebDriverAgentMac build capability",
+          "macOS Privacy & Security Accessibility permission granted to Xcode Helper.app"
+        ],
+        "requiredPermissions": [
+          "macos-accessibility-xcode-helper"
+        ],
+        "hostConsiderations": "Requires a macOS desktop host with Xcode and Accessibility permissions granted to Xcode Helper.app for XCTest/WebDriverAgentMac UI automation. Unavailable on Windows, Linux, Android, iOS, and browser-wasm."
       },
       {
         "id": "robot-framework",
@@ -1133,6 +1200,8 @@
         "mcp.stdio.approved-executable",
         "browser.webdriver.managed",
         "mobile.appium.managed",
+        "desktop.appium.windows.managed",
+        "desktop.appium.macos.managed",
         "test-runner.robot.managed",
         "cli.allowlisted-tool",
         "data.transform.pure",
@@ -1562,6 +1631,8 @@
               "enum": [
                 "selenium",
                 "appium",
+                "appium-windows-desktop",
+                "appium-macos-desktop",
                 "robot-framework",
                 "http-rest",
                 "mcp",
@@ -1599,6 +1670,43 @@
                 }
               }
             },
+            "driverRequirements": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "framework",
+                "driver",
+                "requiredPermissions"
+              ],
+              "properties": {
+                "framework": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "driver": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "automationBackend": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "requiredPermissions": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 16,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                }
+              }
+            },
             "inputs": {
               "type": "array",
               "maxItems": 32,
@@ -1625,6 +1733,8 @@
                   "mcp.stdio.approved-executable",
                   "browser.webdriver.managed",
                   "mobile.appium.managed",
+                  "desktop.appium.windows.managed",
+                  "desktop.appium.macos.managed",
                   "test-runner.robot.managed",
                   "cli.allowlisted-tool",
                   "data.transform.pure",

@@ -1,0 +1,92 @@
+{
+  "format": "automaui.custom-action.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestId": "remotecodehub.actions.appium-windows-desktop",
+  "version": "1.0.0",
+  "displayName": "Appium Windows Desktop UI Actions",
+  "description": "Declarative Windows desktop automation manifest using Appium and appium-wincore-driver over Windows UI Automation.",
+  "publisher": "RemoteCodeHub",
+  "license": "MIT",
+  "package": {
+    "packageId": "remotecodehub-appium-wincore-adapter",
+    "version": "1.0.0",
+    "distributionType": "external-adapter",
+    "runtime": "nodejs-20+",
+    "implementationLanguage": "typescript",
+    "executionTarget": "client-hosted",
+    "supportedPlatforms": [
+      "windows-x64"
+    ],
+    "requiredRuntimeVersion": "20.0.0",
+    "integrity": {
+      "sha256": "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+    },
+    "entrypoint": {
+      "kind": "http-endpoint",
+      "target": "appium-wincore-desktop-adapter",
+      "requiresUserApprovalToInstall": true
+    }
+  },
+  "compatibility": {
+    "minServerVersion": "0.4.0",
+    "requiredServerApiVersion": "v1",
+    "supportedPlatforms": [
+      "windows-x64"
+    ]
+  },
+  "actions": [
+    {
+      "id": "appium.windows.click-control",
+      "displayName": "Windows Click Control",
+      "description": "Locates a Windows desktop control by UI Automation AutomationId and invokes click via appium-wincore-driver.",
+      "category": "desktop-ui",
+      "integrationFamily": "appium-windows-desktop",
+      "executionTarget": "client-hosted",
+      "implementationBinding": {
+        "packageId": "remotecodehub-appium-wincore-adapter",
+        "handler": "clickControl"
+      },
+      "driverRequirements": {
+        "framework": "Appium",
+        "driver": "appium-wincore-driver",
+        "automationBackend": "Windows UI Automation",
+        "requiredPermissions": [
+          "windows-ui-automation"
+        ]
+      },
+      "inputs": [
+        {
+          "name": "automationId",
+          "type": "string",
+          "required": true,
+          "description": "Windows UI Automation AutomationId of the target control.",
+          "stringConstraints": {
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        {
+          "name": "timeoutSeconds",
+          "type": "integer",
+          "required": false,
+          "defaultValue": 10,
+          "description": "Bounded wait timeout in seconds.",
+          "numericConstraints": {
+            "minimum": 1,
+            "maximum": 60
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "clicked",
+          "type": "boolean",
+          "description": "True when the Windows control was found and clicked."
+        }
+      ],
+      "capabilities": [
+        "desktop.appium.windows.managed"
+      ]
+    }
+  ]
+}

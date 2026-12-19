@@ -37,7 +37,7 @@ public sealed class PublicManifestTests
         Assert.Equal("automaui.root.manifest", GetRequiredString(root, "format"));
         AssertValidSemVer(GetRequiredString(root, "schemaVersion"));
         AssertValidSemVer(GetRequiredString(root, "manifestVersion"));
-        Assert.Equal("0.3.0", GetRequiredString(root, "manifestVersion"));
+        Assert.Equal("0.4.0", GetRequiredString(root, "manifestVersion"));
         Assert.Equal("https://manifest.automaui.tech/automaui.manifest.json", GetRequiredString(root, "canonicalUrl"));
         Assert.Contains("{manifestVersion}", GetRequiredString(root, "versionedUrlTemplate"), StringComparison.Ordinal);
 
@@ -271,17 +271,39 @@ public sealed class PublicManifestTests
             .EnumerateArray()
             .ToDictionary(f => GetRequiredString(f, "id"), StringComparer.Ordinal);
 
-        string[] expectedFamilies = ["selenium", "appium", "robot-framework", "http-rest", "mcp", "cli-powershell", "cli-bash", "cli-generic"];
+        string[] expectedFamilies = ["selenium", "appium", "appium-windows-desktop", "appium-macos-desktop", "robot-framework", "http-rest", "mcp", "cli-powershell", "cli-bash", "cli-generic"];
         foreach (var familyId in expectedFamilies)
         {
             Assert.True(families.ContainsKey(familyId), $"Missing integration family '{familyId}'.");
         }
 
         var appium = families["appium"];
+        Assert.Equal("Appium", GetRequiredString(appium, "framework"));
         Assert.False(appium.GetProperty("implementedInServer").GetBoolean());
         Assert.True(appium.GetProperty("requiresInstalledImplementation").GetBoolean());
         Assert.True(appium.GetProperty("requiresAuthorizedAdapter").GetBoolean());
         Assert.Contains("mobile", GetRequiredString(appium, "description"), StringComparison.OrdinalIgnoreCase);
+
+        var winDesktop = families["appium-windows-desktop"];
+        Assert.Equal("Appium", GetRequiredString(winDesktop, "framework"));
+        Assert.Equal("appium-wincore-driver", GetRequiredString(winDesktop, "driver"));
+        Assert.Equal("Windows UI Automation", GetRequiredString(winDesktop, "automationBackend"));
+        Assert.False(winDesktop.GetProperty("implementedInServer").GetBoolean());
+        Assert.Equal(["windows-x64"], GetStringArray(winDesktop, "allowedHostPlatforms"));
+        var winTechs = GetStringArray(winDesktop, "supportedApplicationTechnologies");
+        Assert.Contains("WinUI 3", winTechs);
+        Assert.Contains("WPF", winTechs);
+        Assert.Contains("WinForms", winTechs);
+        Assert.Contains("UWP", winTechs);
+        Assert.Contains("Win32", winTechs);
+
+        var macDesktop = families["appium-macos-desktop"];
+        Assert.Equal("Appium", GetRequiredString(macDesktop, "framework"));
+        Assert.Equal("appium-mac2-driver", GetRequiredString(macDesktop, "driver"));
+        Assert.Equal("Apple XCTest / WebDriverAgentMac", GetRequiredString(macDesktop, "automationBackend"));
+        Assert.False(macDesktop.GetProperty("implementedInServer").GetBoolean());
+        Assert.Equal(["macos-arm64"], GetStringArray(macDesktop, "allowedHostPlatforms"));
+        Assert.Contains("macos-accessibility-xcode-helper", GetStringArray(macDesktop, "requiredPermissions"));
 
         var mcp = families["mcp"];
         Assert.False(mcp.GetProperty("implementedInServer").GetBoolean());
@@ -340,6 +362,8 @@ public sealed class PublicManifestTests
     [InlineData("dotnet-nuget-http.manifest.json")]
     [InlineData("cli-powershell-tool.manifest.json")]
     [InlineData("appium-mobile.manifest.json")]
+    [InlineData("appium-windows-desktop.manifest.json")]
+    [InlineData("appium-macos-desktop.manifest.json")]
     [InlineData("dotnet-tool-mcp-stdio.manifest.json")]
     [InlineData("dnx-tool-mcp-stdio.manifest.json")]
     public void CustomManifestFixtures_ConformToManifestValidationContract(string fixtureName)
@@ -430,6 +454,37 @@ public sealed class PublicManifestTests
         var dotnetToolPythonRuntime = JsonNode.Parse(dotnetToolFixture)!.AsObject();
         dotnetToolPythonRuntime["package"]!["runtime"] = "python-3.10+";
         Assert.Contains("MANIFEST_INCOMPATIBLE_VERSION", ValidateCustomManifestAgainstContract(dotnetToolPythonRuntime.ToJsonString(), contract));
+
+        // 10. Appium desktop negative cases: incompatible platform, wrong driver, missing permissions/runtime metadata
+        var winDesktopFixture = File.ReadAllText(Path.Combine(
+            ResolveRepositoryRoot(), "tests", "server", "AutoMAUI.Server.Tests", "Fixtures", "Manifests", "appium-windows-desktop.manifest.json"));
+
+        var winOnMac = JsonNode.Parse(winDesktopFixture)!.AsObject();
+        winOnMac["package"]!["supportedPlatforms"] = new JsonArray("macos-arm64");
+        Assert.Contains("MANIFEST_INCOMPATIBLE_VERSION", ValidateCustomManifestAgainstContract(winOnMac.ToJsonString(), contract));
+
+        var winWrongDriver = JsonNode.Parse(winDesktopFixture)!.AsObject();
+        winWrongDriver["actions"]![0]!["driverRequirements"]!["driver"] = "winappdriver";
+        Assert.Contains("MANIFEST_INVALID_PACKAGE_BINDING", ValidateCustomManifestAgainstContract(winWrongDriver.ToJsonString(), contract));
+
+        var winMissingPermissions = JsonNode.Parse(winDesktopFixture)!.AsObject();
+        winMissingPermissions["actions"]![0]!.AsObject().Remove("driverRequirements");
+        Assert.Contains("MANIFEST_MISSING_REQUIRED_FIELD", ValidateCustomManifestAgainstContract(winMissingPermissions.ToJsonString(), contract));
+
+        var macDesktopFixture = File.ReadAllText(Path.Combine(
+            ResolveRepositoryRoot(), "tests", "server", "AutoMAUI.Server.Tests", "Fixtures", "Manifests", "appium-macos-desktop.manifest.json"));
+
+        var macOnWindows = JsonNode.Parse(macDesktopFixture)!.AsObject();
+        macOnWindows["package"]!["supportedPlatforms"] = new JsonArray("windows-x64");
+        Assert.Contains("MANIFEST_INCOMPATIBLE_VERSION", ValidateCustomManifestAgainstContract(macOnWindows.ToJsonString(), contract));
+
+        var macWrongDriver = JsonNode.Parse(macDesktopFixture)!.AsObject();
+        macWrongDriver["actions"]![0]!["driverRequirements"]!["driver"] = "appium-wincore-driver";
+        Assert.Contains("MANIFEST_INVALID_PACKAGE_BINDING", ValidateCustomManifestAgainstContract(macWrongDriver.ToJsonString(), contract));
+
+        var macMissingRuntimeVersion = JsonNode.Parse(macDesktopFixture)!.AsObject();
+        macMissingRuntimeVersion["package"]!.AsObject().Remove("requiredRuntimeVersion");
+        Assert.Contains("MANIFEST_MISSING_REQUIRED_FIELD", ValidateCustomManifestAgainstContract(macMissingRuntimeVersion.ToJsonString(), contract));
     }
 
     /// <summary>
@@ -556,14 +611,21 @@ public sealed class PublicManifestTests
 
             var allowedRuntimes = GetStringArray(contract, "implementationRuntimes").ToHashSet(StringComparer.Ordinal);
             var allowedPlatforms = GetStringArray(contract, "hostPlatforms").ToHashSet(StringComparer.Ordinal);
-            var allowedFamilies = contract.GetProperty("integrationFamilies").EnumerateArray().Select(f => f.GetProperty("id").GetString()!).ToHashSet(StringComparer.Ordinal);
+            var allowedFamilies = contract.GetProperty("integrationFamilies")
+                .EnumerateArray()
+                .ToDictionary(f => f.GetProperty("id").GetString()!, StringComparer.Ordinal);
             var allowedCapabilities = GetStringArray(contract.GetProperty("capabilityPolicy"), "allowedDeclaredCapabilities").ToHashSet(StringComparer.Ordinal);
             var maxRegexLen = contract.GetProperty("regexSafety").GetProperty("maxPatternLength").GetInt32();
 
             string? declaredPackageId = null;
+            var declaredPackagePlatforms = new List<string>();
+            var hasRequiredRuntimeVersion = false;
             if (root.TryGetProperty("package", out var pkg) && pkg.ValueKind == JsonValueKind.Object)
             {
                 declaredPackageId = pkg.TryGetProperty("packageId", out var pid) ? pid.GetString() : null;
+                hasRequiredRuntimeVersion = pkg.TryGetProperty("requiredRuntimeVersion", out var rrv) &&
+                                            rrv.ValueKind == JsonValueKind.String &&
+                                            !string.IsNullOrWhiteSpace(rrv.GetString());
                 var distType = pkg.TryGetProperty("distributionType", out var dt) ? dt.GetString() : null;
                 var runtime = pkg.TryGetProperty("runtime", out var rt) ? rt.GetString() : null;
                 var entrypointKind = pkg.TryGetProperty("entrypoint", out var ep) && ep.TryGetProperty("kind", out var epk)
@@ -575,13 +637,12 @@ public sealed class PublicManifestTests
                     errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
                 }
 
-                var declaredPlatforms = new List<string>();
                 if (pkg.TryGetProperty("supportedPlatforms", out var plats) && plats.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var p in plats.EnumerateArray())
                     {
                         var platName = p.GetString() ?? string.Empty;
-                        declaredPlatforms.Add(platName);
+                        declaredPackagePlatforms.Add(platName);
                         if (!allowedPlatforms.Contains(platName))
                         {
                             errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
@@ -606,7 +667,7 @@ public sealed class PublicManifestTests
                     }
 
                     var disallowedPlatforms = GetStringArray(modelRule, "disallowedPlatforms");
-                    if (declaredPlatforms.Any(p => disallowedPlatforms.Contains(p)))
+                    if (declaredPackagePlatforms.Any(p => disallowedPlatforms.Contains(p)))
                     {
                         errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
                     }
@@ -633,9 +694,49 @@ public sealed class PublicManifestTests
                         errors.Add("MANIFEST_DUPLICATE_ACTION_ID");
                     }
 
-                    if (action.TryGetProperty("integrationFamily", out var fam) && !allowedFamilies.Contains(fam.GetString() ?? string.Empty))
+                    var familyId = action.TryGetProperty("integrationFamily", out var fam) ? fam.GetString() ?? string.Empty : string.Empty;
+                    if (!allowedFamilies.TryGetValue(familyId, out var familySpec))
                     {
                         errors.Add("MANIFEST_UNSUPPORTED_INTEGRATION_FAMILY");
+                    }
+                    else if (familySpec.TryGetProperty("driver", out var expectedDriverEl))
+                    {
+                        if (!hasRequiredRuntimeVersion)
+                        {
+                            errors.Add("MANIFEST_MISSING_REQUIRED_FIELD");
+                        }
+
+                        var allowedHostPlats = GetStringArray(familySpec, "allowedHostPlatforms");
+                        if (declaredPackagePlatforms.Count == 0 || declaredPackagePlatforms.Any(p => !allowedHostPlats.Contains(p)))
+                        {
+                            errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
+                        }
+
+                        if (!action.TryGetProperty("driverRequirements", out var driverReq) || driverReq.ValueKind != JsonValueKind.Object)
+                        {
+                            errors.Add("MANIFEST_MISSING_REQUIRED_FIELD");
+                        }
+                        else
+                        {
+                            var expectedFramework = familySpec.GetProperty("framework").GetString();
+                            var expectedDriver = expectedDriverEl.GetString();
+                            var actualFramework = driverReq.TryGetProperty("framework", out var fw) ? fw.GetString() : null;
+                            var actualDriver = driverReq.TryGetProperty("driver", out var dr) ? dr.GetString() : null;
+                            if (!string.Equals(expectedFramework, actualFramework, StringComparison.Ordinal) ||
+                                !string.Equals(expectedDriver, actualDriver, StringComparison.Ordinal))
+                            {
+                                errors.Add("MANIFEST_INVALID_PACKAGE_BINDING");
+                            }
+
+                            var requiredPerms = GetStringArray(familySpec, "requiredPermissions");
+                            var actualPerms = driverReq.TryGetProperty("requiredPermissions", out var rp) && rp.ValueKind == JsonValueKind.Array
+                                ? rp.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToHashSet(StringComparer.Ordinal)
+                                : [];
+                            if (requiredPerms.Any(reqPerm => !actualPerms.Contains(reqPerm)))
+                            {
+                                errors.Add("MANIFEST_MISSING_REQUIRED_FIELD");
+                            }
+                        }
                     }
 
                     if (action.TryGetProperty("implementationBinding", out var binding) && binding.ValueKind == JsonValueKind.Object)

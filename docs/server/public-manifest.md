@@ -9,7 +9,7 @@ The public manifest is **declarative metadata only**. It never distributes execu
 
 ## 1. Manifest Structure
 
-`manifest/automaui.manifest.json` is a self-describing UTF-8 JSON document (`format: "automaui.root.manifest"`, `schemaVersion: "1.0.0"`, `manifestVersion: "0.3.0"`) containing:
+`manifest/automaui.manifest.json` is a self-describing UTF-8 JSON document (`format: "automaui.root.manifest"`, `schemaVersion: "1.0.0"`, `manifestVersion: "0.4.0"`) containing:
 
 - **Root metadata:** `format`, `schemaVersion`, `manifestVersion`, `canonicalUrl`, `versionedUrlTemplate`, `publication` (`publisher: "RemoteCodeHub"`), `versioningPolicy`, and `trustModel`.
 - **`builtInPackage` (`automaui.core`):** Describes built-in platform components separately from custom action packages:
@@ -33,7 +33,7 @@ The public manifest is **declarative metadata only**. It never distributes execu
 
 `manifestValidation` defines the declarative contract (`format: "automaui.custom-action.manifest"`, `schemaVersion: "1.0.0"`) for custom action manifests submitted to `AutoMAUI.Server` in Stage 08:
 
-- **Language-neutral integration families:** `selenium`, `appium`, `robot-framework`, `http-rest`, `mcp`, `cli-powershell`, `cli-bash`, and `cli-generic` (strictly separated from `packageDistributionTypes`, `implementationRuntimes`, `executionTargets`, and `hostPlatforms`). Declaring an integration family such as `appium` or `mcp` does not mean it is implemented in `AutoMAUI.Server` or installed on the host.
+- **Language-neutral integration families:** `selenium`, `appium` (mobile), `appium-windows-desktop` (Appium + `appium-wincore-driver` over Windows UI Automation for WinUI 3, WPF, WinForms, UWP, and Win32; legacy WinAppDriver is not used), `appium-macos-desktop` (Appium + `appium-mac2-driver` over Apple XCTest / WebDriverAgentMac requiring Xcode and Accessibility permission for `Xcode Helper.app`), `robot-framework`, `http-rest`, `mcp`, `cli-powershell`, `cli-bash`, and `cli-generic` (strictly separated from `packageDistributionTypes`, `implementationRuntimes`, `executionTargets`, and `hostPlatforms`). Declaring an integration family does not mean it is implemented in `AutoMAUI.Server` or installed on the host.
 - **Explicit .NET & CLI distribution models:** `packageDistributionModels` strictly distinguishes `dotnet-nuget` (NuGet library loaded via `dotnet-assembly-type`), `dotnet-tool` (pre-installed via `dotnet tool install`, invoked via `dotnet-tool-command`), `dnx-tool` (on-demand pinned execution via `dnx <packageId>@<version>`, invoked via `dnx-package-command`), and `cli-tool` (standalone native executable). Neither `dotnet-tool`, `dnx-tool`, nor `cli-tool` is compatible with `android`, `ios`, or `browser-wasm`.
 - **Strict boundaries:** Rejects unknown fields (`unknownFieldsPolicy: "reject"`), enforces payload/collection/string limits, validates SemVer and identifier patterns, prefers structured parameter constraints over regular expressions, and enforces ReDoS-safe regex rules (max 256 chars, non-backtracking engine, 100 ms timeout, prohibited constructs).
 - **Trust separation:** Explicitly distinguishes:
