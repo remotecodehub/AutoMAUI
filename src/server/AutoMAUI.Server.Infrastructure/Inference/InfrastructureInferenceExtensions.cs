@@ -44,6 +44,14 @@ public static class InfrastructureInferenceExtensions
                     serviceProvider.GetRequiredService<ILogger<OpenAiCompatibleHttpInferenceProvider>>());
             }
 
+            if (string.Equals(providerMode, InferenceOptions.EmbeddedLlamaSharpProvider, StringComparison.OrdinalIgnoreCase))
+            {
+                return new EmbeddedLlamaSharpInferenceProvider(
+                    options,
+                    serviceProvider.GetRequiredService<TimeProvider>(),
+                    serviceProvider.GetRequiredService<ILogger<EmbeddedLlamaSharpInferenceProvider>>());
+            }
+
             return new DisabledInferenceProvider(serviceProvider.GetRequiredService<TimeProvider>());
         });
 

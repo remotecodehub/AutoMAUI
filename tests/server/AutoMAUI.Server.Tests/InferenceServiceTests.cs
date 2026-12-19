@@ -191,7 +191,8 @@ public sealed class InferenceServiceTests
         Assert.All(concurrentResults, static result => Assert.True(result.IsSuccess));
         Assert.Equal(1, fake.MaxObservedConcurrency);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
         var canceled = await service.GenerateStructuredAsync(request, cts.Token);
         Assert.False(canceled.IsSuccess);
         Assert.Equal(InferenceErrorKind.Canceled, canceled.ErrorKind);

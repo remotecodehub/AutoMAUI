@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using AutoMAUI.Server.Application.Configuration;
 using Microsoft.Extensions.Options;
 
@@ -9,7 +10,7 @@ namespace AutoMAUI.Server.Infrastructure.Inference;
 internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOptions>
 {
     /// <summary>
-    /// Validates provider selection, endpoint URI syntax, and model identifier rules.
+    /// Validates provider selection, HTTP endpoint rules, and embedded GGUF option bounds.
     /// </summary>
     /// <param name="name">The options instance name.</param>
     /// <param name="options">The options instance to validate.</param>
@@ -25,12 +26,27 @@ internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOpti
             return ValidateOptionsResult.Success;
         }
 
-        if (!string.Equals(provider, InferenceOptions.OpenAiCompatibleHttpProvider, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(provider, InferenceOptions.OpenAiCompatibleHttpProvider, StringComparison.OrdinalIgnoreCase))
         {
-            return ValidateOptionsResult.Fail(
-                $"Inference:Provider '{options.Provider}' is not recognized. Supported values are '{InferenceOptions.DisabledProvider}' and '{InferenceOptions.OpenAiCompatibleHttpProvider}'.");
+            return ValidateOpenAiCompatibleHttp(options);
         }
 
+        if (string.Equals(provider, InferenceOptions.EmbeddedLlamaSharpProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            return ValidateEmbeddedLlamaSharp(options);
+        }
+
+        return ValidateOptionsResult.Fail(
+            $"Inference:Provider '{options.Provider}' is not recognized. Supported values are '{InferenceOptions.DisabledProvider}', '{InferenceOptions.OpenAiCompatibleHttpProvider}', and '{InferenceOptions.EmbeddedLlamaSharpProvider}'.");
+    }
+
+    /// <summary>
+    /// Validates endpoint URI and model identifier requirements for the OpenAI-compatible HTTP provider.
+    /// </summary>
+    /// <param name="options">The inference options to validate.</param>
+    /// <returns>The validation result.</returns>
+    private static ValidateOptionsResult ValidateOpenAiCompatibleHttp(InferenceOptions options)
+    {
         var errors = new List<string>();
 
         if (string.IsNullOrWhiteSpace(options.Endpoint) ||
@@ -47,6 +63,39 @@ internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOpti
         if (string.IsNullOrWhiteSpace(options.ModelId))
         {
             errors.Add("Inference:ModelId is required when OpenAiCompatibleHttp provider is enabled.");
+        }
+
+        return errors.Count == 0
+            ? ValidateOptionsResult.Success
+            : ValidateOptionsResult.Fail(errors);
+    }
+
+    /// <summary>
+    /// Validates embedded GGUF model path presence and numeric parameter ranges.
+    /// </summary>
+    /// <param name="options">The inference options to validate.</param>
+    /// <returns>The validation result.</returns>
+    private static ValidateOptionsResult ValidateEmbeddedLlamaSharp(InferenceOptions options)
+    {
+        var errors = new List<string>();
+        var embedded = options.Embedded ?? new EmbeddedGgufOptions();
+
+        if (string.IsNullOrWhiteSpace(embedded.ModelPath))
+        {
+            errors.Add("Inference:Embedded:ModelPath is required when EmbeddedLlamaSharp provider is enabled.");
+        }
+
+        var validationResults = new List<ValidationResult>();
+        var context = new ValidationContext(embedded);
+        if (!Validator.TryValidateObject(embedded, context, validationResults, validateAllProperties: true))
+        {
+            foreach (var result in validationResults)
+            {
+                if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+                {
+                    errors.Add($"Inference:Embedded: {result.ErrorMessage}");
+                }
+            }
         }
 
         return errors.Count == 0

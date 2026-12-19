@@ -23,6 +23,11 @@ public sealed class InferenceOptions
     public const string OpenAiCompatibleHttpProvider = "OpenAiCompatibleHttp";
 
     /// <summary>
+    /// Provider mode executing a local GGUF model in-process via LLamaSharp.
+    /// </summary>
+    public const string EmbeddedLlamaSharpProvider = "EmbeddedLlamaSharp";
+
+    /// <summary>
     /// Gets or sets the selected inference provider mode (<c>Disabled</c> or <c>OpenAiCompatibleHttp</c>).
     /// </summary>
     [Required(AllowEmptyStrings = false)]
@@ -78,4 +83,9 @@ public sealed class InferenceOptions
     /// Gets or sets a value indicating whether the configured HTTP endpoint supports readiness/warm-up probing.
     /// </summary>
     public bool SupportsModelWarmUp { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets configuration options for the embedded in-process LLamaSharp GGUF provider.
+    /// </summary>
+    public EmbeddedGgufOptions Embedded { get; set; } = new();
 }

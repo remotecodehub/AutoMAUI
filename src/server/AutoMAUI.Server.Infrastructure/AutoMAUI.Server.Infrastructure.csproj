@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <PackageReference Include="Elsa.Workflows.Core" Version="3.11.3" />
+    <PackageReference Include="LLamaSharp" Version="1.1.1" />
+    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="1.1.1" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
   </ItemGroup>

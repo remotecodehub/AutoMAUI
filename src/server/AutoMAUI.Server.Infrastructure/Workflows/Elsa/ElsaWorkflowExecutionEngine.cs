@@ -87,7 +87,13 @@ internal sealed class ElsaWorkflowExecutionEngine(
             var completedAt = workflowState.FinishedAt ?? timeProvider.GetUtcNow();
             var persistedOutputs = WorkflowStepOutputBag.TryGet(result.WorkflowExecutionContext)?.PersistedOutputs;
 
-            return MapWorkflowStateOutcome(workflowState, runtimeInstanceId, startedAt, completedAt, persistedOutputs);
+            return MapWorkflowStateOutcome(
+                workflowState,
+                runtimeInstanceId,
+                startedAt,
+                completedAt,
+                persistedOutputs,
+                linkedSource.IsCancellationRequested);
         }
         catch (WorkflowActivityExecutionException exception)
         {
@@ -186,9 +192,10 @@ internal sealed class ElsaWorkflowExecutionEngine(
         string runtimeInstanceId,
         DateTimeOffset startedAt,
         DateTimeOffset completedAt,
-        IReadOnlyDictionary<string, string>? persistedOutputs)
+        IReadOnlyDictionary<string, string>? persistedOutputs,
+        bool cancellationRequested)
     {
-        if (workflowState.SubStatus == WorkflowSubStatus.Cancelled)
+        if (workflowState.SubStatus == WorkflowSubStatus.Cancelled || cancellationRequested)
         {
             return new WorkflowRuntimeExecutionOutcome(
                 WorkflowExecutionStatus.Canceled,
