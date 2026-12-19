@@ -259,7 +259,7 @@ internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, 
                 GpuLayerCount = effectiveGpuLayers,
                 Threads = embedded.Threads,
                 MainGpu = embedded.MainGpu ?? 0,
-                SplitMode = GPUSplitMode.None
+                SplitMode = effectiveGpuLayers > 0 ? GPUSplitMode.None : GPUSplitMode.Layer
             };
 
             var loadedWeights = await LLamaWeights.LoadFromFileAsync(modelParams, cancellationToken);
@@ -519,11 +519,16 @@ internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, 
             var isCuda = string.Equals(requested, EmbeddedGgufOptions.Cuda12Backend, StringComparison.OrdinalIgnoreCase);
             var isVulkan = string.Equals(requested, EmbeddedGgufOptions.VulkanBackend, StringComparison.OrdinalIgnoreCase);
 
-            NativeLibraryConfig.LLama
+            var config = NativeLibraryConfig.LLama
                 .WithCuda(isCuda)
                 .WithVulkan(isVulkan)
                 .WithAutoFallback(!isCuda && !isVulkan || embedded.AllowCpuFallback)
                 .WithLogCallback(CaptureNativeLog);
+
+            if (isCuda)
+            {
+                config.WithSelectingPolicy(new Cuda12NativeLibrarySelectingPolicy());
+            }
 
             INativeLibrary? selected = null;
             var dryRunOk = NativeLibraryConfig.LLama.DryRun(out selected);

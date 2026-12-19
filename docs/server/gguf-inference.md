@@ -28,10 +28,11 @@ All backend packages **must exactly match** the `LLamaSharp` core package versio
 ### Backend requirements and fallback behavior
 
 - **`Cpu`:** Always available via `LLamaSharp.Backend.Cpu` (`NativeLibraryWithAvx` on x64 hosts).
-- **`Cuda12`:** Requires `-p:EnableLlamaSharpCuda12=true` and NVIDIA CUDA 12 runtime libraries (`cudart64_12.dll`, `cublas64_12.dll`) on the host `PATH` (for example, from CUDA Toolkit 12.x). A host that only has CUDA Toolkit 13.0 installed cannot load `LLamaSharp.Backend.Cuda12` `0.27.0`.
+- **`Cuda12`:** Requires `-p:EnableLlamaSharpCuda12=true` and official NVIDIA CUDA 12 runtime libraries (`cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`) on the process `PATH`. `Cuda12NativeLibrarySelectingPolicy` explicitly targets `cuda12` so CUDA 12 works cleanly even when CUDA Toolkit 13.x (such as 13.5) is installed side-by-side on the same machine.
 - **`Vulkan`:** Requires `-p:EnableLlamaSharpVulkan=true` and a Vulkan-capable GPU driver (supports both AMD and NVIDIA GPUs).
 - **No silent fallback:** When `AllowCpuFallback` is `false` (default) and a GPU backend cannot be resolved, warm-up reports `Unavailable` with a clear diagnostic rather than silently running on CPU. When `AllowCpuFallback` is `true`, fallback to CPU is explicitly reported in the status message and logs.
 - **Single-GPU isolation:** The provider sets `SplitMode = GPUSplitMode.None`, ensuring only the GPU identified by `MainGpu` receives offloaded layers rather than splitting tensors across unrelated GPUs.
+- **Process isolation:** LLamaSharp loads one native backend per OS process. Switching between `Cpu`, `Cuda12`, and `Vulkan` requires restarting the process (or running separate test invocations).
 
 ## 3. Configuration
 
@@ -93,14 +94,17 @@ dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj `
 
 ### NVIDIA CUDA 12
 
-Requires CUDA 12 runtime DLLs (`cudart64_12.dll`, `cublas64_12.dll`) on the host:
+Requires official NVIDIA CUDA 12 runtime DLLs (`cudart64_12.dll`, `cublas64_12.dll`, `cublasLt64_12.dll`) on the process `PATH`. On machines that already have CUDA Toolkit 13.x installed, keep CUDA 13.x intact and place the official NVIDIA CUDA 12.x redistributable runtime DLLs (from NVIDIA's CUDA Toolkit 12.x or `developer.download.nvidia.com/compute/cuda/redist/`) in a separate user-local directory such as `%LOCALAPPDATA%\AutoMAUI\Cuda12Runtime\bin`, then prepend it to the process `PATH` without modifying machine-wide `PATH`:
 
 ```powershell
+$cuda12Bin = Join-Path $env:LOCALAPPDATA "AutoMAUI\Cuda12Runtime\bin"
+$env:PATH = "$cuda12Bin;$env:PATH"
+
 $env:AUTOMAI_GGUF_TESTS_ENABLED = "true"
 $env:AUTOMAI_GGUF_BACKEND = "Cuda12"
 $env:AUTOMAI_GGUF_MODEL_PATH = Join-Path $env:LOCALAPPDATA "AutoMAUI\Models\qwen2.5-1.5b-instruct-q4_k_m.gguf"
 $env:AUTOMAI_GGUF_CONTEXT_SIZE = "4096"
-$env:AUTOMAI_GGUF_GPU_LAYER_COUNT = "20"
+$env:AUTOMAI_GGUF_GPU_LAYER_COUNT = "20" # or 99 for full offload (29/29 on Qwen2.5-1.5B)
 $env:AUTOMAI_GGUF_MAIN_GPU = "0"
 
 dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj `
@@ -133,6 +137,6 @@ To test against an external OpenAI-compatible `llama.cpp` server instead, set `I
 
 - **NVIDIA GPU verification:** Run `nvidia-smi --query-gpu=index,name,driver_version,memory.total,memory.used,memory.free --format=csv`.
 - **Vulkan GPU enumeration:** Run `vulkaninfo --summary` to inspect device indices (`GPU0`, `GPU1`, ...) and Vulkan API versions.
-- **CUDA 12 missing runtime DLLs:** `LLamaSharp.Backend.Cuda12` `0.27.0` links `cudart64_12.dll` and `cublas64_12.dll`. If only CUDA 13.0 is installed, either install the CUDA 12.x runtime or use the `Vulkan` backend (`MainGpu=0`) for NVIDIA acceleration.
+- **CUDA 12 missing runtime DLLs:** `LLamaSharp.Backend.Cuda12` `0.27.0` links `cudart64_12.dll` and `cublas64_12.dll`. CUDA 13.x does not supply CUDA 12 runtime DLLs; install a CUDA 12.x toolkit/redistributable side-by-side and prepend its `bin` folder to the process `PATH`, or use the `Vulkan` backend (`MainGpu=0`) as an alternative.
 - **Stale native binaries after switching backends:** Delete `bin/Debug/net11.0/runtimes/` before rebuilding with a different `-p:EnableLlamaSharp*` property.
 - **Verbose native logs:** Set `AUTOMAI_GGUF_VERBOSE=true` to stream raw `llama.cpp` diagnostics to standard error during local troubleshooting.
