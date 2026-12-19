@@ -102,6 +102,53 @@ public sealed class InferenceService : IInferenceService, IDisposable
     }
 
     /// <summary>
+    /// Initiates asynchronous, idempotent, best-effort warm-up and returns promptly with an in-progress or current status snapshot
+    /// without blocking caller startup.
+    /// </summary>
+    /// <param name="cancellationToken">A token that cancels the initial status check.</param>
+    /// <returns>The prompt <see cref="InferenceProviderStatus"/> snapshot.</returns>
+    public async Task<InferenceProviderStatus> StartWarmUpAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var current = await _provider.GetStatusAsync(cancellationToken);
+        if (current.State == InferenceProviderState.Ready || !current.Capabilities.SupportsWarmUp)
+        {
+            return current;
+        }
+
+        Task<InferenceProviderStatus> warmUpTask;
+        lock (_warmUpLock)
+        {
+            if (_inFlightWarmUp is null || _inFlightWarmUp.IsCompleted)
+            {
+                _inFlightWarmUp = ExecuteBoundedWarmUpAsync();
+            }
+
+            warmUpTask = _inFlightWarmUp;
+        }
+
+        if (warmUpTask.IsCompleted)
+        {
+            return await warmUpTask;
+        }
+
+        var snapshot = await _provider.GetStatusAsync(cancellationToken);
+        if (snapshot.State is InferenceProviderState.Starting or InferenceProviderState.LoadingModel or InferenceProviderState.Ready)
+        {
+            return snapshot;
+        }
+
+        return new InferenceProviderStatus(
+            snapshot.ProviderName,
+            InferenceProviderState.Starting,
+            snapshot.ModelId,
+            snapshot.Capabilities,
+            _timeProvider.GetUtcNow(),
+            "Inference warm-up has been accepted and is starting.");
+    }
+
+    /// <summary>
     /// Validates request bounds, enforces concurrency and timeout limits, invokes the provider, and validates structured JSON output.
     /// </summary>
     /// <param name="request">The structured generation request.</param>

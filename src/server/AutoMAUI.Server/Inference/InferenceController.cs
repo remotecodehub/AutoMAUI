@@ -26,15 +26,21 @@ public sealed class InferenceController(IInferenceService inferenceService) : Co
 
     /// <summary>
     /// Requests asynchronous, idempotent best-effort warm-up of the configured inference provider.
+    /// Pass <c>wait=false</c> during client startup to return promptly with an accepted/in-progress state.
     /// </summary>
+    /// <param name="wait">When <see langword="true"/> (default), awaits warm-up completion; when <see langword="false"/>, returns promptly.</param>
     /// <param name="cancellationToken">A token that cancels waiting for warm-up.</param>
     /// <returns>HTTP 202 when warm-up is still in progress, or HTTP 200 with the resulting status snapshot.</returns>
     [HttpPost("warmup")]
     [ProducesResponseType<InferenceStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<InferenceStatusResponse>(StatusCodes.Status202Accepted)]
-    public async Task<IActionResult> WarmUp(CancellationToken cancellationToken)
+    public async Task<IActionResult> WarmUp(
+        [FromQuery] bool wait = true,
+        CancellationToken cancellationToken = default)
     {
-        var status = await inferenceService.WarmUpAsync(cancellationToken);
+        var status = wait
+            ? await inferenceService.WarmUpAsync(cancellationToken)
+            : await inferenceService.StartWarmUpAsync(cancellationToken);
         var response = MapResponse(status);
 
         return status.State is InferenceProviderState.Starting or InferenceProviderState.LoadingModel

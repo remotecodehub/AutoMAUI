@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -10,17 +11,10 @@ using Microsoft.Extensions.Options;
 namespace AutoMAUI.Server.Infrastructure.Inference;
 
 /// <summary>
-/// HTTP inference adapter targeting an OpenAI-compatible <c>llama.cpp</c> server endpoint without requiring startup availability.
+/// HTTP inference adapter targeting an OpenAI-compatible <c>llama.cpp</c> server endpoint (local or optional Google Colab tunnel)
+/// without requiring startup availability.
 /// </summary>
-/// <param name="httpClientFactory">The managed HTTP client factory.</param>
-/// <param name="options">The validated inference configuration options.</param>
-/// <param name="timeProvider">The time provider supplying UTC timestamps.</param>
-/// <param name="logger">The structured logger for safe lifecycle diagnostics.</param>
-internal sealed class OpenAiCompatibleHttpInferenceProvider(
-    IHttpClientFactory httpClientFactory,
-    IOptions<InferenceOptions> options,
-    TimeProvider timeProvider,
-    ILogger<OpenAiCompatibleHttpInferenceProvider> logger) : IInferenceProvider
+internal sealed class OpenAiCompatibleHttpInferenceProvider : IInferenceProvider
 {
     /// <summary>
     /// Named <see cref="IHttpClientFactory"/> client configured for inference HTTP requests.
@@ -28,9 +22,34 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
     internal const string HttpClientName = "AutoMAUI.InferenceHttp";
 
     /// <summary>
+    /// Managed HTTP client factory.
+    /// </summary>
+    private readonly IHttpClientFactory _httpClientFactory;
+
+    /// <summary>
+    /// Delegate resolving the latest <see cref="InferenceOptions"/> snapshot so endpoint updates take effect cleanly.
+    /// </summary>
+    private readonly Func<InferenceOptions> _optionsAccessor;
+
+    /// <summary>
+    /// Time provider supplying UTC timestamps for lifecycle transitions.
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
+    /// Structured logger for safe lifecycle diagnostics.
+    /// </summary>
+    private readonly ILogger<OpenAiCompatibleHttpInferenceProvider> _logger;
+
+    /// <summary>
     /// Lock protecting lifecycle state transitions.
     /// </summary>
     private readonly Lock _stateLock = new();
+
+    /// <summary>
+    /// Tracks the last observed endpoint string so endpoint changes reset stale availability state.
+    /// </summary>
+    private string? _lastObservedEndpoint;
 
     /// <summary>
     /// Current provider lifecycle state; initialized lazily as <see cref="InferenceProviderState.Stopped"/>.
@@ -40,12 +59,72 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
     /// <summary>
     /// Timestamp of the latest lifecycle transition.
     /// </summary>
-    private DateTimeOffset? _lastTransitionAtUtc = timeProvider.GetUtcNow();
+    private DateTimeOffset? _lastTransitionAtUtc;
 
     /// <summary>
     /// Safe diagnostic message associated with the current lifecycle state.
     /// </summary>
     private string? _safeMessage = "Inference provider is idle and has not been warmed up.";
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OpenAiCompatibleHttpInferenceProvider"/> class with reloadable options.
+    /// </summary>
+    /// <param name="httpClientFactory">The managed HTTP client factory.</param>
+    /// <param name="optionsMonitor">The reloadable inference options monitor.</param>
+    /// <param name="timeProvider">The time provider supplying UTC timestamps.</param>
+    /// <param name="logger">The structured logger for safe lifecycle diagnostics.</param>
+    public OpenAiCompatibleHttpInferenceProvider(
+        IHttpClientFactory httpClientFactory,
+        IOptionsMonitor<InferenceOptions> optionsMonitor,
+        TimeProvider timeProvider,
+        ILogger<OpenAiCompatibleHttpInferenceProvider> logger)
+        : this(httpClientFactory, () => optionsMonitor.CurrentValue, timeProvider, logger)
+    {
+        ArgumentNullException.ThrowIfNull(optionsMonitor);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OpenAiCompatibleHttpInferenceProvider"/> class with static options.
+    /// </summary>
+    /// <param name="httpClientFactory">The managed HTTP client factory.</param>
+    /// <param name="options">The validated inference configuration options.</param>
+    /// <param name="timeProvider">The time provider supplying UTC timestamps.</param>
+    /// <param name="logger">The structured logger for safe lifecycle diagnostics.</param>
+    public OpenAiCompatibleHttpInferenceProvider(
+        IHttpClientFactory httpClientFactory,
+        IOptions<InferenceOptions> options,
+        TimeProvider timeProvider,
+        ILogger<OpenAiCompatibleHttpInferenceProvider> logger)
+        : this(httpClientFactory, () => options.Value, timeProvider, logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="OpenAiCompatibleHttpInferenceProvider"/> class.
+    /// </summary>
+    /// <param name="httpClientFactory">The managed HTTP client factory.</param>
+    /// <param name="optionsAccessor">Accessor returning the current <see cref="InferenceOptions"/>.</param>
+    /// <param name="timeProvider">The time provider supplying UTC timestamps.</param>
+    /// <param name="logger">The structured logger for safe lifecycle diagnostics.</param>
+    private OpenAiCompatibleHttpInferenceProvider(
+        IHttpClientFactory httpClientFactory,
+        Func<InferenceOptions> optionsAccessor,
+        TimeProvider timeProvider,
+        ILogger<OpenAiCompatibleHttpInferenceProvider> logger)
+    {
+        ArgumentNullException.ThrowIfNull(httpClientFactory);
+        ArgumentNullException.ThrowIfNull(optionsAccessor);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _httpClientFactory = httpClientFactory;
+        _optionsAccessor = optionsAccessor;
+        _timeProvider = timeProvider;
+        _logger = logger;
+        _lastTransitionAtUtc = timeProvider.GetUtcNow();
+        _lastObservedEndpoint = NormalizeEndpoint(optionsAccessor().Endpoint);
+    }
 
     /// <summary>
     /// Gets the logical provider name.
@@ -57,66 +136,92 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
     /// </summary>
     public InferenceProviderCapabilities Capabilities => new(
         SupportsStructuredJson: true,
-        SupportsWarmUp: options.Value.SupportsModelWarmUp,
+        SupportsWarmUp: _optionsAccessor().SupportsModelWarmUp,
         SupportsStatusCheck: true);
 
     /// <summary>
     /// Returns the cached provider lifecycle status without contacting the remote endpoint or loading models.
+    /// Resets stale readiness when the configured endpoint has changed.
     /// </summary>
     /// <param name="cancellationToken">A token that cancels the status check.</param>
     /// <returns>The current <see cref="InferenceProviderStatus"/>.</returns>
     public Task<InferenceProviderStatus> GetStatusAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        SyncEndpointChange(_optionsAccessor());
         return Task.FromResult(SnapshotStatus());
     }
 
     /// <summary>
-    /// Probes the configured OpenAI-compatible endpoint readiness (<c>GET /v1/models</c>) and transitions lifecycle state cleanly.
+    /// Probes the configured OpenAI-compatible endpoint readiness (<c>GET /v1/models</c>) bounded by
+    /// <see cref="InferenceOptions.HealthCheckTimeoutSeconds"/> and transitions lifecycle state cleanly.
     /// </summary>
     /// <param name="cancellationToken">A token that cancels warm-up.</param>
     /// <returns>The updated <see cref="InferenceProviderStatus"/>.</returns>
     public async Task<InferenceProviderStatus> WarmUpAsync(CancellationToken cancellationToken = default)
     {
-        var settings = options.Value;
+        var settings = _optionsAccessor();
+        SyncEndpointChange(settings);
+
         if (!settings.SupportsModelWarmUp)
         {
             return SnapshotStatus();
         }
 
-        Transition(InferenceProviderState.Starting, "Connecting to configured inference endpoint.");
-        Transition(InferenceProviderState.LoadingModel, "Verifying model readiness on inference endpoint.");
+        if (string.IsNullOrWhiteSpace(settings.Endpoint))
+        {
+            return Transition(
+                InferenceProviderState.Unavailable,
+                "Remote inference endpoint is not configured.");
+        }
 
-        var baseUri = new Uri(EnsureTrailingSlash(settings.Endpoint!));
+        Transition(InferenceProviderState.Starting, "Connecting to configured remote inference endpoint.");
+        Transition(InferenceProviderState.LoadingModel, "Verifying model readiness on remote inference endpoint.");
+
+        var baseUri = new Uri(EnsureTrailingSlash(settings.Endpoint));
         var modelsUri = new Uri(baseUri, "v1/models");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, modelsUri);
         AttachOptionalApiKey(request, settings.ApiKey);
 
-        var client = httpClientFactory.CreateClient(HttpClientName);
+        var client = _httpClientFactory.CreateClient(HttpClientName);
+
+        using var healthTimeoutSource = new CancellationTokenSource(
+            TimeSpan.FromSeconds(Math.Clamp(settings.HealthCheckTimeoutSeconds, 1, 120)));
+        using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            healthTimeoutSource.Token);
 
         try
         {
             using var response = await client.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
+                linkedSource.Token);
 
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning(
+                var statusCode = (int)response.StatusCode;
+                _logger.LogWarning(
                     "Inference warm-up probe returned non-success status {StatusCode}.",
-                    (int)response.StatusCode);
+                    statusCode);
+
+                if (IsTerminatedOrUnavailableTunnelStatus(response.StatusCode))
+                {
+                    return Transition(
+                        InferenceProviderState.Unavailable,
+                        $"Remote inference endpoint returned HTTP {statusCode}. The temporary runtime session may have ended; start a new session manually and update Inference:Endpoint if needed.");
+                }
 
                 return Transition(
                     InferenceProviderState.Failed,
-                    $"Inference endpoint returned HTTP {(int)response.StatusCode} during warm-up.");
+                    $"Inference endpoint returned HTTP {statusCode} during warm-up.");
             }
 
             var (body, exceeded) = await ReadBoundedResponseAsync(
                 response,
                 settings.MaxResponseBytes,
-                cancellationToken);
+                linkedSource.Token);
 
             if (exceeded)
             {
@@ -125,15 +230,33 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
                     "Inference warm-up response exceeded configured size limit.");
             }
 
-            if (!IsValidModelsPayload(body))
+            var readiness = EvaluateModelsPayload(body);
+            if (readiness == ModelsPayloadState.Malformed)
             {
                 return Transition(
                     InferenceProviderState.Failed,
                     "Inference endpoint returned a malformed model readiness response.");
             }
 
-            logger.LogInformation("Inference provider warm-up succeeded for model {ModelId}.", settings.ModelId);
+            if (readiness == ModelsPayloadState.Empty)
+            {
+                return Transition(
+                    InferenceProviderState.Unavailable,
+                    "Remote inference endpoint responded, but no loaded models were reported as ready.");
+            }
+
+            _logger.LogInformation("Inference provider warm-up succeeded for model {ModelId}.", settings.ModelId);
             return Transition(InferenceProviderState.Ready, "Inference provider is ready.");
+        }
+        catch (OperationCanceledException) when (healthTimeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                "Inference readiness probe timed out after {TimeoutSeconds} second(s).",
+                settings.HealthCheckTimeoutSeconds);
+
+            return Transition(
+                InferenceProviderState.Failed,
+                $"Remote inference readiness check timed out after {settings.HealthCheckTimeoutSeconds} second(s).");
         }
         catch (OperationCanceledException)
         {
@@ -142,10 +265,10 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
         }
         catch (HttpRequestException)
         {
-            logger.LogWarning("Inference endpoint is currently unreachable during warm-up.");
+            _logger.LogWarning("Remote inference endpoint is currently unreachable during warm-up.");
             return Transition(
                 InferenceProviderState.Unavailable,
-                "Inference endpoint is currently unreachable.");
+                "Remote inference endpoint is unreachable or the temporary runtime session has ended. Start a new session manually and update Inference:Endpoint if needed.");
         }
     }
 
@@ -161,8 +284,18 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var settings = options.Value;
-        var baseUri = new Uri(EnsureTrailingSlash(settings.Endpoint!));
+        var settings = _optionsAccessor();
+        SyncEndpointChange(settings);
+
+        if (string.IsNullOrWhiteSpace(settings.Endpoint))
+        {
+            Transition(InferenceProviderState.Unavailable, "Remote inference endpoint is not configured.");
+            return StructuredGenerationResult.Failure(
+                InferenceErrorKind.Unavailable,
+                "Remote inference endpoint is not configured.");
+        }
+
+        var baseUri = new Uri(EnsureTrailingSlash(settings.Endpoint));
         var completionsUri = new Uri(baseUri, "v1/chat/completions");
 
         var payload = new
@@ -183,7 +316,7 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
         };
         AttachOptionalApiKey(httpRequest, settings.ApiKey);
 
-        var client = httpClientFactory.CreateClient(HttpClientName);
+        var client = _httpClientFactory.CreateClient(HttpClientName);
 
         try
         {
@@ -194,13 +327,25 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
 
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning(
+                var statusCode = (int)response.StatusCode;
+                _logger.LogWarning(
                     "Inference generation request failed with HTTP status {StatusCode}.",
-                    (int)response.StatusCode);
+                    statusCode);
+
+                if (IsTerminatedOrUnavailableTunnelStatus(response.StatusCode))
+                {
+                    Transition(
+                        InferenceProviderState.Unavailable,
+                        $"Remote inference endpoint returned HTTP {statusCode}. The temporary runtime session may have ended; start a new session manually and update Inference:Endpoint if needed.");
+
+                    return StructuredGenerationResult.Failure(
+                        InferenceErrorKind.Unavailable,
+                        $"Remote inference endpoint is unavailable (HTTP {statusCode}).");
+                }
 
                 return StructuredGenerationResult.Failure(
                     InferenceErrorKind.ProviderFailure,
-                    $"Inference provider returned HTTP {(int)response.StatusCode}.");
+                    $"Inference provider returned HTTP {statusCode}.");
             }
 
             var (responseText, exceeded) = await ReadBoundedResponseAsync(
@@ -231,8 +376,10 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
         }
         catch (HttpRequestException)
         {
-            logger.LogWarning("Inference endpoint could not be reached during generation.");
-            Transition(InferenceProviderState.Unavailable, "Inference endpoint is currently unreachable.");
+            _logger.LogWarning("Inference endpoint could not be reached during generation.");
+            Transition(
+                InferenceProviderState.Unavailable,
+                "Remote inference endpoint is unreachable or the temporary runtime session has ended. Start a new session manually and update Inference:Endpoint if needed.");
             return StructuredGenerationResult.Failure(
                 InferenceErrorKind.Unavailable,
                 "Inference endpoint is currently unreachable.");
@@ -245,12 +392,13 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
     /// <returns>The current <see cref="InferenceProviderStatus"/>.</returns>
     private InferenceProviderStatus SnapshotStatus()
     {
+        var settings = _optionsAccessor();
         lock (_stateLock)
         {
             return new InferenceProviderStatus(
                 ProviderName,
                 _state,
-                options.Value.ModelId,
+                settings.ModelId,
                 Capabilities,
                 _lastTransitionAtUtc,
                 _safeMessage);
@@ -265,20 +413,68 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
     /// <returns>The updated <see cref="InferenceProviderStatus"/>.</returns>
     private InferenceProviderStatus Transition(InferenceProviderState nextState, string? safeMessage)
     {
+        var settings = _optionsAccessor();
         lock (_stateLock)
         {
             _state = nextState;
-            _lastTransitionAtUtc = timeProvider.GetUtcNow();
+            _lastTransitionAtUtc = _timeProvider.GetUtcNow();
             _safeMessage = safeMessage;
 
             return new InferenceProviderStatus(
                 ProviderName,
                 _state,
-                options.Value.ModelId,
+                settings.ModelId,
                 Capabilities,
                 _lastTransitionAtUtc,
                 _safeMessage);
         }
+    }
+
+    /// <summary>
+    /// Detects when the configured endpoint has changed (for example after manually starting a new Colab session)
+    /// and resets stale availability state to <see cref="InferenceProviderState.Stopped"/>.
+    /// </summary>
+    /// <param name="settings">The latest inference options snapshot.</param>
+    private void SyncEndpointChange(InferenceOptions settings)
+    {
+        var currentEndpoint = NormalizeEndpoint(settings.Endpoint);
+        lock (_stateLock)
+        {
+            if (string.Equals(_lastObservedEndpoint, currentEndpoint, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _lastObservedEndpoint = currentEndpoint;
+            _state = string.IsNullOrWhiteSpace(currentEndpoint)
+                ? InferenceProviderState.Unavailable
+                : InferenceProviderState.Stopped;
+            _lastTransitionAtUtc = _timeProvider.GetUtcNow();
+            _safeMessage = string.IsNullOrWhiteSpace(currentEndpoint)
+                ? "Remote inference endpoint is not configured."
+                : "Remote inference endpoint configuration updated; warm-up required to verify readiness.";
+        }
+    }
+
+    /// <summary>
+    /// Determines whether an HTTP status code indicates a terminated temporary tunnel or unavailable backend runtime.
+    /// </summary>
+    /// <param name="statusCode">The HTTP status code returned by the endpoint or tunnel.</param>
+    /// <returns><see langword="true"/> when the status indicates an unavailable or terminated tunnel/runtime.</returns>
+    private static bool IsTerminatedOrUnavailableTunnelStatus(HttpStatusCode statusCode)
+    {
+        var code = (int)statusCode;
+        return statusCode is HttpStatusCode.ServiceUnavailable || code == 530;
+    }
+
+    /// <summary>
+    /// Normalizes an endpoint string for change comparison.
+    /// </summary>
+    /// <param name="endpoint">The raw endpoint string.</param>
+    /// <returns>The trimmed endpoint or <see langword="null"/> when empty.</returns>
+    private static string? NormalizeEndpoint(string? endpoint)
+    {
+        return string.IsNullOrWhiteSpace(endpoint) ? null : endpoint.Trim();
     }
 
     /// <summary>
@@ -337,28 +533,56 @@ internal sealed class OpenAiCompatibleHttpInferenceProvider(
     }
 
     /// <summary>
-    /// Validates that a <c>/v1/models</c> response body is a JSON object containing a <c>data</c> array.
+    /// Evaluates a <c>/v1/models</c> response body to distinguish ready models, empty model lists, and malformed JSON.
     /// </summary>
     /// <param name="json">The raw JSON response text.</param>
-    /// <returns><see langword="true"/> if valid; otherwise <see langword="false"/>.</returns>
-    private static bool IsValidModelsPayload(string json)
+    /// <returns>A <see cref="ModelsPayloadState"/> indicating whether at least one model is ready.</returns>
+    private static ModelsPayloadState EvaluateModelsPayload(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
-            return false;
+            return ModelsPayloadState.Malformed;
         }
 
         try
         {
             using var document = JsonDocument.Parse(json);
-            return document.RootElement.ValueKind == JsonValueKind.Object &&
-                   document.RootElement.TryGetProperty("data", out var data) &&
-                   data.ValueKind == JsonValueKind.Array;
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("data", out var data) ||
+                data.ValueKind != JsonValueKind.Array)
+            {
+                return ModelsPayloadState.Malformed;
+            }
+
+            return data.GetArrayLength() > 0
+                ? ModelsPayloadState.Ready
+                : ModelsPayloadState.Empty;
         }
         catch (JsonException)
         {
-            return false;
+            return ModelsPayloadState.Malformed;
         }
+    }
+
+    /// <summary>
+    /// Represents the validation outcome of an OpenAI-compatible <c>/v1/models</c> readiness payload.
+    /// </summary>
+    private enum ModelsPayloadState
+    {
+        /// <summary>
+        /// The payload was not valid JSON or lacked a <c>data</c> array.
+        /// </summary>
+        Malformed = 0,
+
+        /// <summary>
+        /// The payload was valid JSON, but reported zero loaded models.
+        /// </summary>
+        Empty = 1,
+
+        /// <summary>
+        /// The payload was valid JSON and reported at least one loaded model.
+        /// </summary>
+        Ready = 2
     }
 
     /// <summary>

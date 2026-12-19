@@ -24,10 +24,15 @@ public static class InfrastructureInferenceExtensions
         services.AddSingleton<IValidateOptions<InferenceOptions>, InferenceOptionsValidator>();
 
         services.AddHttpClient(OpenAiCompatibleHttpInferenceProvider.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
+            .ConfigurePrimaryHttpMessageHandler(static serviceProvider =>
             {
-                AllowAutoRedirect = false,
-                UseCookies = false
+                var options = serviceProvider.GetRequiredService<IOptions<InferenceOptions>>().Value;
+                return new SocketsHttpHandler
+                {
+                    AllowAutoRedirect = false,
+                    UseCookies = false,
+                    ConnectTimeout = TimeSpan.FromSeconds(Math.Clamp(options.ConnectionTimeoutSeconds, 1, 120))
+                };
             });
 
         services.AddSingleton<IInferenceProvider>(static serviceProvider =>
@@ -39,7 +44,7 @@ public static class InfrastructureInferenceExtensions
             {
                 return new OpenAiCompatibleHttpInferenceProvider(
                     serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                    options,
+                    serviceProvider.GetRequiredService<IOptionsMonitor<InferenceOptions>>(),
                     serviceProvider.GetRequiredService<TimeProvider>(),
                     serviceProvider.GetRequiredService<ILogger<OpenAiCompatibleHttpInferenceProvider>>());
             }

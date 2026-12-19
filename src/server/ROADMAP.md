@@ -69,16 +69,16 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Goal:** Allow an already-running personal Colab notebook to serve as an experimental GGUF inference target, without making it a production availability guarantee.
 
-- [ ] Document a manual Colab notebook setup that downloads/locates a GGUF model and starts an OpenAI-compatible `llama.cpp` HTTP endpoint while the runtime is active.
-- [ ] Configure the server's HTTP inference adapter through environment/configuration; do not place notebook URLs or credentials in source code.
-- [ ] Implement `POST` warm-up behavior that requests model initialization from an available provider and returns promptly with an accepted/in-progress state.
-- [ ] Implement status retrieval so the client can observe provider/model readiness.
-- [ ] Make warm-up idempotent and safe under concurrent requests; repeated requests must not create duplicate model loads.
-- [ ] Return `Unavailable` (or equivalent) when the Colab endpoint cannot be reached or the runtime has ended.
-- [ ] Document that a terminated personal Colab runtime cannot be started or awakened through a supported external API; a user must reconnect it through the supported interactive Colab experience.
-- [ ] Ensure warm-up is not a keep-alive mechanism: no periodic pings, heartbeat, scheduled traffic, or attempts to prevent runtime suspension.
-- [ ] Document ephemeral runtime memory/filesystem and explicit model download/cache behavior.
-- [ ] Add tests for ready, loading, unavailable/terminated runtime, timeout, cancellation, provider failure, duplicate calls, and concurrency using fakes.
+- [x] Document a manual Colab notebook setup that downloads/locates a GGUF model and starts an OpenAI-compatible `llama.cpp` HTTP endpoint while the runtime is active.
+- [x] Configure the server's HTTP inference adapter through environment/configuration; do not place notebook URLs or credentials in source code.
+- [x] Implement `POST` warm-up behavior that requests model initialization from an available provider and returns promptly with an accepted/in-progress state.
+- [x] Implement status retrieval so the client can observe provider/model readiness.
+- [x] Make warm-up idempotent and safe under concurrent requests; repeated requests must not create duplicate model loads.
+- [x] Return `Unavailable` (or equivalent) when the Colab endpoint cannot be reached or the runtime has ended.
+- [x] Document that a terminated personal Colab runtime cannot be started or awakened through a supported external API; a user must reconnect it through the supported interactive Colab experience.
+- [x] Ensure warm-up is not a keep-alive mechanism: no periodic pings, heartbeat, scheduled traffic, or attempts to prevent runtime suspension.
+- [x] Document ephemeral runtime memory/filesystem and explicit model download/cache behavior.
+- [x] Add tests for ready, loading, unavailable/terminated runtime, timeout, cancellation, provider failure, duplicate calls, and concurrency using fakes.
 
 **Scope boundary:** Colab is optional and experimental. Do not automate notebook/browser login, bypass session limits, or make Colab a required production dependency. Do not assume Colab Enterprise is included in the personal Colab free tier.
 

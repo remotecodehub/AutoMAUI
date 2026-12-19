@@ -55,9 +55,19 @@ internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOpti
         {
             errors.Add("Inference:Endpoint must be a valid absolute HTTP or HTTPS URI when OpenAiCompatibleHttp provider is enabled.");
         }
-        else if (!string.IsNullOrEmpty(endpointUri.UserInfo))
+        else
         {
-            errors.Add("Inference:Endpoint must not embed credentials in the URI; use Inference:ApiKey via configuration or secrets.");
+            if (!string.IsNullOrEmpty(endpointUri.UserInfo))
+            {
+                errors.Add("Inference:Endpoint must not embed credentials in the URI; use Inference:ApiKey via configuration or secrets.");
+            }
+
+            if (options.RequireHttpsForRemoteEndpoints &&
+                !endpointUri.IsLoopback &&
+                !string.Equals(endpointUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add("Inference:Endpoint must use HTTPS for non-loopback remote endpoints (such as public Colab tunnels).");
+            }
         }
 
         if (string.IsNullOrWhiteSpace(options.ModelId))

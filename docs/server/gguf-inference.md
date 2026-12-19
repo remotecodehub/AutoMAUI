@@ -131,7 +131,7 @@ dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj `
   --logger "console;verbosity=detailed"
 ```
 
-To test against an external OpenAI-compatible `llama.cpp` server instead, set `Inference:Provider = "OpenAiCompatibleHttp"`, `Inference:Endpoint`, and `Inference:ModelId`.
+To test against an external OpenAI-compatible `llama.cpp` server (or an optional Google Colab session—see [colab-inference.md](colab-inference.md)) instead, set `Inference:Provider = "OpenAiCompatibleHttp"`, `Inference:Endpoint`, and `Inference:ModelId`.
 
 ## 5. GPU Diagnostics and Troubleshooting
 
