@@ -1,0 +1,41 @@
+<MudStack Row="true"
+          AlignItems="AlignItems.Center"
+          Justify="Justify.SpaceBetween"
+          Wrap="Wrap.Wrap"
+          Spacing="2"
+          Class="mb-6">
+    <MudStack Spacing="1">
+        <MudText Typo="Typo.h4" HtmlTag="h1">@Title</MudText>
+        @if (!string.IsNullOrWhiteSpace(Subtitle))
+        {
+            <MudText Typo="Typo.body1" Color="Color.Secondary">@Subtitle</MudText>
+        }
+    </MudStack>
+
+    @if (Actions is not null)
+    {
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            @Actions
+        </MudStack>
+    }
+</MudStack>
+
+@code {
+    /// <summary>
+    /// Gets or sets the main heading text rendered as an <c>h1</c> element.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets an optional descriptive subtitle displayed below the title.
+    /// </summary>
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    /// <summary>
+    /// Gets or sets optional action content aligned to the trailing edge of the header.
+    /// </summary>
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+}

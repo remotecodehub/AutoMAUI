@@ -1,23 +1,173 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IThemeStateService ThemeState
 
-<div class="page">
-    <div class="sidebar">
+<MudThemeProvider @ref="_themeProvider"
+                  Theme="_theme"
+                  IsDarkMode="ThemeState.IsDarkMode"
+                  IsDarkModeChanged="OnDarkModeChanged" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Dense="false">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                       Color="Color.Inherit"
+                       Edge="Edge.Start"
+                       aria-label="Toggle navigation menu"
+                       OnClick="ToggleDrawer" />
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="ml-1">
+            <MudIcon Icon="@Icons.Material.Filled.AutoAwesome" Color="Color.Primary" aria-hidden="true" />
+            <MudText Typo="Typo.h6" Class="d-none d-sm-block">@AppOptions.ApplicationName</MudText>
+            <MudText Typo="Typo.subtitle1" Class="d-block d-sm-none">@AppOptions.ApplicationName</MudText>
+        </MudStack>
+
+        <MudSpacer />
+
+        <MudChip T="string"
+                 Size="Size.Small"
+                 Variant="Variant.Outlined"
+                 Color="Color.Primary"
+                 Class="d-none d-sm-inline-flex mr-2">
+            @AppOptions.HostName
+        </MudChip>
+
+        <MudTooltip Text="@ThemeToggleLabel">
+            <MudIconButton Icon="@ThemeToggleIcon"
+                           Color="Color.Inherit"
+                           aria-label="@ThemeToggleLabel"
+                           data-testid="theme-toggle-button"
+                           OnClick="ToggleTheme" />
+        </MudTooltip>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen"
+               Variant="DrawerVariant.Responsive"
+               Breakpoint="Breakpoint.Md"
+               ClipMode="DrawerClipMode.Always"
+               Elevation="1">
         <NavMenu />
-    </div>
+    </MudDrawer>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="py-6 px-4 px-sm-6">
+            <ErrorBoundary @ref="_errorBoundary">
+                <ChildContent>
+                    @Body
+                </ChildContent>
+                <ErrorContent>
+                    <ErrorState Title="An unexpected interface error occurred"
+                                Message="The current view could not be rendered. You can retry loading this view."
+                                RetryLabel="Recover view"
+                                OnRetry="RecoverErrorBoundary" />
+                </ErrorContent>
+            </ErrorBoundary>
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+@code {
+    /// <summary>
+    /// The shared AutoMAUI MudBlazor theme instance.
+    /// </summary>
+    private readonly MudTheme _theme = AutoMauiTheme.Create();
 
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
-</div>
+    /// <summary>
+    /// Reference to the active <see cref="MudThemeProvider"/> for system dark mode detection.
+    /// </summary>
+    private MudThemeProvider? _themeProvider;
+
+    /// <summary>
+    /// Reference to the root <see cref="ErrorBoundary"/> wrapping page content.
+    /// </summary>
+    private ErrorBoundary? _errorBoundary;
+
+    /// <summary>
+    /// Tracks whether the responsive navigation drawer is open.
+    /// </summary>
+    private bool _drawerOpen = true;
+
+    /// <summary>
+    /// Gets the accessible label for the light/dark theme toggle action.
+    /// </summary>
+    private string ThemeToggleLabel => ThemeState.IsDarkMode
+        ? "Switch to light theme"
+        : "Switch to dark theme";
+
+    /// <summary>
+    /// Gets the Material icon corresponding to the opposite theme mode.
+    /// </summary>
+    private string ThemeToggleIcon => ThemeState.IsDarkMode
+        ? Icons.Material.Filled.LightMode
+        : Icons.Material.Filled.DarkMode;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        ThemeState.Changed += HandleThemeStateChanged;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _themeProvider is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var prefersDark = await _themeProvider.GetSystemDarkModeAsync();
+            ThemeState.SetDarkMode(prefersDark);
+        }
+        catch (JSException)
+        {
+            // Ignore when JS interop is unavailable (for example, during offline component tests).
+        }
+        catch (InvalidOperationException)
+        {
+            // Ignore when JS runtime is not active in the current host context.
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        _errorBoundary?.Recover();
+    }
+
+    /// <summary>
+    /// Toggles the responsive navigation drawer state.
+    /// </summary>
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    /// <summary>
+    /// Toggles between light and dark themes via <see cref="IThemeStateService"/>.
+    /// </summary>
+    private void ToggleTheme() => ThemeState.ToggleDarkMode();
+
+    /// <summary>
+    /// Synchronizes theme changes reported by <see cref="MudThemeProvider"/>.
+    /// </summary>
+    /// <param name="isDarkMode">The updated dark mode state.</param>
+    private void OnDarkModeChanged(bool isDarkMode) => ThemeState.SetDarkMode(isDarkMode);
+
+    /// <summary>
+    /// Recovers the root <see cref="ErrorBoundary"/> when the user requests a retry.
+    /// </summary>
+    private void RecoverErrorBoundary() => _errorBoundary?.Recover();
+
+    /// <summary>
+    /// Triggers a re-render when <see cref="IThemeStateService.Changed"/> fires.
+    /// </summary>
+    private void HandleThemeStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        ThemeState.Changed -= HandleThemeStateChanged;
+    }
+}

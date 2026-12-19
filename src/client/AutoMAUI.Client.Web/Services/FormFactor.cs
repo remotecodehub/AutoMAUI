@@ -2,15 +2,14 @@ using AutoMAUI.Client.Shared.Services;
 
 namespace AutoMAUI.Client.Web.Services;
 
-public class FormFactor : IFormFactor
+/// <summary>
+/// Provides browser-based form factor and runtime platform details for the WebAssembly host.
+/// </summary>
+public sealed class FormFactor : IFormFactor
 {
-    public string GetFormFactor()
-    {
-        return "Web";
-    }
+    /// <inheritdoc />
+    public string GetFormFactor() => "Web";
 
-    public string GetPlatform()
-    {
-        return Environment.OSVersion.ToString();
-    }
+    /// <inheritdoc />
+    public string GetPlatform() => "Browser (WebAssembly)";
 }

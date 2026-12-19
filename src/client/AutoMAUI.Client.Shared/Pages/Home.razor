@@ -1,14 +1,107 @@
 ﻿@page "/"
-@using AutoMAUI.Client.Shared.Services
+@implements IDisposable
+@inject ClientAppOptions AppOptions
 @inject IFormFactor FormFactor
+@inject IThemeStateService ThemeState
 
-<PageTitle>Home</PageTitle>
+<PageTitle>@AppOptions.ApplicationName — Overview</PageTitle>
 
-<h1>Hello, world!</h1>
+<PageHeader Title="@AppOptions.ApplicationName"
+            Subtitle="@AppOptions.ApplicationSubtitle">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Info"
+                   Href="/about">
+            Architecture &amp; Host
+        </MudButton>
+    </Actions>
+</PageHeader>
 
-Welcome to your new app running on <em>@factor</em> using <em>@platform</em>.
+<MudGrid Spacing="3" Class="mb-6">
+    <MudItem xs="12" sm="6" md="4">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Devices" Color="Color.Primary" aria-hidden="true" />
+                    <MudText Typo="Typo.subtitle1">Client Host</MudText>
+                </MudStack>
+                <MudText Typo="Typo.h6" data-testid="host-name">@AppOptions.HostName</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Form factor: @FormFactor.GetFormFactor()
+                </MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="4">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Memory" Color="Color.Secondary" aria-hidden="true" />
+                    <MudText Typo="Typo.subtitle1">Runtime Platform</MudText>
+                </MudStack>
+                <MudText Typo="Typo.h6" data-testid="platform-name">@FormFactor.GetPlatform()</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Shared Razor UI rendered without host duplication
+                </MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="12" md="4">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Palette" Color="Color.Tertiary" aria-hidden="true" />
+                    <MudText Typo="Typo.subtitle1">Appearance</MudText>
+                </MudStack>
+                <MudText Typo="Typo.h6" data-testid="theme-mode">
+                    @(ThemeState.IsDarkMode ? "Dark theme" : "Light theme")
+                </MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    MudBlazor responsive shell with light and dark palettes
+                </MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+<MudPaper Outlined="true" Class="pa-6">
+    <MudStack Spacing="3">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.Layers" Color="Color.Primary" aria-hidden="true" />
+            <MudText Typo="Typo.h6">Stage 01: Application Foundation</MudText>
+        </MudStack>
+
+        <MudText Typo="Typo.body1">
+            This client shell establishes the shared presentation layer for AutoMAUI across native .NET MAUI
+            desktop/mobile targets and the standalone Blazor WebAssembly host.
+        </MudText>
+
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            Server API connectivity, inference warm-up, workflow library management, conversational workflow
+            generation, approval, and execution monitoring are intentionally out of scope for Stage 01 and will be
+            added in subsequent stages.
+        </MudAlert>
+    </MudStack>
+</MudPaper>
 
 @code {
-    private string factor => FormFactor.GetFormFactor();
-    private string platform => FormFactor.GetPlatform();
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        ThemeState.Changed += HandleThemeChanged;
+    }
+
+    /// <summary>
+    /// Refreshes the overview appearance card when the active theme changes.
+    /// </summary>
+    private void HandleThemeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        ThemeState.Changed -= HandleThemeChanged;
+    }
 }

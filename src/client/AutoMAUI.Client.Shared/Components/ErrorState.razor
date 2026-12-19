@@ -1,0 +1,52 @@
+<MudAlert Severity="Severity.Error"
+          Variant="Variant.Outlined"
+          Dense="false"
+          Class="my-2"
+          role="alert"
+          data-testid="error-state">
+    <MudStack Spacing="2">
+        <MudText Typo="Typo.subtitle1">@Title</MudText>
+        @if (!string.IsNullOrWhiteSpace(Message))
+        {
+            <MudText Typo="Typo.body2">@Message</MudText>
+        }
+        @if (OnRetry.HasDelegate)
+        {
+            <div>
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           OnClick="OnRetry">
+                    @RetryLabel
+                </MudButton>
+            </div>
+        }
+    </MudStack>
+</MudAlert>
+
+@code {
+    /// <summary>
+    /// Gets or sets the error summary heading.
+    /// </summary>
+    [Parameter]
+    public string Title { get; set; } = "Something went wrong";
+
+    /// <summary>
+    /// Gets or sets a safe, user-facing error description.
+    /// </summary>
+    [Parameter]
+    public string? Message { get; set; }
+
+    /// <summary>
+    /// Gets or sets the label for the optional retry action button.
+    /// </summary>
+    [Parameter]
+    public string RetryLabel { get; set; } = "Try again";
+
+    /// <summary>
+    /// Gets or sets the callback invoked when the user activates the retry button.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnRetry { get; set; }
+}

@@ -2,6 +2,7 @@
   <Folder Name="/src/" />
   <Folder Name="/src/client/">
     <Project Path="src/client/AutoMAUI.Client.Shared/AutoMAUI.Client.Shared.csproj" />
+    <Project Path="src/client/AutoMAUI.Client.Web/AutoMAUI.Client.Web.csproj" />
     <Project Path="src/client/AutoMAUI.Client/AutoMAUI.Client.csproj" />
   </Folder>
   <Folder Name="/src/server/">
@@ -12,6 +13,9 @@
     <Project Path="src/server/AutoMAUI.Server/AutoMAUI.Server.csproj" />
   </Folder>
   <Folder Name="/tests/" />
+  <Folder Name="/tests/client/">
+    <Project Path="tests/client/AutoMAUI.Client.Tests/AutoMAUI.Client.Tests.csproj" />
+  </Folder>
   <Folder Name="/tests/server/">
     <Project Path="tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj" />
   </Folder>

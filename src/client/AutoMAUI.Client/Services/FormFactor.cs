@@ -2,15 +2,14 @@ using AutoMAUI.Client.Shared.Services;
 
 namespace AutoMAUI.Client.Services;
 
-public class FormFactor : IFormFactor
+/// <summary>
+/// Provides native .NET MAUI device form factor and platform details for <see cref="IFormFactor"/>.
+/// </summary>
+public sealed class FormFactor : IFormFactor
 {
-    public string GetFormFactor()
-    {
-        return DeviceInfo.Idiom.ToString();
-    }
+    /// <inheritdoc />
+    public string GetFormFactor() => DeviceInfo.Idiom.ToString();
 
-    public string GetPlatform()
-    {
-        return DeviceInfo.Platform.ToString() + " - " + DeviceInfo.VersionString;
-    }
+    /// <inheritdoc />
+    public string GetPlatform() => $"{DeviceInfo.Platform} {DeviceInfo.VersionString}";
 }

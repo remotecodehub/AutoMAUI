@@ -1,0 +1,70 @@
+@page "/about"
+@inject ClientAppOptions AppOptions
+@inject IFormFactor FormFactor
+
+<PageTitle>@AppOptions.ApplicationName — About</PageTitle>
+
+<PageHeader Title="About AutoMAUI"
+            Subtitle="Shared client architecture and UI foundation" />
+
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="6">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardHeader>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Host Architecture</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudList T="string" Dense="true">
+                    <MudListItem Icon="@Icons.Material.Filled.PhoneAndroid" IconColor="Color.Primary">
+                        <MudText Typo="Typo.subtitle2">AutoMAUI.Client</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            .NET MAUI Blazor Hybrid host for Android, iOS, Mac Catalyst, and Windows.
+                        </MudText>
+                    </MudListItem>
+                    <MudListItem Icon="@Icons.Material.Filled.Web" IconColor="Color.Secondary">
+                        <MudText Typo="Typo.subtitle2">AutoMAUI.Client.Web</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Standalone Blazor WebAssembly host running the same shared UI in the browser.
+                        </MudText>
+                    </MudListItem>
+                    <MudListItem Icon="@Icons.Material.Filled.Widgets" IconColor="Color.Tertiary">
+                        <MudText Typo="Typo.subtitle2">AutoMAUI.Client.Shared</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Single source of truth for pages, layouts, MudBlazor theming, and presentation components.
+                        </MudText>
+                    </MudListItem>
+                </MudList>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardHeader>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Active Session</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudStack Spacing="2">
+                    <MudText Typo="Typo.body2">
+                        <strong>Host:</strong> @AppOptions.HostName
+                    </MudText>
+                    <MudText Typo="Typo.body2">
+                        <strong>Form factor:</strong> @FormFactor.GetFormFactor()
+                    </MudText>
+                    <MudText Typo="Typo.body2">
+                        <strong>Platform:</strong> @FormFactor.GetPlatform()
+                    </MudText>
+                    <MudDivider Class="my-2" />
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        No backend connection is configured in Stage 01. All screens operate offline with shared
+                        MudBlazor components and host-provided services.
+                    </MudText>
+                </MudStack>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>

@@ -1,32 +1,32 @@
-﻿<script type="module" src="_content/AutoMAUI.Client.Shared/Layout/NavMenu.razor.js"></script>
+﻿@inject INavigationCatalog NavigationCatalog
+@inject ClientAppOptions AppOptions
 
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">AutoMAUI.Client</a>
+<MudStack Justify="Justify.SpaceBetween" Style="height: 100%;" Class="pa-3">
+    <div>
+        <MudText Typo="Typo.overline" Color="Color.Secondary" Class="px-3 mb-2 d-block">
+            Navigation
+        </MudText>
+
+        <MudNavMenu Rounded="true" Margin="Margin.Dense" Color="Color.Primary">
+            @foreach (var item in NavigationCatalog.PrimaryItems)
+            {
+                <MudNavLink Href="@item.Href"
+                            Match="@item.Match"
+                            Icon="@item.Icon"
+                            aria-label="@(item.Description ?? item.Title)">
+                    @item.Title
+                </MudNavLink>
+            }
+        </MudNavMenu>
     </div>
-</div>
 
-<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
-
-<div id="nav-scrollable" class="nav-scrollable">
-    <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="counter">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Counter
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="weather">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
-            </NavLink>
-        </div>
-    </nav>
-</div>
-
+    <div class="px-3 pt-4">
+        <MudDivider Class="mb-3" />
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+            @AppOptions.ApplicationName Client
+        </MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+            Stage 01 — Application Foundation
+        </MudText>
+    </div>
+</MudStack>

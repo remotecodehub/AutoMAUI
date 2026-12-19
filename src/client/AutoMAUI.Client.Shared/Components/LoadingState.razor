@@ -1,0 +1,38 @@
+<MudPaper Outlined="true" Class="pa-6" role="status" aria-live="polite" data-testid="loading-state">
+    <MudStack AlignItems="AlignItems.Center" Spacing="3">
+        <MudProgressCircular Color="Color.Primary" Indeterminate="true" Size="Size.Medium" />
+        <MudText Typo="Typo.subtitle1">@Title</MudText>
+        @if (!string.IsNullOrWhiteSpace(Description))
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Align="Align.Center">@Description</MudText>
+        }
+        @if (ShowSkeleton)
+        {
+            <MudStack Spacing="2" Class="mt-2" Style="width: 100%; max-width: 420px;">
+                <MudSkeleton Height="20px" Width="100%" />
+                <MudSkeleton Height="20px" Width="82%" />
+                <MudSkeleton Height="20px" Width="64%" />
+            </MudStack>
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    /// <summary>
+    /// Gets or sets the loading status heading.
+    /// </summary>
+    [Parameter]
+    public string Title { get; set; } = "Loading...";
+
+    /// <summary>
+    /// Gets or sets optional supplementary context for the in-progress operation.
+    /// </summary>
+    [Parameter]
+    public string? Description { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether placeholder skeleton bars are displayed.
+    /// </summary>
+    [Parameter]
+    public bool ShowSkeleton { get; set; }
+}

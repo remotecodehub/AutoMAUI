@@ -1,12 +1,23 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using AutoMAUI.Client.Services;
+using AutoMAUI.Client.Shared.DependencyInjection;
 using AutoMAUI.Client.Shared.Services;
-using AutoMAUI.Client.Services;
-using MudBlazor.Services;
-   
+using Microsoft.Extensions.Logging;
+#if DEBUG
+using Microsoft.Maui.DevFlow.Agent;
+using Microsoft.Maui.DevFlow.Blazor;
+#endif
+
 namespace AutoMAUI.Client;
 
+/// <summary>
+/// Configures and builds the .NET MAUI Blazor Hybrid host application.
+/// </summary>
 public static class MauiProgram
 {
+    /// <summary>
+    /// Creates and configures the <see cref="MauiApp"/> instance with shared Blazor UI and platform services.
+    /// </summary>
+    /// <returns>The configured <see cref="MauiApp"/>.</returns>
     public static MauiApp CreateMauiApp()
     {
         var builder = MauiApp.CreateBuilder();
@@ -17,21 +28,19 @@ public static class MauiProgram
                 fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
             });
 
-        // Add device-specific services used by the AutoMAUI.Client.Shared project
         builder.Services.AddSingleton<IFormFactor, FormFactor>();
-
-        builder.Services.AddMudServices(config =>
+        builder.Services.AddAutoMauiClientShared(options =>
         {
-            config.SnackbarConfiguration.PositionClass = MudBlazor.Defaults.Classes.Position.BottomRight;
-            config.SnackbarConfiguration.HideTransitionDuration = 100;
-            config.SnackbarConfiguration.ShowTransitionDuration = 100;
-            config.SnackbarConfiguration.VisibleStateDuration = 3000;
-            config.SnackbarConfiguration.ShowCloseIcon = true;
+            options.HostName = "MAUI Hybrid";
         });
+
         builder.Services.AddMauiBlazorWebView();
+
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();
         builder.Logging.AddDebug();
+        builder.AddMauiDevFlowAgent();
+        builder.AddMauiBlazorDevFlowTools();
 #endif
 
         return builder.Build();

@@ -5,12 +5,12 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 ## Stage 01 — Client foundation and shared UI
 **Goal:** Establish the MAUI and Web hosts over the shared Razor UI.
 
-- [ ] Validate .NET 11 solution and the three existing client projects.
-- [ ] Configure MudBlazor `9.16.0`, theme, layout, navigation, and responsive shell.
-- [ ] Remove template/demo content not needed by the product.
-- [ ] Apply MAUI DevFlow onboarding, architecture, project-structure, current-API, and accessibility guidance.
-- [ ] Establish approved client test scaffolding (Android MAUI test template and Windows Appium).
-- [ ] Verify only the permitted client project references exist.
+- [x] Validate .NET 11 solution and the three existing client projects.
+- [x] Configure MudBlazor `9.16.0`, theme, layout, navigation, and responsive shell.
+- [x] Remove template/demo content not needed by the product.
+- [x] Apply MAUI DevFlow onboarding, architecture, project-structure, current-API, and accessibility guidance.
+- [~] Establish approved client test scaffolding (Android MAUI test template and Windows Appium). Offline unit/component tests are in place under `tests/client/AutoMAUI.Client.Tests`; Android device-test template and Windows Appium UI automation remain pending.
+- [x] Verify only the permitted client project references exist.
 
 **Scope boundary:** No additional production projects; no server project references; no feature-specific backend assumptions.
 
