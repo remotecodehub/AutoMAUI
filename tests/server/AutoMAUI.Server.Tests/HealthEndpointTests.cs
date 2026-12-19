@@ -86,4 +86,59 @@ public sealed class HealthEndpointTests
         var hostOptions = factory.Services.GetRequiredService<IOptions<HostOptions>>().Value;
         Assert.Equal(TimeSpan.FromSeconds(12), hostOptions.ShutdownTimeout);
     }
+
+    /// <summary>
+    /// Ensures the readiness endpoint exposes individually identifiable granular checks
+    /// for host readiness, server configuration, inference provider, and model availability.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test execution.</returns>
+    [Fact]
+    public async Task ReadinessEndpoint_ReportsGranularIdentifiableChecksAndDistinguishesStates()
+    {
+        var tempModelsDir = Path.Combine(Path.GetTempPath(), $"automaui-health-models-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempModelsDir);
+        try
+        {
+            var overrides = new Dictionary<string, string?>
+            {
+                ["ModelStorage:ModelsDirectory"] = tempModelsDir,
+                ["ModelStorage:RepositoryId"] = "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+                ["ModelStorage:Filename"] = "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+                ["ModelStorage:MinimumValidFileSizeBytes"] = "64"
+            };
+
+            await using var factory = new TestServerFactory("Production", overrides);
+            using var client = factory.CreateClient();
+
+            // Initially model is configured but not yet downloaded locally -> state "configured", overall Degraded (HTTP 200).
+            using var configuredResp = await client.GetAsync("/health/ready");
+            Assert.Equal(HttpStatusCode.OK, configuredResp.StatusCode);
+
+            using var configuredDoc = JsonDocument.Parse(await configuredResp.Content.ReadAsStringAsync());
+            var checks = configuredDoc.RootElement.GetProperty("checks");
+
+            Assert.Equal("ready", checks.GetProperty("readiness").GetProperty("state").GetString());
+            Assert.Equal("ready", checks.GetProperty("server_configuration").GetProperty("state").GetString());
+            Assert.Equal("unconfigured", checks.GetProperty("inference_provider").GetProperty("state").GetString());
+            Assert.Equal("configured", checks.GetProperty("model_availability").GetProperty("state").GetString());
+
+            // Once a valid model file exists in ModelsDirectory, model_availability transitions to "ready" and overall Healthy.
+            var modelFile = Path.Combine(tempModelsDir, "qwen2.5-1.5b-instruct-q4_k_m.gguf");
+            await File.WriteAllBytesAsync(modelFile, new byte[128]);
+
+            using var readyResp = await client.GetAsync("/health/ready");
+            Assert.Equal(HttpStatusCode.OK, readyResp.StatusCode);
+
+            using var readyDoc = JsonDocument.Parse(await readyResp.Content.ReadAsStringAsync());
+            Assert.Equal("Healthy", readyDoc.RootElement.GetProperty("status").GetString());
+            Assert.Equal("ready", readyDoc.RootElement.GetProperty("checks").GetProperty("model_availability").GetProperty("state").GetString());
+        }
+        finally
+        {
+            if (Directory.Exists(tempModelsDir))
+            {
+                Directory.Delete(tempModelsDir, recursive: true);
+            }
+        }
+    }
 }

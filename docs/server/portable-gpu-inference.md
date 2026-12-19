@@ -13,38 +13,45 @@ AutoMAUI separates four distinct concerns across the existing five-project Serve
 
 ## 2. Portable Multi-Role Docker Image
 
-Location: `docker/Dockerfile` (with `.dockerignore`, `docker/entrypoint.sh`, `docker/download-model.sh`, `docker/healthcheck.sh`, `docker/docker-compose.yml`).
+Location: `docker/Dockerfile` (with `.dockerignore`, `docker/entrypoint.sh`, `docker/docker-compose.yml`).
 
-- **Multi-stage build**:
-  - `server-build`: Publishes `AutoMAUI.Server` (.NET 11).
-  - `llama-build`: Compiles `llama.cpp` (`llama-server`, CUDA-enabled via `ENABLE_CUDA=1`) and downloads official `cloudflared`.
-  - `runtime`: Combines .NET 11 ASP.NET Core runtime, `AutoMAUI.Server`, `llama-server`, `cloudflared`, and runtime scripts.
+- **Multi-stage build (`linux/amd64`)**:
+  - `server-build`: Publishes `AutoMAUI.Server` (.NET 11, aligned with `global.json` SDK `11.0.101`).
+  - `dotnet-runtime`: Supplies the .NET 11 ASP.NET Core runtime (`mcr.microsoft.com/dotnet/aspnet:11.0.1`) without shipping the SDK.
+  - `binary-fetch`: Downloads pinned official `ggml-org/llama.cpp` precompiled CUDA 12.8 and Vulkan `llama-server` bundles plus official `cloudflared` (no C++/CUDA source compilation).
+  - `runtime`: Combines `nvidia/cuda:12.8.1-runtime-ubuntu24.04`, .NET 11 ASP.NET Core runtime, `AutoMAUI.Server`, co-located `/app/llama/cuda/` and `/app/llama/vulkan/` binaries/plugins, Vulkan runtime libraries, `cloudflared`, and `entrypoint.sh`.
 - **No weights or secrets in layers**: `.dockerignore` excludes `*.gguf`, `.env`, and `*.db`.
 - **Two roles via `AUTOMAI_CONTAINER_ROLE`**:
-  - `api`: Runs `AutoMAUI.Server` without requiring a GPU (`HEALTHCHECK` -> `/health/ready`).
-  - `inference`: Validates NVIDIA GPU (`nvidia-smi`; explicit opt-in CPU fallback via `AUTOMAI_ALLOW_CPU_FALLBACK=true`), downloads/verifies GGUF via `download-model.sh`, starts `llama-server` with `LLAMA_API_KEY` env auth, optionally starts `cloudflared`, and exposes `/v1/models` + `/v1/chat/completions`.
+  - `api`: Runs `AutoMAUI.Server` without requiring a GPU (`HEALTHCHECK` probes native ASP.NET Core `/health/ready`).
+  - `inference`: Selects the inference backend once at startup via `AUTOMAI_INFERENCE_BACKEND=cuda|vulkan` (or `--backend cuda|vulkan`, defaulting to `cuda`), validates GPU availability, resolves a provisioned local GGUF model (or delegates download via `AUTOMAI_API_URL` to `/api/v1/models/download`), starts `llama-server` with `LLAMA_API_KEY` env auth, optionally starts `cloudflared`, and exposes `/v1/models` + `/v1/chat/completions`.
 
 ### Build & Run Examples
 
 ```bash
-# Build portable image (NVIDIA CUDA enabled)
-docker build -f docker/Dockerfile -t automaui-inference:latest .
+# Build portable image (linux/amd64)
+docker build --platform linux/amd64 -f docker/Dockerfile -t automaui-inference:latest .
 
-# Run API role (CPU-only)
+# Run API role directly without Docker (Scalar enabled explicitly in Production)
+AUTOMAI_SCALAR_ENABLED=true ASPNETCORE_ENVIRONMENT=Production \
+  dotnet run --project src/server/AutoMAUI.Server --urls "http://0.0.0.0:5055"
+
+# Run API role in Docker (CPU-only; Scalar disabled by default in Production, opt-in via AUTOMAI_SCALAR_ENABLED=true)
 docker run -d --name automaui-api -p 5055:8080 \
+  -v automaui-models:/models \
   -e AUTOMAI_CONTAINER_ROLE=api \
+  -e AUTOMAI_SCALAR_ENABLED=false \
   -e RUNPOD_API_KEY="<your-runpod-key>" \
   -e HF_TOKEN="<your-hf-token>" \
   -e AUTOMAI_INFERENCE_API_KEY="<your-inference-key>" \
   automaui-inference:latest
 
-# Run Inference role (NVIDIA GPU + Quick Tunnel)
+# Run Inference role (NVIDIA GPU, default CUDA backend + Quick Tunnel)
 docker run -d --gpus all --name automaui-gpu -p 8080:8080 \
   -v automaui-models:/models \
   -e AUTOMAI_CONTAINER_ROLE=inference \
-  -e HF_REPO_ID="Qwen/Qwen2.5-1.5B-Instruct-GGUF" \
+  -e AUTOMAI_INFERENCE_BACKEND=cuda \
+  -e AUTOMAI_API_URL="http://automaui-api:8080" \
   -e HF_FILENAME="qwen2.5-1.5b-instruct-q4_k_m.gguf" \
-  -e HF_TOKEN="<your-hf-token>" \
   -e AUTOMAI_INFERENCE_API_KEY="<your-inference-key>" \
   -e AUTOMAI_TUNNEL_MODE=quick \
   automaui-inference:latest
@@ -54,9 +61,12 @@ docker run -d --gpus all --name automaui-gpu -p 8080:8080 \
 
 All secrets are injected via environment variables or provider secret managers — never via CLI arguments, Dockerfile `ARG`/`ENV`, logs, or SQLite records:
 
-- **Runtime**: `AUTOMAI_CONTAINER_ROLE` (`api|inference`), `AUTOMAI_SERVER_HOST`, `AUTOMAI_SERVER_PORT`, `AUTOMAI_STARTUP_TIMEOUT`, `AUTOMAI_LOG_LEVEL`, `AUTOMAI_ALLOW_CPU_FALLBACK`.
+- **Runtime**: `AUTOMAI_CONTAINER_ROLE` (`api|inference`), `AUTOMAI_INFERENCE_BACKEND` (`cuda|vulkan`, startup-only, defaults to `cuda`), `AUTOMAI_SCALAR_ENABLED` (`true|false`, defaults to `false` in Production and `true` in Development), `AUTOMAI_SERVER_HOST`, `AUTOMAI_SERVER_PORT`, `AUTOMAI_STARTUP_TIMEOUT`, `AUTOMAI_LOG_LEVEL`, `AUTOMAI_ALLOW_CPU_FALLBACK`.
+- **Native Health Checks**: `GET /health/live` (`self`) and `GET /health/ready` (`readiness`, `server_configuration`, `inference_provider`, `model_availability`) report granular operational states (`unconfigured`, `configured`, `unavailable`, `unhealthy`, `ready`) without exposing credentials.
+- **Model Management API (`/api/v1/models`)**: `GET /status`, `GET /local`, `PUT /config`, `POST /download`, and `POST /download/cancel` own GGUF model discovery, configuration, authenticated Hugging Face downloads (`HF_TOKEN` sent via `Authorization: Bearer`, atomic `.part` verification, cache reuse), and progress tracking.
+- **Scalar REST API Documentation (`/scalar` & `/openapi/v1.json`)**: Powered by `Scalar.AspNetCore` reusing native ASP.NET Core OpenAPI generation. When `AUTOMAI_SCALAR_ENABLED=false` (the Production default), neither `/scalar` nor `/openapi/v1.json` is mapped. Invalid non-boolean values fail fast at startup.
 - **Inference**: `AUTOMAI_INFERENCE_API_KEY`, `AUTOMAI_MODEL_PATH`, `AUTOMAI_MODELS_DIR`, `AUTOMAI_CONTEXT_SIZE`, `AUTOMAI_GPU_LAYERS`.
-- **Hugging Face**: `HF_TOKEN`, `HF_REPO_ID`, `HF_FILENAME`, `HF_REVISION`. (`download-model.sh` passes `HF_TOKEN` via `curl --config -` stdin, reuses valid cached GGUF files, and uses atomic `.part` rename.)
+- **Hugging Face**: `HF_TOKEN`, `HF_REPO_ID`, `HF_FILENAME`, `HF_REVISION`.
 - **Cloudflare Tunnel**: `AUTOMAI_TUNNEL_MODE` (`none|quick|named`), `CLOUDFLARE_TUNNEL_TOKEN` (passed via `TUNNEL_TOKEN` env var), `CLOUDFLARE_TUNNEL_NAME`, `CLOUDFLARE_TUNNEL_HOSTNAME`.
 - **Google Colab**: `AUTOMAI_COLAB_API_KEY`, `AUTOMAI_COLAB_AUTH_B64`, `AUTOMAI_COLAB_ENDPOINT`, `AUTOMAI_COLAB_SESSION`, `AUTOMAI_COLAB_GPU`.
 - **External Providers**: `RUNPOD_API_KEY`, `VASTAI_API_KEY`, `LAMBDA_API_KEY`, `Provisioning__LambdaCloud__SshKeyName`.

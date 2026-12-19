@@ -42,8 +42,19 @@ internal static class HealthCheckResponseWriter
                 static entry => new
                 {
                     status = entry.Value.Status.ToString(),
+                    state = entry.Value.Data.TryGetValue(HealthCheckStateNames.StateKey, out var stateValue)
+                        ? stateValue?.ToString()
+                        : entry.Value.Status switch
+                        {
+                            HealthStatus.Healthy => HealthCheckStateNames.Ready,
+                            HealthStatus.Degraded => HealthCheckStateNames.Unavailable,
+                            _ => HealthCheckStateNames.Unhealthy
+                        },
                     description = entry.Value.Description,
-                    durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 2)
+                    durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 2),
+                    data = entry.Value.Data
+                        .Where(static kv => !string.Equals(kv.Key, HealthCheckStateNames.StateKey, StringComparison.Ordinal))
+                        .ToDictionary(static kv => kv.Key, static kv => kv.Value)
                 })
         };
 

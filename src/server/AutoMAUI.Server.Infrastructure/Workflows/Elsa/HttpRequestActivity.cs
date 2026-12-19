@@ -125,9 +125,9 @@ internal sealed class HttpRequestActivity : Activity
                     throw new WorkflowActivityExecutionException(
                         $"HTTP request timed out after {effectiveTimeoutSeconds} second(s).");
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
                 {
-                    throw;
+                    return;
                 }
                 catch (WorkflowActivityExecutionException)
                 {
@@ -168,6 +168,11 @@ internal sealed class HttpRequestActivity : Activity
                     currentMethod = HttpMethod.Get;
                     resolvedBody = null;
                 }
+            }
+
+            if (context.CancellationToken.IsCancellationRequested)
+            {
+                return;
             }
 
             var (bodyText, byteCount) = await ReadBoundedBodyAsync(

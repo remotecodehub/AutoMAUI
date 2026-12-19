@@ -33,14 +33,29 @@ internal sealed class DelayActivity : Activity
                 $"Delay duration {DurationMs} ms is outside the permitted range [{options.MinDurationMilliseconds}, {options.MaxDurationMilliseconds}] ms.");
         }
 
+        if (context.CancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
         if (DurationMs > 0)
         {
             var timeProvider = context.GetRequiredService<TimeProvider>();
-            await Task.Delay(TimeSpan.FromMilliseconds(DurationMs), timeProvider, context.CancellationToken);
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(DurationMs), timeProvider, context.CancellationToken);
+            }
+            catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+            {
+                // Return without throwing so Elsa observes cancellation cleanly instead of faulting the workflow
+                // and racing with WorkflowExecutionContext.CancelWorkflow().
+                return;
+            }
         }
-        else
+
+        if (context.CancellationToken.IsCancellationRequested)
         {
-            context.CancellationToken.ThrowIfCancellationRequested();
+            return;
         }
 
         await context.CompleteActivityAsync();

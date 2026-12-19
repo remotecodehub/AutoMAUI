@@ -7,7 +7,9 @@ services:
       AUTOMAI_CONTAINER_ROLE: api
       AUTOMAI_SERVER_HOST: 0.0.0.0
       AUTOMAI_SERVER_PORT: 8080
-      Database__ConnectionString: Data Source=/data/automaui.db
+      AUTOMAI_SCALAR_ENABLED: ${AUTOMAI_SCALAR_ENABLED:-false}
+      AUTOMAI_MODELS_DIR: /models
+      Database__ConnectionString: "Data Source=/data/automaui.db;Cache=Shared;Foreign Keys=True;"
       HF_TOKEN: ${HF_TOKEN:-}
       AUTOMAI_INFERENCE_API_KEY: ${AUTOMAI_INFERENCE_API_KEY:-}
       RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
@@ -17,6 +19,7 @@ services:
       - "5055:8080"
     volumes:
       - automaui-data:/data
+      - automaui-models:/models
 
   automaui-inference:
     profiles: ["gpu"]
@@ -25,6 +28,8 @@ services:
       dockerfile: docker/Dockerfile
     environment:
       AUTOMAI_CONTAINER_ROLE: inference
+      AUTOMAI_INFERENCE_BACKEND: ${AUTOMAI_INFERENCE_BACKEND:-cuda}
+      AUTOMAI_API_URL: http://automaui-api:8080
       AUTOMAI_SERVER_HOST: 0.0.0.0
       AUTOMAI_SERVER_PORT: 8080
       AUTOMAI_MODELS_DIR: /models

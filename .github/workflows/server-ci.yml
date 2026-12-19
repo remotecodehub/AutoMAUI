@@ -4,9 +4,28 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'src/server/**'
+      - 'tests/server/**'
+      - 'manifest/**'
+      - 'AutoMAUI.slnx'
+      - 'global.json'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - '.github/workflows/server-ci.yml'
   pull_request:
     branches:
       - main
+    paths:
+      - 'src/server/**'
+      - 'tests/server/**'
+      - 'manifest/**'
+      - 'AutoMAUI.slnx'
+      - 'global.json'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - '.github/workflows/server-ci.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

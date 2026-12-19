@@ -22,14 +22,20 @@ internal sealed class ApplicationReadinessHealthCheck(IHostApplicationLifetime a
 
         if (applicationLifetime.ApplicationStopping.IsCancellationRequested)
         {
-            return Task.FromResult(HealthCheckResult.Unhealthy("Server is shutting down."));
+            return Task.FromResult(HealthCheckResult.Unhealthy(
+                "Server is shutting down.",
+                data: new Dictionary<string, object> { [HealthCheckStateNames.StateKey] = HealthCheckStateNames.Unhealthy }));
         }
 
         if (!applicationLifetime.ApplicationStarted.IsCancellationRequested)
         {
-            return Task.FromResult(HealthCheckResult.Unhealthy("Server is starting."));
+            return Task.FromResult(HealthCheckResult.Unhealthy(
+                "Server is starting.",
+                data: new Dictionary<string, object> { [HealthCheckStateNames.StateKey] = HealthCheckStateNames.Unavailable }));
         }
 
-        return Task.FromResult(HealthCheckResult.Healthy("Server is ready to receive requests."));
+        return Task.FromResult(HealthCheckResult.Healthy(
+            "Server is ready to receive requests.",
+            data: new Dictionary<string, object> { [HealthCheckStateNames.StateKey] = HealthCheckStateNames.Ready }));
     }
 }

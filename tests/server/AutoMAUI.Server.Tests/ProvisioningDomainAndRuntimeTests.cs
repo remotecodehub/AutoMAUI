@@ -111,12 +111,17 @@ public sealed class ProvisioningDomainAndRuntimeTests
 
         var dockerfile = File.ReadAllText(Path.Combine(root, "docker", "Dockerfile"));
         Assert.Contains("AS server-build", dockerfile, StringComparison.Ordinal);
-        Assert.Contains("AS llama-build", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("AS binary-fetch", dockerfile, StringComparison.Ordinal);
         Assert.Contains("AS runtime", dockerfile, StringComparison.Ordinal);
         Assert.Contains("llama-server", dockerfile, StringComparison.Ordinal);
         Assert.Contains("cloudflared", dockerfile, StringComparison.Ordinal);
         Assert.Contains("AUTOMAI_CONTAINER_ROLE=api", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("AUTOMAI_INFERENCE_BACKEND=cuda", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("AUTOMAI_SCALAR_ENABLED=false", dockerfile, StringComparison.Ordinal);
         Assert.Contains("HEALTHCHECK", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("/health/ready", dockerfile, StringComparison.Ordinal);
+        Assert.DoesNotContain("download-model.sh", dockerfile, StringComparison.Ordinal);
+        Assert.DoesNotContain("healthcheck.sh", dockerfile, StringComparison.Ordinal);
         Assert.DoesNotContain("HF_TOKEN=", dockerfile, StringComparison.Ordinal);
         Assert.DoesNotContain("CLOUDFLARE_TUNNEL_TOKEN=", dockerfile, StringComparison.Ordinal);
 
@@ -126,16 +131,18 @@ public sealed class ProvisioningDomainAndRuntimeTests
 
         var entrypoint = File.ReadAllText(Path.Combine(root, "docker", "entrypoint.sh"));
         Assert.Contains("AUTOMAI_CONTAINER_ROLE", entrypoint, StringComparison.Ordinal);
+        Assert.Contains("AUTOMAI_INFERENCE_BACKEND", entrypoint, StringComparison.Ordinal);
+        Assert.Contains("--validate-config", entrypoint, StringComparison.Ordinal);
         Assert.Contains("nvidia-smi", entrypoint, StringComparison.Ordinal);
         Assert.Contains("AUTOMAI_ALLOW_CPU_FALLBACK", entrypoint, StringComparison.Ordinal);
         Assert.Contains("LLAMA_API_KEY", entrypoint, StringComparison.Ordinal);
         Assert.Contains("TUNNEL_TOKEN", entrypoint, StringComparison.Ordinal);
         Assert.DoesNotContain("--api-key \"$AUTOMAI", entrypoint, StringComparison.Ordinal);
+        Assert.DoesNotContain("download-model.sh", entrypoint, StringComparison.Ordinal);
+        Assert.DoesNotContain("healthcheck.sh", entrypoint, StringComparison.Ordinal);
 
-        var downloader = File.ReadAllText(Path.Combine(root, "docker", "download-model.sh"));
-        Assert.Contains("--config -", downloader, StringComparison.Ordinal);
-        Assert.Contains("HF_TOKEN", downloader, StringComparison.Ordinal);
-        Assert.Contains("Reusing validated local GGUF model", downloader, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(root, "docker", "download-model.sh")));
+        Assert.False(File.Exists(Path.Combine(root, "docker", "healthcheck.sh")));
 
         // Preserve existing scripts/start.sh flags and credential safety.
         var startSh = File.ReadAllText(Path.Combine(root, "scripts", "start.sh"));

@@ -14,8 +14,9 @@ BACKEND_RAW="${AUTOMAI_INFERENCE_BACKEND:-}"
 HOST="${AUTOMAI_SERVER_HOST:-0.0.0.0}"
 PORT="${AUTOMAI_SERVER_PORT:-8080}"
 STARTUP_TIMEOUT="${AUTOMAI_STARTUP_TIMEOUT:-300}"
+VALIDATE_CONFIG_ONLY="false"
 
-# Parse optional Docker runtime arguments (for example: --backend vulkan)
+# Parse optional Docker runtime arguments (for example: --backend vulkan or --validate-config)
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --backend)
@@ -28,6 +29,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --backend=*)
             BACKEND_RAW="${1#*=}"
+            shift
+            ;;
+        --validate-config)
+            VALIDATE_CONFIG_ONLY="true"
             shift
             ;;
         *)
@@ -179,13 +184,67 @@ start_cloudflare_tunnel() {
     exit 1
 }
 
+resolve_bootstrap_model_file() {
+    local models_dir="${AUTOMAI_MODELS_DIR:-/models}"
+    local target_path=""
+
+    if [[ -n "${AUTOMAI_MODEL_PATH:-}" ]]; then
+        target_path="${AUTOMAI_MODEL_PATH}"
+    elif [[ -n "${HF_FILENAME:-}" ]]; then
+        target_path="${models_dir}/${HF_FILENAME}"
+    fi
+
+    # If a local GGUF model is already provisioned on the mounted volume, use it directly.
+    if [[ -n "$target_path" && -f "$target_path" ]]; then
+        local file_size
+        file_size="$(stat -c%s "$target_path" 2>/dev/null || wc -c < "$target_path")"
+        if [[ "$file_size" -gt 1048576 ]]; then
+            echo "[AutoMAUI] Using provisioned local GGUF model at $target_path ($file_size bytes)." >&2
+            printf '%s\n' "$target_path"
+            return 0
+        fi
+    fi
+
+    # Delegate model download to the AutoMAUI Server Model Management API when AUTOMAI_API_URL is configured.
+    if [[ -n "${AUTOMAI_API_URL:-}" ]]; then
+        local api_base="${AUTOMAI_API_URL%/}"
+        echo "[AutoMAUI] Requesting model preparation via AutoMAUI Server API (${api_base}/api/v1/models/download)..." >&2
+        local response
+        response="$(curl -fsS --max-time 1800 -X POST -H "Content-Type: application/json" -d '{"wait":true}' "${api_base}/api/v1/models/download")"
+        local resolved
+        resolved="$(printf '%s' "$response" | jq -er '.resolvedFilePath // empty')"
+        if [[ -n "$resolved" && -f "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    fi
+
+    echo "[AutoMAUI][ERROR] Local GGUF model not found at '${target_path:-<unset>}'. Provision the model via the AutoMAUI Server Model Management API (/api/v1/models/download) or mount a pre-downloaded GGUF file." >&2
+    exit 1
+}
+
+probe_llama_readiness() {
+    if [[ -n "${AUTOMAI_INFERENCE_API_KEY:-}" ]]; then
+        printf 'header = "Authorization: Bearer %s"\n' "$AUTOMAI_INFERENCE_API_KEY" | \
+            curl -fsS --max-time 5 --config - "http://127.0.0.1:${PORT}/v1/models" >/dev/null
+    else
+        curl -fsS --max-time 5 "http://127.0.0.1:${PORT}/v1/models" >/dev/null
+    fi
+}
+
 run_inference_role() {
     echo "[AutoMAUI] Starting AutoMAUI in INFERENCE role..."
     resolve_inference_backend
+
+    if [[ "$VALIDATE_CONFIG_ONLY" == "true" ]]; then
+        echo "[AutoMAUI] Configuration validation passed (role=${ROLE}, backend=${BACKEND})."
+        exit 0
+    fi
+
     validate_gpu_for_inference
 
     local model_file
-    model_file="$(/app/scripts/download-model.sh)"
+    model_file="$(resolve_bootstrap_model_file)"
 
     local ctx_size="${AUTOMAI_CONTEXT_SIZE:-4096}"
     local gpu_layers="${AUTOMAI_GPU_LAYERS:--1}"
@@ -216,7 +275,7 @@ run_inference_role() {
             exit 1
         fi
 
-        if /app/scripts/healthcheck.sh >/dev/null 2>&1; then
+        if probe_llama_readiness >/dev/null 2>&1; then
             echo "[AutoMAUI] llama-server (${BACKEND}) is ready."
             break
         fi
@@ -236,6 +295,10 @@ run_inference_role() {
 
 case "$ROLE" in
     api)
+        if [[ "$VALIDATE_CONFIG_ONLY" == "true" ]]; then
+            echo "[AutoMAUI] Configuration validation passed (role=${ROLE})."
+            exit 0
+        fi
         run_api_role
         ;;
     inference)

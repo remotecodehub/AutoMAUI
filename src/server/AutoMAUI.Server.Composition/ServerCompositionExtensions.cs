@@ -5,6 +5,7 @@ using AutoMAUI.Server.Application.Workflows.Authoring;
 using AutoMAUI.Server.Application.Workflows.Executions;
 using AutoMAUI.Server.Infrastructure.Inference;
 using AutoMAUI.Server.Infrastructure.Manifests;
+using AutoMAUI.Server.Infrastructure.Models;
 using AutoMAUI.Server.Infrastructure.Persistence;
 using AutoMAUI.Server.Infrastructure.Provisioning;
 using AutoMAUI.Server.Infrastructure.Workflows.Elsa;
@@ -78,6 +79,12 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<ModelStorageOptions>()
+            .Bind(configuration.GetSection(ModelStorageOptions.SectionName))
+            .PostConfigure(opts => ApplyModelStorageEnvironmentFallbacks(opts, configuration))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
         services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();
@@ -88,6 +95,7 @@ public static class ServerCompositionExtensions
         services.AddAutoMauiInference();
         services.AddAutoMauiManifestRegistry();
         services.AddAutoMauiProvisioning();
+        services.AddAutoMauiModelManagement();
 
         return services;
     }
@@ -115,5 +123,26 @@ public static class ServerCompositionExtensions
         opts.RunPod.ApiKey ??= config["RUNPOD_API_KEY"];
         opts.VastAi.ApiKey ??= config["VASTAI_API_KEY"];
         opts.LambdaCloud.ApiKey ??= config["LAMBDA_API_KEY"];
+    }
+
+    /// <summary>
+    /// Applies flat environment variable fallbacks into <see cref="ModelStorageOptions"/>
+    /// without overwriting explicit hierarchical configuration values.
+    /// </summary>
+    private static void ApplyModelStorageEnvironmentFallbacks(ModelStorageOptions opts, IConfiguration config)
+    {
+        if (!string.IsNullOrWhiteSpace(config["AUTOMAI_MODELS_DIR"]))
+        {
+            opts.ModelsDirectory = config["AUTOMAI_MODELS_DIR"]!;
+        }
+
+        opts.ModelPath ??= config["AUTOMAI_MODEL_PATH"];
+        opts.RepositoryId ??= config["HF_REPO_ID"];
+        opts.Filename ??= config["HF_FILENAME"];
+
+        if (!string.IsNullOrWhiteSpace(config["HF_REVISION"]))
+        {
+            opts.Revision = config["HF_REVISION"]!;
+        }
     }
 }

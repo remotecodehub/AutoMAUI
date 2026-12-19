@@ -125,16 +125,15 @@ COPY --from=binary-fetch /out/llama/cuda /app/llama/cuda
 COPY --from=binary-fetch /out/llama/vulkan /app/llama/vulkan
 COPY --from=binary-fetch /out/cloudflared /usr/local/bin/cloudflared
 COPY docker/entrypoint.sh /app/scripts/entrypoint.sh
-COPY docker/download-model.sh /app/scripts/download-model.sh
-COPY docker/healthcheck.sh /app/scripts/healthcheck.sh
 
-RUN sed -i 's/\r$//' /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
-    && chmod 0755 /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
+RUN sed -i 's/\r$//' /app/scripts/entrypoint.sh \
+    && chmod 0755 /app/scripts/entrypoint.sh \
     && mkdir -p /models /data
 
 # Portable runtime defaults (override via environment variables / provider secret injection)
 ENV AUTOMAI_CONTAINER_ROLE=api \
     AUTOMAI_INFERENCE_BACKEND=cuda \
+    AUTOMAI_SCALAR_ENABLED=false \
     AUTOMAI_SERVER_HOST=0.0.0.0 \
     AUTOMAI_SERVER_PORT=8080 \
     AUTOMAI_MODELS_DIR=/models \
@@ -148,6 +147,12 @@ ENV AUTOMAI_CONTAINER_ROLE=api \
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD ["/app/scripts/healthcheck.sh"]
+    CMD if [ "${AUTOMAI_CONTAINER_ROLE:-api}" = "api" ]; then \
+          curl -fsS --max-time 5 "http://127.0.0.1:${AUTOMAI_SERVER_PORT:-8080}/health/ready" >/dev/null; \
+        elif [ -n "${AUTOMAI_INFERENCE_API_KEY:-}" ]; then \
+          printf 'header = "Authorization: Bearer %s"\n' "${AUTOMAI_INFERENCE_API_KEY}" | curl -fsS --max-time 5 --config - "http://127.0.0.1:${AUTOMAI_SERVER_PORT:-8080}/v1/models" >/dev/null; \
+        else \
+          curl -fsS --max-time 5 "http://127.0.0.1:${AUTOMAI_SERVER_PORT:-8080}/v1/models" >/dev/null; \
+        fi
 
 ENTRYPOINT ["/app/scripts/entrypoint.sh"]

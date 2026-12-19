@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "docker/**"
+      - ".dockerignore"
       - "src/server/**"
       - "global.json"
       - "manifest/automaui.manifest.json"
@@ -15,6 +16,7 @@ on:
       - main
     paths:
       - "docker/**"
+      - ".dockerignore"
       - "src/server/**"
       - "global.json"
       - "manifest/automaui.manifest.json"
@@ -68,8 +70,6 @@ jobs:
         run: |
           test -f docker/Dockerfile
           test -f docker/entrypoint.sh
-          test -f docker/download-model.sh
-          test -f docker/healthcheck.sh
           test -f global.json
           test -f manifest/automaui.manifest.json
 
@@ -140,18 +140,24 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Validate built image, CUDA/Vulkan binaries, and backend selection
+      - name: Validate built image structure, dependencies, and GPU-independent configuration
         shell: bash
         run: |
           IMAGE="${{ steps.meta.outputs.primary_ref }}"
-          docker image inspect "$IMAGE" >/dev/null
+          ARCH="$(docker image inspect "$IMAGE" --format '{{.Architecture}}')"
+          OS="$(docker image inspect "$IMAGE" --format '{{.Os}}')"
+          ENTRYPOINT="$(docker image inspect "$IMAGE" --format '{{json .Config.Entrypoint}}')"
+          if [[ "$ARCH" != "amd64" || "$OS" != "linux" ]]; then
+            echo "Unexpected image platform: ${OS}/${ARCH} (expected linux/amd64)." >&2
+            exit 1
+          fi
+          echo "Image metadata verified: ${OS}/${ARCH}, entrypoint=${ENTRYPOINT}"
 
-          # Verify executables, bash syntax, shared libraries (ldd), and --version for BOTH CUDA and Vulkan
+          # Verify binary presence, permissions, entrypoint syntax, shared-library dependencies (ldd), and no embedded secrets/models.
+          # Do not run GPU detection, CUDA/Vulkan inference, or runtime backend switching in CI.
           docker run --rm --entrypoint /usr/bin/env "$IMAGE" bash -c '
             set -euo pipefail
             test -x /app/scripts/entrypoint.sh
-            test -x /app/scripts/download-model.sh
-            test -x /app/scripts/healthcheck.sh
             test -x /app/llama/cuda/llama-server
             test -f /app/llama/cuda/libggml-cuda.so
             test -x /app/llama/vulkan/llama-server
@@ -160,36 +166,43 @@ jobs:
             test -f /app/server/AutoMAUI.Server.dll
 
             bash -n /app/scripts/entrypoint.sh
-            bash -n /app/scripts/download-model.sh
-            bash -n /app/scripts/healthcheck.sh
-
             dotnet --info >/dev/null
             cloudflared --version
 
-            echo "=== Checking CUDA llama-server + libggml-cuda.so ldd and --version ==="
+            echo "=== Checking CUDA binary and plugin shared-library dependencies (ldd) ==="
             if LD_LIBRARY_PATH="/app/llama/cuda:${LD_LIBRARY_PATH:-}" ldd /app/llama/cuda/llama-server /app/llama/cuda/libggml-cuda.so | grep "not found" | grep -v "libcuda\.so" ; then
               echo "Missing non-driver shared library for CUDA backend." >&2
               exit 1
             fi
-            LD_LIBRARY_PATH="/app/llama/cuda:${LD_LIBRARY_PATH:-}" /app/llama/cuda/llama-server --version
 
-            echo "=== Checking Vulkan llama-server + libggml-vulkan.so ldd and --version ==="
+            echo "=== Checking Vulkan binary and plugin shared-library dependencies (ldd) ==="
             if LD_LIBRARY_PATH="/app/llama/vulkan:${LD_LIBRARY_PATH:-}" ldd /app/llama/vulkan/llama-server /app/llama/vulkan/libggml-vulkan.so | grep "not found" ; then
               echo "Missing shared library for Vulkan backend." >&2
               exit 1
             fi
-            LD_LIBRARY_PATH="/app/llama/vulkan:${LD_LIBRARY_PATH:-}" /app/llama/vulkan/llama-server --version
-          '
 
-          # Confirm no GGUF weights or .env secret files were baked into image layers
-          docker run --rm --entrypoint /usr/bin/env "$IMAGE" bash -c '
             if find /models /app -maxdepth 3 \( -name "*.gguf" -o -name ".env" \) | grep -q .; then
               echo "Unexpected model weights or .env files embedded in image." >&2
               exit 1
             fi
           '
 
-          # Validate CPU-only API role startup without GPU (/health/live and /health/ready)
+          # Validate entrypoint configuration parsing without GPU detection or runtime backend execution
+          docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_INFERENCE_BACKEND="" "$IMAGE" --validate-config | grep -q "backend=cuda"
+          docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_INFERENCE_BACKEND=vulkan "$IMAGE" --validate-config | grep -q "backend=vulkan"
+          docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference "$IMAGE" --backend vulkan --validate-config | grep -q "backend=vulkan"
+
+          set +e
+          INVALID_OUT="$(docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_INFERENCE_BACKEND=metal "$IMAGE" --validate-config 2>&1)"
+          INVALID_CODE=$?
+          set -e
+          if [[ "$INVALID_CODE" -eq 0 ]] || ! echo "$INVALID_OUT" | grep -q "Unsupported AUTOMAI_INFERENCE_BACKEND"; then
+            echo "Invalid backend rejection failed (exit=$INVALID_CODE): $INVALID_OUT" >&2
+            exit 1
+          fi
+          echo "Entrypoint configuration parsing validated (default=cuda, explicit=vulkan, invalid rejected)."
+
+          # Validate CPU-only API role startup, native health endpoints, and Scalar disabled by default in Production
           CONTAINER_ID="$(docker run -d --rm -e AUTOMAI_CONTAINER_ROLE=api -e AUTOMAI_SERVER_PORT=8080 -e Database__ConnectionString="Data Source=/data/automaui.db" "$IMAGE")"
           trap 'docker stop "$CONTAINER_ID" >/dev/null 2>&1 || true' EXIT
           for i in $(seq 1 30); do
@@ -205,52 +218,14 @@ jobs:
             fi
             sleep 1
           done
+          SCALAR_STATUS="$(docker exec "$CONTAINER_ID" curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/scalar)"
+          if [[ "$SCALAR_STATUS" != "404" ]]; then
+            echo "Expected /scalar to be disabled (HTTP 404) by default in Production, got HTTP ${SCALAR_STATUS}." >&2
+            exit 1
+          fi
+          echo "Scalar disabled-by-default verified (HTTP 404)."
           docker stop "$CONTAINER_ID" >/dev/null 2>&1 || true
           trap - EXIT
-
-          # Validate default-to-CUDA when AUTOMAI_INFERENCE_BACKEND is empty
-          set +e
-          DEFAULT_OUT="$(docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_INFERENCE_BACKEND="" -e AUTOMAI_ALLOW_CPU_FALLBACK=false "$IMAGE" 2>&1)"
-          DEFAULT_CODE=$?
-          set -e
-          if [[ "$DEFAULT_CODE" -eq 0 ]] || ! echo "$DEFAULT_OUT" | grep -q "Selected inference backend: cuda"; then
-            echo "Default-to-CUDA backend selection failed (exit=$DEFAULT_CODE): $DEFAULT_OUT" >&2
-            exit 1
-          fi
-          echo "Default-to-CUDA backend selection validated."
-
-          # Validate explicit Vulkan backend via env var
-          set +e
-          VULKAN_OUT="$(docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_INFERENCE_BACKEND=vulkan -e AUTOMAI_ALLOW_CPU_FALLBACK=false "$IMAGE" 2>&1)"
-          VULKAN_CODE=$?
-          set -e
-          if [[ "$VULKAN_CODE" -eq 0 ]] || ! echo "$VULKAN_OUT" | grep -q "Selected inference backend: vulkan"; then
-            echo "Vulkan backend selection via env var failed (exit=$VULKAN_CODE): $VULKAN_OUT" >&2
-            exit 1
-          fi
-          echo "Vulkan backend selection (env) validated."
-
-          # Validate explicit Vulkan backend via Docker runtime argument
-          set +e
-          VULKAN_ARG_OUT="$(docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_ALLOW_CPU_FALLBACK=false "$IMAGE" --backend vulkan 2>&1)"
-          VULKAN_ARG_CODE=$?
-          set -e
-          if [[ "$VULKAN_ARG_CODE" -eq 0 ]] || ! echo "$VULKAN_ARG_OUT" | grep -q "Selected inference backend: vulkan"; then
-            echo "Vulkan backend selection via --backend arg failed (exit=$VULKAN_ARG_CODE): $VULKAN_ARG_OUT" >&2
-            exit 1
-          fi
-          echo "Vulkan backend selection (--backend arg) validated."
-
-          # Validate invalid backend rejection
-          set +e
-          INVALID_OUT="$(docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_INFERENCE_BACKEND=metal "$IMAGE" 2>&1)"
-          INVALID_CODE=$?
-          set -e
-          if [[ "$INVALID_CODE" -eq 0 ]] || ! echo "$INVALID_OUT" | grep -q "Unsupported AUTOMAI_INFERENCE_BACKEND"; then
-            echo "Invalid backend rejection failed (exit=$INVALID_CODE): $INVALID_OUT" >&2
-            exit 1
-          fi
-          echo "Invalid backend rejection validated."
 
       - name: Push validated image to GHCR
         if: steps.publish_guard.outputs.should_publish == 'true'

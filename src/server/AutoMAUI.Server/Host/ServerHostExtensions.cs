@@ -10,6 +10,7 @@ using AutoMAUI.Server.Manifests;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using Scalar.AspNetCore;
 
 namespace AutoMAUI.Server.Host;
 
@@ -80,13 +81,27 @@ internal static class ServerHostExtensions
 
         builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
+        // Validate Scalar configuration eagerly at startup so invalid values fail fast.
+        _ = ScalarConfigurationResolver.IsScalarEnabled(builder.Configuration, builder.Environment);
+
         builder.Services.AddHealthChecks()
             .AddCheck(
                 "self",
-                static () => HealthCheckResult.Healthy("Process is running."),
+                static () => HealthCheckResult.Healthy(
+                    "Process is running.",
+                    new Dictionary<string, object> { [HealthCheckStateNames.StateKey] = HealthCheckStateNames.Ready }),
                 tags: [LiveHealthTag])
             .AddCheck<ApplicationReadinessHealthCheck>(
                 "readiness",
+                tags: [ReadyHealthTag])
+            .AddCheck<ServerConfigurationHealthCheck>(
+                "server_configuration",
+                tags: [ReadyHealthTag])
+            .AddCheck<InferenceProviderHealthCheck>(
+                "inference_provider",
+                tags: [ReadyHealthTag])
+            .AddCheck<ModelAvailabilityHealthCheck>(
+                "model_availability",
                 tags: [ReadyHealthTag]);
 
         builder.Services.AddControllers()
@@ -136,7 +151,15 @@ internal static class ServerHostExtensions
         if (app.Environment.IsDevelopment())
         {
             app.UseCors(DevelopmentCorsPolicyName);
+        }
+
+        if (ScalarConfigurationResolver.IsScalarEnabled(app.Configuration, app.Environment))
+        {
             app.MapOpenApi();
+            app.MapScalarApiReference(ScalarConfigurationResolver.ScalarRoutePrefix, static options =>
+            {
+                options.Title = "AutoMAUI Server API";
+            });
         }
 
         app.MapHealthChecks("/health/live", new HealthCheckOptions

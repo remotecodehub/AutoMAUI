@@ -143,6 +143,54 @@ public sealed class DelayActivityTests : IDisposable
     }
 
     /// <summary>
+    /// Runs multiple concurrent delayed workflows with short execution timeouts and manual cancellations
+    /// to ensure Elsa's cancellation callbacks never throw unhandled <c>Cannot transition from Faulted to Cancelled</c> crashes.
+    /// </summary>
+    /// <returns>A task representing the asynchronous parallel stress test.</returns>
+    [Fact]
+    public async Task DelayActivity_ParallelTimeoutsAndManualCancellations_CompleteWithoutHostCrash()
+    {
+        await using var provider = await BuildProviderAsync(executionTimeoutSeconds: 1);
+
+        var workflowIds = new List<Guid>();
+        await using (var seedScope = provider.CreateAsyncScope())
+        {
+            var workflowRepo = seedScope.ServiceProvider.GetRequiredService<IWorkflowRepository>();
+            for (var index = 0; index < 6; index++)
+            {
+                var workflow = CreateActiveDelayWorkflow($"Parallel Delay {index}", "5000");
+                await workflowRepo.AddAsync(workflow);
+                workflowIds.Add(workflow.Id.Value);
+            }
+        }
+
+        var tasks = workflowIds.Select(async (workflowId, index) =>
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var executionService = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionService>();
+
+            using var cts = new CancellationTokenSource();
+            if (index % 2 == 0)
+            {
+                cts.CancelAfter(TimeSpan.FromMilliseconds(350 + (index * 40)));
+            }
+
+            try
+            {
+                var result = await executionService.StartLatestAsync(workflowId, cts.Token);
+                Assert.True(result.IsSuccess, result.ErrorMessage);
+                Assert.Equal(WorkflowExecutionStatus.Canceled, result.Value!.Status);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                // Acceptable if caller cancellation fired before workflow persistence completed.
+            }
+        });
+
+        await Task.WhenAll(tasks);
+    }
+
+    /// <summary>
     /// Cleans up temporary SQLite database files created by tests.
     /// </summary>
     public void Dispose()

@@ -60,6 +60,36 @@ internal sealed class ElsaWorkflowExecutionEngine(
             manualCancelSource.Token,
             timeoutSource.Token,
             applicationLifetime.ApplicationStopping);
+        using var elsaCancelSource = new CancellationTokenSource();
+
+        var executionFinished = 0;
+
+        // Forward cancellation into Elsa's token inside a guarded callback.
+        // Elsa's WorkflowExecutionContext registers CancelWorkflow() on the supplied token, which throws
+        // "Cannot transition from Faulted to Cancelled" if cancellation races with a terminal fault.
+        // Uncaught exceptions inside TimerQueueTimer cancellation callbacks crash the host process.
+        using var cancelForwardRegistration = linkedSource.Token.Register(() =>
+        {
+            if (Volatile.Read(ref executionFinished) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                elsaCancelSource.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (AggregateException ex) when (IsBenignElsaCancelTransitionRace(ex))
+            {
+                logger.LogDebug(
+                    ex,
+                    "Ignored Elsa terminal-state cancellation transition race for execution {ExecutionId}.",
+                    execution.Id);
+            }
+        });
 
         _activeExecutions[execution.Id] = manualCancelSource;
 
@@ -81,7 +111,9 @@ internal sealed class ElsaWorkflowExecutionEngine(
                 revision.WorkflowId,
                 revision.RevisionNumber);
 
-            var result = await workflowRunner.RunAsync(elsaWorkflow, runOptions, linkedSource.Token);
+            var result = await workflowRunner.RunAsync(elsaWorkflow, runOptions, elsaCancelSource.Token);
+            Interlocked.Exchange(ref executionFinished, 1);
+
             var workflowState = result.WorkflowState;
             var runtimeInstanceId = string.IsNullOrWhiteSpace(workflowState.Id) ? correlationId : workflowState.Id;
             var completedAt = workflowState.FinishedAt ?? timeProvider.GetUtcNow();
@@ -125,6 +157,7 @@ internal sealed class ElsaWorkflowExecutionEngine(
         }
         finally
         {
+            Interlocked.Exchange(ref executionFinished, 1);
             _activeExecutions.TryRemove(execution.Id, out _);
         }
     }
@@ -155,6 +188,28 @@ internal sealed class ElsaWorkflowExecutionEngine(
         {
             return Task.FromResult(false);
         }
+        catch (AggregateException ex) when (IsBenignElsaCancelTransitionRace(ex))
+        {
+            logger.LogDebug(
+                ex,
+                "Ignored Elsa terminal-state cancellation transition race while cancelling execution {ExecutionId}.",
+                executionId);
+            return Task.FromResult(false);
+        }
+    }
+
+    /// <summary>
+    /// Determines whether an <see cref="AggregateException"/> raised during cancellation consists solely
+    /// of Elsa's terminal-state transition guard (<c>Cannot transition from ... to Cancelled</c>).
+    /// </summary>
+    /// <param name="exception">The aggregate exception raised by cancellation callbacks.</param>
+    /// <returns><see langword="true"/> when every inner exception is Elsa's benign terminal-state cancellation race.</returns>
+    private static bool IsBenignElsaCancelTransitionRace(AggregateException exception)
+    {
+        var innerExceptions = exception.Flatten().InnerExceptions;
+        return innerExceptions.Count > 0 && innerExceptions.All(static inner =>
+            inner.Message.Contains("Cannot transition from", StringComparison.Ordinal) &&
+            inner.Message.Contains("to Cancelled", StringComparison.Ordinal));
     }
 
     /// <summary>
