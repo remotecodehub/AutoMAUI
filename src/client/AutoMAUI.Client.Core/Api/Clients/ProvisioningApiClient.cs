@@ -19,6 +19,17 @@ public sealed class ProvisioningApiClient(
     public const string AdminKeyHeaderName = "X-AutoMAUI-Admin-Key";
 
     /// <inheritdoc />
+    public Task<ApiResult<IReadOnlyList<ComputeProviderCapabilityMetadata>>> ListProvidersAsync(
+        CancellationToken cancellationToken = default) =>
+        ServerApiHttpExecutor.SendAsync<IReadOnlyList<ComputeProviderCapabilityMetadata>>(
+            httpClient,
+            options,
+            HttpMethod.Get,
+            "api/v1/provision/providers",
+            options.RequestTimeout,
+            cancellationToken);
+
+    /// <inheritdoc />
     public Task<ApiResult<ProvisionedInstanceResponse>> ProvisionAsync(
         ProvisionInferenceRequest request,
         CancellationToken cancellationToken = default) =>
@@ -62,6 +73,18 @@ public sealed class ProvisioningApiClient(
             options,
             HttpMethod.Get,
             $"api/v1/provision/instances/{instanceId:D}",
+            options.RequestTimeout,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ApiResult<ColabNotebookStatusResponse>> GetColabStatusAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default) =>
+        ServerApiHttpExecutor.SendAsync<ColabNotebookStatusResponse>(
+            httpClient,
+            options,
+            HttpMethod.Get,
+            $"api/v1/provision/instances/{instanceId:D}/colab",
             options.RequestTimeout,
             cancellationToken);
 

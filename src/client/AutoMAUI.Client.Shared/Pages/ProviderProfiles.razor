@@ -1,0 +1,540 @@
+@page "/provider-profiles"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IProviderProfilesApiClient ProfilesClient
+@inject IAuthSessionService AuthSession
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Provider Profiles</PageTitle>
+
+<PageHeader Title="Compute Provider Profiles"
+            Subtitle="Manage multiple independent provider account profiles (including multiple Google Colab accounts) with explicit selection and validation">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@_isLoading"
+                   data-testid="profiles-refresh-button"
+                   OnClick="LoadProfilesAsync">
+            Refresh
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   Disabled="@_isSubmitting"
+                   data-testid="profiles-new-button"
+                   OnClick="StartCreateProfile">
+            New Profile
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4" data-testid="profiles-secret-reference-notice">
+    <strong>External Secret References:</strong> <code>SecretReference</code> stores the <em>name</em> of an environment variable or Server configuration key (for example, <code>env:AUTOMAI_COLAB_AUTH_B64_PERSONAL</code> or <code>env:RUNPOD_API_KEY</code>) — <strong>never enter a raw password, API key, or ADC token</strong>. Because AutoMAUI Server resolves profile secrets from its runtime environment and does not expose an API to create arbitrary custom environment variables, configure the variable on the Server host/container and click <strong>Validate</strong> to confirm presence. AutoMAUI never performs automatic account rotation, fallback, or quota pooling.
+</MudAlert>
+
+@if (_error is not null)
+{
+    @if (_error.Kind is ApiErrorKind.Unauthorized or ApiErrorKind.Forbidden)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4" data-testid="profiles-auth-error">
+            @_error.UserMessage
+            <div class="mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Href="/account">
+                    Sign In
+                </MudButton>
+            </div>
+        </MudAlert>
+    }
+    else
+    {
+        <ErrorState Title="Provider profile operation failed"
+                    Message="@_error.UserMessage"
+                    RetryLabel="Retry"
+                    OnRetry="LoadProfilesAsync" />
+    }
+}
+
+@if (_isEditing)
+{
+    <MudPaper Outlined="true" Class="pa-5 mb-6" data-testid="profile-editor-panel">
+        <MudStack Spacing="3">
+            <MudText Typo="Typo.h6">@(_editingProfileId.HasValue ? "Edit Provider Profile" : "Create Provider Profile")</MudText>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="ComputeProviderKind"
+                               Label="Compute Provider"
+                               @bind-Value="_editProvider"
+                               Disabled="@_editingProfileId.HasValue"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense"
+                               data-testid="profile-provider-select">
+                        <MudSelectItem T="ComputeProviderKind" Value="ComputeProviderKind.GoogleColab">Google Colab</MudSelectItem>
+                        <MudSelectItem T="ComputeProviderKind" Value="ComputeProviderKind.RunPod">RunPod</MudSelectItem>
+                        <MudSelectItem T="ComputeProviderKind" Value="ComputeProviderKind.VastAi">Vast.ai</MudSelectItem>
+                        <MudSelectItem T="ComputeProviderKind" Value="ComputeProviderKind.LambdaCloud">Lambda Cloud</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField T="string"
+                                  Label="Profile Name"
+                                  @bind-Value="_editName"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText="e.g. Colab Personal, Colab Work"
+                                  data-testid="profile-name-input" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField T="string"
+                                  Label="Account Label (non-secret)"
+                                  @bind-Value="_editAccountLabel"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText="e.g. personal@gmail.com or account alias"
+                                  data-testid="profile-account-label-input" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string"
+                                  Label="External Secret Reference Key"
+                                  @bind-Value="_editSecretReference"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText="Server env/config key name (e.g. env:AUTOMAI_COLAB_AUTH_B64_PERSONAL). Never paste raw secrets."
+                                  data-testid="profile-secret-ref-input" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField T="string"
+                                  Label="Provider Non-Secret Metadata JSON"
+                                  @bind-Value="_editMetadataJson"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText='Non-secret JSON object, e.g. {"sessionName":"colab-personal"}'
+                                  data-testid="profile-metadata-input" />
+                </MudItem>
+            </MudGrid>
+
+            <MudStack Row="true" Spacing="3" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                <MudSwitch T="bool" @bind-Value="_editIsEnabled" Color="Color.Primary" Label="Enabled for explicit selection" data-testid="profile-enabled-switch" />
+                <MudSwitch T="bool" @bind-Value="_editIsDefault" Color="Color.Secondary" Label="Default for this provider" data-testid="profile-default-switch" />
+            </MudStack>
+
+            <MudStack Row="true" Spacing="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Disabled="@_isSubmitting"
+                           data-testid="profile-save-button"
+                           OnClick="SaveProfileAsync">
+                    @(_isSubmitting ? "Saving..." : _editingProfileId.HasValue ? "Save Changes" : "Create Profile")
+                </MudButton>
+                <MudButton Variant="Variant.Text"
+                           Disabled="@_isSubmitting"
+                           OnClick="@(() => _isEditing = false)">
+                    Cancel
+                </MudButton>
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+}
+
+<MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Class="mb-4" Wrap="Wrap.Wrap">
+    <MudText Typo="Typo.subtitle2">Filter by provider:</MudText>
+    <MudButton Variant="@(_providerFilter is null ? Variant.Filled : Variant.Outlined)"
+               Size="Size.Small"
+               Color="Color.Primary"
+               OnClick="@(() => FilterByProviderAsync(null))">
+        All
+    </MudButton>
+    @foreach (var provider in FilterProviders)
+    {
+        var captured = provider;
+        <MudButton Variant="@(_providerFilter == captured ? Variant.Filled : Variant.Outlined)"
+                   Size="Size.Small"
+                   Color="Color.Primary"
+                   OnClick="@(() => FilterByProviderAsync(captured))">
+            @captured
+        </MudButton>
+    }
+</MudStack>
+
+@if (_isLoading)
+{
+    <LoadingState Title="Loading provider profiles" Description="Fetching configured compute provider profiles..." ShowSkeleton="true" />
+}
+else if (_profiles.Count == 0 && _error is null)
+{
+    <EmptyState Icon="@Icons.Material.Filled.SwitchAccount"
+                Title="No provider profiles configured"
+                Description="Create one or more provider profiles (including multiple Google Colab accounts) to enable explicit profile-bound provisioning.">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="StartCreateProfile">
+                Create First Profile
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (_profiles.Count > 0)
+{
+    <MudGrid Spacing="3" data-testid="profiles-grid">
+        @foreach (var profile in _profiles)
+        {
+            _validationResults.TryGetValue(profile.Id, out var validation);
+            <MudItem xs="12" md="6">
+                <MudCard Outlined="true" Style="height: 100%;" data-testid="@($"profile-card-{profile.Id:D}")">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@profile.DisplayName</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @profile.Provider · Account: @(profile.AccountIdentifier ?? "Unlabeled")
+                            </MudText>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudStack Row="true" Spacing="1">
+                                @if (profile.IsDefault)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">Default</MudChip>
+                                }
+                                <MudChip T="string" Size="Size.Small" Color="@(profile.IsEnabled ? Color.Success : Color.Default)">
+                                    @(profile.IsEnabled ? "Enabled" : "Disabled")
+                                </MudChip>
+                            </MudStack>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.body2"><strong>Profile ID:</strong> <code>@profile.Id</code></MudText>
+                            <MudText Typo="Typo.body2"><strong>Secret Reference:</strong> <code>@profile.SecretReference</code></MudText>
+                            <MudText Typo="Typo.body2"><strong>Metadata JSON:</strong> <code>@profile.NonSecretConfigJson</code></MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Updated: @profile.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                                @if (profile.LastUsedAtUtc.HasValue)
+                                {
+                                    <span> · Last used: @profile.LastUsedAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
+                                }
+                            </MudText>
+
+                            @if (validation is not null)
+                            {
+                                <MudAlert Severity="@(validation.IsValid ? Severity.Success : Severity.Warning)"
+                                          Variant="Variant.Outlined"
+                                          Dense="true"
+                                          Class="mt-2"
+                                          data-testid="@($"profile-validation-{profile.Id:D}")">
+                                    <strong>@(validation.IsValid ? "Valid" : "Validation failed")</strong>
+                                    (Secret reference present: @(validation.SecretReferencePresent ? "Yes" : "No")):
+                                    @validation.DiagnosticMessage
+                                </MudAlert>
+                            }
+                        </MudStack>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Disabled="@_isSubmitting"
+                                       data-testid="@($"profile-validate-{profile.Id:D}")"
+                                       OnClick="@(() => ValidateProfileAsync(profile.Id))">
+                                Validate
+                            </MudButton>
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@_isSubmitting"
+                                       data-testid="@($"profile-edit-{profile.Id:D}")"
+                                       OnClick="@(() => StartEditProfile(profile))">
+                                Edit
+                            </MudButton>
+                            @if (!profile.IsDefault && profile.IsEnabled)
+                            {
+                                <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Secondary" Disabled="@_isSubmitting"
+                                           data-testid="@($"profile-setdefault-{profile.Id:D}")"
+                                           OnClick="@(() => SetDefaultAsync(profile))">
+                                    Set Default
+                                </MudButton>
+                            }
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@_isSubmitting"
+                                       OnClick="@(() => ToggleEnabledAsync(profile))">
+                                @(profile.IsEnabled ? "Disable" : "Enable")
+                            </MudButton>
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" Disabled="@_isSubmitting"
+                                       data-testid="@($"profile-delete-{profile.Id:D}")"
+                                       OnClick="@(() => DeleteProfileAsync(profile))">
+                                Delete
+                            </MudButton>
+                        </MudStack>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private static readonly ComputeProviderKind[] FilterProviders =
+    [
+        ComputeProviderKind.GoogleColab,
+        ComputeProviderKind.RunPod,
+        ComputeProviderKind.VastAi,
+        ComputeProviderKind.LambdaCloud
+    ];
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly Dictionary<Guid, ProviderProfileValidationResult> _validationResults = [];
+    private List<ProviderAccountProfileResponse> _profiles = [];
+    private ComputeProviderKind? _providerFilter;
+    private bool _isLoading;
+    private bool _isSubmitting;
+    private ApiError? _error;
+
+    private bool _isEditing;
+    private Guid? _editingProfileId;
+    private ComputeProviderKind _editProvider = ComputeProviderKind.GoogleColab;
+    private string _editName = string.Empty;
+    private string _editAccountLabel = string.Empty;
+    private string _editSecretReference = "env:AUTOMAI_COLAB_AUTH_B64";
+    private string _editMetadataJson = "{}";
+    private bool _editIsEnabled = true;
+    private bool _editIsDefault;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthSession.RestoreAsync(_disposeCts.Token);
+        await LoadProfilesAsync();
+    }
+
+    private async Task LoadProfilesAsync()
+    {
+        _isLoading = true;
+        _error = null;
+        try
+        {
+            var result = await ProfilesClient.ListAsync(_providerFilter, _disposeCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _profiles = [.. result.Value.Items];
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task FilterByProviderAsync(ComputeProviderKind? provider)
+    {
+        _providerFilter = provider;
+        await LoadProfilesAsync();
+    }
+
+    private void StartCreateProfile()
+    {
+        _editingProfileId = null;
+        _editProvider = _providerFilter ?? ComputeProviderKind.GoogleColab;
+        _editName = string.Empty;
+        _editAccountLabel = string.Empty;
+        _editSecretReference = _editProvider == ComputeProviderKind.GoogleColab
+            ? "env:AUTOMAI_COLAB_AUTH_B64"
+            : _editProvider == ComputeProviderKind.RunPod
+                ? "env:RUNPOD_API_KEY"
+                : _editProvider == ComputeProviderKind.VastAi
+                    ? "env:VASTAI_API_KEY"
+                    : "env:LAMBDA_API_KEY";
+        _editMetadataJson = "{}";
+        _editIsEnabled = true;
+        _editIsDefault = false;
+        _isEditing = true;
+    }
+
+    private void StartEditProfile(ProviderAccountProfileResponse profile)
+    {
+        _editingProfileId = profile.Id;
+        _editProvider = profile.Provider;
+        _editName = profile.DisplayName;
+        _editAccountLabel = profile.AccountIdentifier ?? string.Empty;
+        _editSecretReference = profile.SecretReference;
+        _editMetadataJson = profile.NonSecretConfigJson;
+        _editIsEnabled = profile.IsEnabled;
+        _editIsDefault = profile.IsDefault;
+        _isEditing = true;
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_editName))
+        {
+            _error = new ApiError(ApiErrorKind.Validation, "Profile name is required.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editSecretReference))
+        {
+            _error = new ApiError(ApiErrorKind.Validation, "External secret reference key (e.g. env:AUTOMAI_COLAB_AUTH_B64) is required.");
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            ApiResult<ProviderAccountProfileResponse> result;
+            if (_editingProfileId.HasValue)
+            {
+                result = await ProfilesClient.UpdateAsync(
+                    _editingProfileId.Value,
+                    new UpdateProviderProfileRequest(
+                        _editName.Trim(),
+                        string.IsNullOrWhiteSpace(_editAccountLabel) ? null : _editAccountLabel.Trim(),
+                        _editSecretReference.Trim(),
+                        string.IsNullOrWhiteSpace(_editMetadataJson) ? "{}" : _editMetadataJson.Trim(),
+                        _editIsDefault,
+                        _editIsEnabled),
+                    _disposeCts.Token);
+            }
+            else
+            {
+                result = await ProfilesClient.CreateAsync(
+                    new CreateProviderProfileRequest(
+                        _editProvider,
+                        _editName.Trim(),
+                        string.IsNullOrWhiteSpace(_editAccountLabel) ? null : _editAccountLabel.Trim(),
+                        _editSecretReference.Trim(),
+                        string.IsNullOrWhiteSpace(_editMetadataJson) ? "{}" : _editMetadataJson.Trim(),
+                        _editIsDefault,
+                        _editIsEnabled),
+                    _disposeCts.Token);
+            }
+
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _isEditing = false;
+            Snackbar.Add(_editingProfileId.HasValue ? "Provider profile updated." : "Provider profile created.", Severity.Success);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task ValidateProfileAsync(Guid id)
+    {
+        _isSubmitting = true;
+        try
+        {
+            var result = await ProfilesClient.ValidateAsync(id, _disposeCts.Token);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _validationResults[id] = result.Value;
+            Snackbar.Add(
+                result.Value.IsValid ? $"Profile '{result.Value.Name}' is valid." : $"Profile '{result.Value.Name}' validation reported issues.",
+                result.Value.IsValid ? Severity.Success : Severity.Warning);
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task SetDefaultAsync(ProviderAccountProfileResponse profile)
+    {
+        _isSubmitting = true;
+        try
+        {
+            var result = await ProfilesClient.SetDefaultAsync(profile.Id, _disposeCts.Token);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Snackbar.Add($"'{profile.DisplayName}' is now the default profile for {profile.Provider}.", Severity.Success);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task ToggleEnabledAsync(ProviderAccountProfileResponse profile)
+    {
+        _isSubmitting = true;
+        try
+        {
+            var result = await ProfilesClient.UpdateAsync(
+                profile.Id,
+                new UpdateProviderProfileRequest(
+                    profile.DisplayName,
+                    profile.AccountIdentifier,
+                    profile.SecretReference,
+                    profile.NonSecretConfigJson,
+                    profile.IsDefault && !profile.IsEnabled,
+                    !profile.IsEnabled),
+                _disposeCts.Token);
+
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Snackbar.Add(
+                profile.IsEnabled ? $"Disabled profile '{profile.DisplayName}'." : $"Enabled profile '{profile.DisplayName}'.",
+                Severity.Info);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task DeleteProfileAsync(ProviderAccountProfileResponse profile)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete Provider Profile",
+            $"Delete profile '{profile.DisplayName}' ({profile.Provider})? Historical provisioning records are preserved, and running cloud instances are not terminated.",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            var result = await ProfilesClient.DeleteAsync(profile.Id, _disposeCts.Token);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _validationResults.Remove(profile.Id);
+            Snackbar.Add($"Deleted profile '{profile.DisplayName}'.", Severity.Info);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

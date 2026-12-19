@@ -1,0 +1,644 @@
+@page "/account"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IClientHostCapabilities HostCapabilities
+@inject IAuthApiClient AuthApiClient
+@inject IAuthSessionService AuthSession
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Account &amp; Authentication</PageTitle>
+
+<PageHeader Title="Account & Authentication"
+            Subtitle="Sign in to AutoMAUI Server, manage mandatory password changes, email two-factor authentication, and password recovery">
+    <Actions>
+        @if (AuthSession.IsAuthenticated)
+        {
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       Disabled="@_isBusy"
+                       data-testid="auth-refresh-me-button"
+                       OnClick="LoadCurrentUserAsync">
+                Refresh Profile
+            </MudButton>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Error"
+                       StartIcon="@Icons.Material.Filled.Logout"
+                       Disabled="@_isBusy"
+                       data-testid="auth-signout-button"
+                       OnClick="SignOutAsync">
+                Sign Out
+            </MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (HostCapabilities.HostKind == ClientHostKind.WebAssembly)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4" data-testid="wasm-storage-notice">
+        <strong>Browser security notice:</strong> On Blazor WebAssembly, authentication tokens are kept in memory for the current tab only and are never written to browser localStorage or cookies. Browser storage does not provide native OS keychain protection; reload clears the session.
+    </MudAlert>
+}
+else if (AuthSession.UsesPersistentSecureStorage)
+{
+    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-4" Dense="true" data-testid="secure-storage-notice">
+        Tokens are stored using native platform secure storage (never in plain preferences or logs).
+    </MudAlert>
+}
+
+@if (AuthSession.IsSessionExpired)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4" data-testid="auth-session-expired-alert">
+        Your previous session expired or was rejected by the server (HTTP 401). Please sign in again.
+    </MudAlert>
+}
+
+@if (!string.IsNullOrWhiteSpace(_errorMessage))
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4" role="alert" data-testid="auth-error-alert">
+        @_errorMessage
+    </MudAlert>
+}
+
+@if (!string.IsNullOrWhiteSpace(_successMessage))
+{
+    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-4" data-testid="auth-success-alert">
+        @_successMessage
+    </MudAlert>
+}
+
+@if (!AuthSession.IsAuthenticated)
+{
+    <MudGrid Spacing="4">
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="pa-6" data-testid="auth-login-card">
+                @if (string.IsNullOrWhiteSpace(_pendingTwoFactorChallengeToken))
+                {
+                    <MudStack Spacing="3">
+                        <MudText Typo="Typo.h6">Sign In</MudText>
+                        <MudTextField T="string"
+                                      Label="Email Address"
+                                      @bind-Value="_loginEmail"
+                                      Variant="Variant.Outlined"
+                                      InputType="InputType.Email"
+                                      data-testid="auth-login-email" />
+                        <MudTextField T="string"
+                                      Label="Password"
+                                      @bind-Value="_loginPassword"
+                                      Variant="Variant.Outlined"
+                                      InputType="InputType.Password"
+                                      data-testid="auth-login-password" />
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   Disabled="@_isBusy"
+                                   data-testid="auth-login-submit"
+                                   OnClick="LoginAsync">
+                            @(_isBusy ? "Signing in..." : "Sign In")
+                        </MudButton>
+                    </MudStack>
+                }
+                else
+                {
+                    <MudStack Spacing="3" data-testid="auth-2fa-challenge-panel">
+                        <MudText Typo="Typo.h6">Two-Factor Email Verification</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Enter the one-time verification code sent to your email address to complete sign-in.
+                        </MudText>
+                        <MudTextField T="string"
+                                      Label="One-Time Code"
+                                      @bind-Value="_twoFactorLoginCode"
+                                      Variant="Variant.Outlined"
+                                      data-testid="auth-2fa-login-code" />
+                        <MudStack Row="true" Spacing="2">
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Disabled="@_isBusy"
+                                       data-testid="auth-2fa-login-confirm"
+                                       OnClick="ConfirmTwoFactorLoginAsync">
+                                @(_isBusy ? "Verifying..." : "Verify & Sign In")
+                            </MudButton>
+                            <MudButton Variant="Variant.Text"
+                                       Disabled="@_isBusy"
+                                       OnClick="@(() => { _pendingTwoFactorChallengeToken = null; _twoFactorLoginCode = string.Empty; })">
+                                Cancel
+                            </MudButton>
+                        </MudStack>
+                    </MudStack>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="pa-6" data-testid="auth-recovery-card">
+                <MudStack Spacing="3">
+                    <MudText Typo="Typo.h6">Password Recovery</MudText>
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Request a password recovery token via email, then reset your password below.
+                    </MudText>
+                    <MudTextField T="string"
+                                  Label="Account Email"
+                                  @bind-Value="_recoveryEmail"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  data-testid="auth-forgot-email" />
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               Disabled="@_isBusy"
+                               data-testid="auth-forgot-submit"
+                               OnClick="ForgotPasswordAsync">
+                        Send Recovery Email
+                    </MudButton>
+
+                    <MudDivider Class="my-2" />
+
+                    <MudTextField T="string"
+                                  Label="Reset Token"
+                                  @bind-Value="_resetToken"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  data-testid="auth-reset-token" />
+                    <MudTextField T="string"
+                                  Label="New Password"
+                                  @bind-Value="_resetNewPassword"
+                                  Variant="Variant.Outlined"
+                                  InputType="InputType.Password"
+                                  Margin="Margin.Dense"
+                                  data-testid="auth-reset-new-password" />
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Secondary"
+                               Disabled="@_isBusy"
+                               data-testid="auth-reset-submit"
+                               OnClick="ResetPasswordAsync">
+                        Reset Password
+                    </MudButton>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+else
+{
+    @if (AuthSession.MustChangePassword)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Class="mb-4" data-testid="auth-must-change-password-banner">
+            <strong>Password change required:</strong> Your account is flagged with <code>MustChangePassword</code>. Update your password below before continuing administrative operations.
+        </MudAlert>
+    }
+
+    <MudGrid Spacing="4">
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="pa-6" data-testid="auth-profile-card">
+                <MudStack Spacing="2">
+                    <MudText Typo="Typo.h6">Authenticated User</MudText>
+                    <MudText Typo="Typo.body2"><strong>Email:</strong> @(AuthSession.CurrentUser?.Email ?? AuthSession.Email ?? "Unknown")</MudText>
+                    @if (!string.IsNullOrWhiteSpace(AuthSession.CurrentUser?.DisplayName))
+                    {
+                        <MudText Typo="Typo.body2"><strong>Display Name:</strong> @AuthSession.CurrentUser.DisplayName</MudText>
+                    }
+                    <MudText Typo="Typo.body2"><strong>Roles:</strong> @(AuthSession.Roles.Count > 0 ? string.Join(", ", AuthSession.Roles) : "None")</MudText>
+                    @if (AuthSession.CurrentUser is not null)
+                    {
+                        <MudText Typo="Typo.body2"><strong>Email Confirmed:</strong> @(AuthSession.CurrentUser.EmailConfirmed ? "Yes" : "No")</MudText>
+                        <MudText Typo="Typo.body2"><strong>Two-Factor Enabled:</strong> @(AuthSession.CurrentUser.TwoFactorEnabled ? "Enabled" : "Disabled")</MudText>
+                        <MudText Typo="Typo.body2"><strong>Must Change Password:</strong> @(AuthSession.CurrentUser.MustChangePassword ? "Yes" : "No")</MudText>
+                    }
+                    @if (AuthSession.ExpiresAtUtc.HasValue)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Token expires: @AuthSession.ExpiresAtUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+                        </MudText>
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="pa-6" data-testid="auth-change-password-card">
+                <MudStack Spacing="3">
+                    <MudText Typo="Typo.h6">Change Password</MudText>
+                    <MudTextField T="string"
+                                  Label="Current Password"
+                                  @bind-Value="_currentPassword"
+                                  InputType="InputType.Password"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  data-testid="auth-current-password" />
+                    <MudTextField T="string"
+                                  Label="New Password"
+                                  @bind-Value="_newPassword"
+                                  InputType="InputType.Password"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  data-testid="auth-new-password" />
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Disabled="@_isBusy"
+                               data-testid="auth-change-password-submit"
+                               OnClick="ChangePasswordAsync">
+                        Update Password
+                    </MudButton>
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Outlined="true" Class="pa-6" data-testid="auth-2fa-card">
+                <MudStack Spacing="3">
+                    <MudText Typo="Typo.h6">Email Two-Factor Authentication (2FA)</MudText>
+                    @if (AuthSession.CurrentUser?.TwoFactorEnabled == true)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Email-based 2FA is currently active on your account. Enter your current password to disable it.
+                        </MudText>
+                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                            <MudTextField T="string"
+                                          Label="Current Password"
+                                          @bind-Value="_disableTwoFactorPassword"
+                                          InputType="InputType.Password"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          data-testid="auth-2fa-disable-password" />
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Error"
+                                       Disabled="@_isBusy"
+                                       data-testid="auth-2fa-disable-submit"
+                                       OnClick="DisableTwoFactorAsync">
+                                Disable 2FA
+                            </MudButton>
+                        </MudStack>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">
+                            Request a verification code via email, then confirm the code to enable 2FA.
+                        </MudText>
+                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       Disabled="@_isBusy"
+                                       data-testid="auth-2fa-request-button"
+                                       OnClick="RequestTwoFactorActivationAsync">
+                                Send Activation Code
+                            </MudButton>
+                            <MudTextField T="string"
+                                          Label="Activation Code"
+                                          @bind-Value="_twoFactorActivationCode"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense"
+                                          data-testid="auth-2fa-confirm-code" />
+                            <MudButton Variant="Variant.Filled"
+                                       Color="Color.Primary"
+                                       Disabled="@_isBusy"
+                                       data-testid="auth-2fa-confirm-button"
+                                       OnClick="ConfirmTwoFactorActivationAsync">
+                                Confirm &amp; Enable 2FA
+                            </MudButton>
+                        </MudStack>
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _isBusy;
+    private string? _errorMessage;
+    private string? _successMessage;
+
+    private string _loginEmail = string.Empty;
+    private string _loginPassword = string.Empty;
+    private string? _pendingTwoFactorChallengeToken;
+    private string _twoFactorLoginCode = string.Empty;
+
+    private string _recoveryEmail = string.Empty;
+    private string _resetToken = string.Empty;
+    private string _resetNewPassword = string.Empty;
+
+    private string _currentPassword = string.Empty;
+    private string _newPassword = string.Empty;
+    private string _twoFactorActivationCode = string.Empty;
+    private string _disableTwoFactorPassword = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        AuthSession.SessionChanged += HandleSessionChanged;
+        await AuthSession.RestoreAsync(_disposeCts.Token);
+        if (AuthSession.IsAuthenticated && AuthSession.CurrentUser is null)
+        {
+            await LoadCurrentUserAsync();
+        }
+    }
+
+    private void HandleSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task LoginAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_loginEmail) || string.IsNullOrWhiteSpace(_loginPassword))
+        {
+            _errorMessage = "Email and password are required.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.LoginAsync(
+                new LoginRequest(_loginEmail.Trim(), _loginPassword),
+                _disposeCts.Token);
+
+            _loginPassword = string.Empty;
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Sign-in failed.";
+                return;
+            }
+
+            if (result.Value.RequiresTwoFactor)
+            {
+                _pendingTwoFactorChallengeToken = result.Value.TwoFactorChallengeToken;
+                _successMessage = "A two-factor verification code was sent to your email.";
+                return;
+            }
+
+            if (result.Value.Token is null)
+            {
+                _errorMessage = "Server did not return an authentication token.";
+                return;
+            }
+
+            await AuthSession.SetTokenAsync(result.Value.Token, _disposeCts.Token);
+            await LoadCurrentUserAsync();
+            Snackbar.Add("Signed in successfully.", Severity.Success);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ConfirmTwoFactorLoginAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_pendingTwoFactorChallengeToken) || string.IsNullOrWhiteSpace(_twoFactorLoginCode))
+        {
+            _errorMessage = "Enter the verification code sent to your email.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.ConfirmTwoFactorLoginAsync(
+                new ConfirmTwoFactorLoginRequest(_pendingTwoFactorChallengeToken, _twoFactorLoginCode.Trim()),
+                _disposeCts.Token);
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Two-factor verification failed.";
+                return;
+            }
+
+            _pendingTwoFactorChallengeToken = null;
+            _twoFactorLoginCode = string.Empty;
+            await AuthSession.SetTokenAsync(result.Value, _disposeCts.Token);
+            await LoadCurrentUserAsync();
+            Snackbar.Add("Two-factor sign-in completed.", Severity.Success);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task LoadCurrentUserAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            var me = await AuthApiClient.GetMeAsync(_disposeCts.Token);
+            if (me.IsSuccess && me.Value is not null)
+            {
+                AuthSession.SetCurrentUser(me.Value);
+            }
+            else if (me.Error is not null)
+            {
+                _errorMessage = me.Error.UserMessage;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_currentPassword) || string.IsNullOrWhiteSpace(_newPassword))
+        {
+            _errorMessage = "Current password and new password are required.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.ChangePasswordAsync(
+                new ChangePasswordRequest(_currentPassword, _newPassword),
+                _disposeCts.Token);
+
+            _currentPassword = string.Empty;
+            _newPassword = string.Empty;
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Password change failed.";
+                return;
+            }
+
+            _successMessage = "Password updated successfully.";
+            await LoadCurrentUserAsync();
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task RequestTwoFactorActivationAsync()
+    {
+        ClearMessages();
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.RequestTwoFactorActivationAsync(_disposeCts.Token);
+            if (!result.IsSuccess)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Unable to send two-factor activation code.";
+                return;
+            }
+
+            _successMessage = result.Value?.Message ?? "Two-factor activation code sent to your email.";
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ConfirmTwoFactorActivationAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_twoFactorActivationCode))
+        {
+            _errorMessage = "Enter the activation code sent to your email.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.ConfirmTwoFactorActivationAsync(
+                new ConfirmTwoFactorActivationRequest(_twoFactorActivationCode.Trim()),
+                _disposeCts.Token);
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Unable to confirm two-factor activation.";
+                return;
+            }
+
+            _twoFactorActivationCode = string.Empty;
+            _successMessage = "Two-factor authentication enabled.";
+            await LoadCurrentUserAsync();
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task DisableTwoFactorAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_disableTwoFactorPassword))
+        {
+            _errorMessage = "Enter your current password to disable two-factor authentication.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.DisableTwoFactorAsync(
+                new DisableTwoFactorRequest(_disableTwoFactorPassword),
+                _disposeCts.Token);
+
+            _disableTwoFactorPassword = string.Empty;
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Unable to disable two-factor authentication.";
+                return;
+            }
+
+            _successMessage = "Two-factor authentication disabled.";
+            await LoadCurrentUserAsync();
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ForgotPasswordAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_recoveryEmail))
+        {
+            _errorMessage = "Enter your account email address.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.ForgotPasswordAsync(
+                new ForgotPasswordRequest(_recoveryEmail.Trim()),
+                _disposeCts.Token);
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Unable to initiate password recovery.";
+                return;
+            }
+
+            _successMessage = result.Value?.Message ?? "If the account exists and is verified, a recovery email has been sent.";
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ResetPasswordAsync()
+    {
+        ClearMessages();
+        if (string.IsNullOrWhiteSpace(_recoveryEmail) ||
+            string.IsNullOrWhiteSpace(_resetToken) ||
+            string.IsNullOrWhiteSpace(_resetNewPassword))
+        {
+            _errorMessage = "Email, reset token, and new password are required.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await AuthApiClient.ResetPasswordAsync(
+                new ResetPasswordRequest(_recoveryEmail.Trim(), _resetToken.Trim(), _resetNewPassword),
+                _disposeCts.Token);
+
+            _resetToken = string.Empty;
+            _resetNewPassword = string.Empty;
+
+            if (!result.IsSuccess)
+            {
+                _errorMessage = result.Error?.UserMessage ?? "Password reset failed.";
+                return;
+            }
+
+            _successMessage = result.Value?.Message ?? "Password has been reset successfully. You can now sign in.";
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        ClearMessages();
+        await AuthSession.SignOutAsync(_disposeCts.Token);
+        Snackbar.Add("Signed out.", Severity.Info);
+    }
+
+    private void ClearMessages()
+    {
+        _errorMessage = null;
+        _successMessage = null;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        AuthSession.SessionChanged -= HandleSessionChanged;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

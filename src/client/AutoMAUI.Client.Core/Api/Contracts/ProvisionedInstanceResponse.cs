@@ -29,4 +29,11 @@ public sealed record ProvisionedInstanceResponse(
     string? LastErrorMessage,
     DateTimeOffset? TerminatedAtUtc,
     bool IsStaleEndpoint,
-    bool IsActive);
+    bool IsActive,
+    bool SupportsLiveInferenceEndpoint = true,
+    string? NotebookUrl = null,
+    string? ExecutionMode = null,
+    string? DetectedAccelerator = null,
+    string? OutputArtifactsSummary = null,
+    DateTimeOffset? CompletedAtUtc = null,
+    Guid? ProviderProfileId = null);

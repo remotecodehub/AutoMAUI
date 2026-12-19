@@ -20,8 +20,14 @@ public sealed class SetupWizardProgress
     /// <summary>Gets or sets the user-selected Server API base address override (non-secret).</summary>
     public string? ServerBaseAddress { get; set; }
 
-    /// <summary>Gets or sets the selected GPU compute provider (RunPod, VastAi, or LambdaCloud).</summary>
-    public ComputeProviderKind SelectedProvider { get; set; } = ComputeProviderKind.RunPod;
+    /// <summary>Gets or sets the selected GPU compute provider (GoogleColab, RunPod, VastAi, or LambdaCloud).</summary>
+    public ComputeProviderKind SelectedProvider { get; set; } = ComputeProviderKind.GoogleColab;
+
+    /// <summary>Gets or sets the explicitly selected multi-account provider profile identifier.</summary>
+    public Guid? SelectedProviderProfileId { get; set; }
+
+    /// <summary>Gets or sets an optional Google Colab session name override.</summary>
+    public string? ColabSessionName { get; set; }
 
     /// <summary>Gets or sets the configured Hugging Face repository ID.</summary>
     public string ModelRepoId { get; set; } = "Qwen/Qwen2.5-1.5B-Instruct-GGUF";

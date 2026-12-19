@@ -1,0 +1,238 @@
+@page "/models"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IModelsApiClient ModelsClient
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Model Management</PageTitle>
+
+<PageHeader Title="Server Model Management"
+            Subtitle="Inspect server-owned GGUF model configuration, local storage discovery, and authenticated Hugging Face downloads">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@_isLoading"
+                   data-testid="models-refresh-button"
+                   OnClick="LoadAsync">
+            Refresh
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_error is not null)
+{
+    <ErrorState Title="Model management request failed"
+                Message="@_error.UserMessage"
+                RetryLabel="Retry"
+                OnRetry="LoadAsync" />
+}
+
+@if (_status is not null)
+{
+    <MudPaper Outlined="true" Class="pa-4 mb-6" data-testid="models-status-card">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                <MudText Typo="Typo.h6">Active Model Status</MudText>
+                <MudChip T="string" Size="Size.Small" Color="@GetStateColor(_status.State)" data-testid="models-state-chip">
+                    @_status.State
+                </MudChip>
+            </MudStack>
+            <MudText Typo="Typo.body2"><strong>Repository:</strong> @(_status.RepositoryId ?? "Not configured")</MudText>
+            <MudText Typo="Typo.body2"><strong>Filename:</strong> @(_status.Filename ?? "Not configured") (rev: @_status.Revision)</MudText>
+            <MudText Typo="Typo.body2"><strong>Models Directory:</strong> <code>@_status.ModelsDirectory</code></MudText>
+            <MudText Typo="Typo.body2"><strong>Hugging Face Token Configured:</strong> @(_status.HasHuggingFaceToken ? "Yes" : "No")</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@_status.SafeMessage</MudText>
+            <MudStack Row="true" Spacing="2" Class="mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_isBusy || !_status.IsConfigured)" data-testid="models-download-button" OnClick="StartDownloadAsync">
+                    Download / Verify Model
+                </MudButton>
+                @if (_status.State == ModelDownloadState.Downloading)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Disabled="@_isBusy" OnClick="CancelDownloadAsync">
+                        Cancel Download
+                    </MudButton>
+                }
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+}
+
+<MudPaper Outlined="true" Class="pa-4 mb-6" data-testid="models-config-form">
+    <MudStack Spacing="3">
+        <MudText Typo="Typo.h6">Configure Active GGUF Source</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="5">
+                <MudTextField T="string" Label="Hugging Face Repository ID" @bind-Value="_repoId" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="4">
+                <MudTextField T="string" Label="GGUF Filename" @bind-Value="_filename" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudTextField T="string" Label="Revision" @bind-Value="_revision" Variant="Variant.Outlined" Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_isBusy" data-testid="models-save-config-button" OnClick="SaveConfigAsync">
+            Save Model Configuration
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+@if (_localFiles.Count > 0)
+{
+    <MudSimpleTable Dense="true" Hover="true" Outlined="true" data-testid="models-local-table">
+        <thead>
+            <tr>
+                <th>Filename</th>
+                <th>Size (Bytes)</th>
+                <th>Valid</th>
+                <th>Last Modified</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var file in _localFiles)
+            {
+                <tr>
+                    <td><code>@file.Filename</code></td>
+                    <td>@file.SizeBytes.ToString("N0")</td>
+                    <td>@(file.IsValid ? "Yes" : "Incomplete")</td>
+                    <td>@file.LastModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+}
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _isLoading;
+    private bool _isBusy;
+    private ApiError? _error;
+    private ModelStatusSnapshot? _status;
+    private IReadOnlyList<LocalModelFileInfo> _localFiles = [];
+
+    private string _repoId = string.Empty;
+    private string _filename = string.Empty;
+    private string _revision = "main";
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _error = null;
+        try
+        {
+            var statusTask = ModelsClient.GetStatusAsync(_disposeCts.Token);
+            var localTask = ModelsClient.DiscoverLocalAsync(_disposeCts.Token);
+            await Task.WhenAll(statusTask, localTask);
+
+            if (statusTask.Result.IsSuccess && statusTask.Result.Value is not null)
+            {
+                _status = statusTask.Result.Value;
+                _repoId = _status.RepositoryId ?? string.Empty;
+                _filename = _status.Filename ?? string.Empty;
+                _revision = string.IsNullOrWhiteSpace(_status.Revision) ? "main" : _status.Revision;
+            }
+            else
+            {
+                _error = statusTask.Result.Error;
+            }
+
+            if (localTask.Result.IsSuccess && localTask.Result.Value is not null)
+            {
+                _localFiles = localTask.Result.Value;
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task SaveConfigAsync()
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var result = await ModelsClient.ConfigureAsync(
+                new ModelConfigurationRequest(_repoId.Trim(), _filename.Trim(), _revision.Trim()),
+                _disposeCts.Token);
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _status = result.Value;
+                Snackbar.Add("Model configuration saved.", Severity.Success);
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task StartDownloadAsync()
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var result = await ModelsClient.StartDownloadAsync(new ModelDownloadRequest(Wait: false), _disposeCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _status = result.Value;
+                Snackbar.Add(result.Value.SafeMessage, Severity.Info);
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task CancelDownloadAsync()
+    {
+        _isBusy = true;
+        try
+        {
+            var result = await ModelsClient.CancelDownloadAsync(_disposeCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _status = result.Value;
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private static Color GetStateColor(ModelDownloadState state) => state switch
+    {
+        ModelDownloadState.Available => Color.Success,
+        ModelDownloadState.Downloading or ModelDownloadState.Configured => Color.Info,
+        ModelDownloadState.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

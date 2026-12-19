@@ -1,0 +1,178 @@
+@page "/setup-status"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject ISetupApiClient SetupApiClient
+@inject IAuthSessionService AuthSession
+
+<PageTitle>@AppOptions.ApplicationName — Setup Status</PageTitle>
+
+<PageHeader Title="Server Configuration Readiness"
+            Subtitle="Inspect the live Server progressive setup checklist and navigate directly to incomplete configuration steps">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@_isLoading"
+                   data-testid="setup-status-refresh"
+                   OnClick="LoadStatusAsync">
+            Refresh Status
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_error is not null)
+{
+    @if (_error.Kind is ApiErrorKind.Unauthorized or ApiErrorKind.Forbidden)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4" data-testid="setup-status-auth-required">
+            @_error.UserMessage
+            <div class="mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Href="/account">
+                    Sign In on Account Page
+                </MudButton>
+            </div>
+        </MudAlert>
+    }
+    else
+    {
+        <ErrorState Title="Unable to query Server setup status"
+                    Message="@_error.UserMessage"
+                    RetryLabel="Retry"
+                    OnRetry="LoadStatusAsync" />
+    }
+}
+else if (_isLoading)
+{
+    <LoadingState Title="Evaluating Server configuration readiness"
+                  Description="Fetching setup stages from GET /api/v1/setup/status..."
+                  ShowSkeleton="true" />
+}
+else if (_report is not null)
+{
+    <MudPaper Outlined="true" Class="pa-4 mb-4" data-testid="setup-status-summary">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+            <MudStack Spacing="1">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudText Typo="Typo.h6">Environment: @_report.EnvironmentName</MudText>
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Variant="Variant.Filled"
+                             Color="@(_report.IsBaselineOperational ? Color.Success : Color.Warning)"
+                             data-testid="setup-status-baseline-chip">
+                        @(_report.IsBaselineOperational ? "Baseline Operational" : "Configuration Incomplete")
+                    </MudChip>
+                </MudStack>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Completed @_report.CompletedCount / @_report.TotalStages total stages (@_report.RequiredCompletedCount / @_report.RequiredTotalCount required) ·
+                    Evaluated @_report.EvaluatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+                </MudText>
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+
+    <MudSimpleTable Dense="true" Hover="true" Outlined="true" data-testid="setup-status-table">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Stage</th>
+                <th>Requirement</th>
+                <th>Status</th>
+                <th>Details</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var stage in _report.Stages)
+            {
+                var actionLink = ResolveActionLink(stage.Key);
+                <tr data-testid="@($"setup-stage-{stage.Key}")">
+                    <td>@stage.StageNumber</td>
+                    <td><strong>@stage.Title</strong></td>
+                    <td>@(stage.Required ? "Required" : "Optional")</td>
+                    <td>
+                        <MudChip T="string" Size="Size.Small" Color="@GetStageColor(stage)">
+                            @stage.Status
+                        </MudChip>
+                    </td>
+                    <td>@stage.Details</td>
+                    <td>
+                        @if (!stage.Completed && actionLink is not null)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Href="@actionLink.Value.Href">
+                                @actionLink.Value.Label
+                            </MudButton>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+}
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _isLoading;
+    private ApiError? _error;
+    private SetupStatusReport? _report;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthSession.RestoreAsync(_disposeCts.Token);
+        await LoadStatusAsync();
+    }
+
+    private async Task LoadStatusAsync()
+    {
+        _isLoading = true;
+        _error = null;
+        try
+        {
+            var result = await SetupApiClient.GetStatusAsync(_disposeCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _report = result.Value;
+            }
+            else
+            {
+                _error = result.Error ?? new ApiError(ApiErrorKind.ServerError, "Failed to retrieve setup status.");
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static Color GetStageColor(SetupStageStatus stage) =>
+        stage.Completed
+            ? Color.Success
+            : stage.Status.Equals("Warning", StringComparison.OrdinalIgnoreCase)
+                ? Color.Warning
+                : stage.Required
+                    ? Color.Error
+                    : Color.Info;
+
+    private static (string Href, string Label)? ResolveActionLink(string stageKey)
+    {
+        var key = stageKey.ToLowerInvariant();
+        if (key.Contains("password") || key.Contains("root") || key.Contains("auth") || key.Contains("identity") || key.Contains("2fa"))
+            return ("/account", "Open Account");
+        if (key.Contains("apikey") || key.Contains("api_key"))
+            return ("/api-keys", "Manage API Keys");
+        if (key.Contains("profile") || key.Contains("provider"))
+            return ("/provider-profiles", "Provider Profiles");
+        if (key.Contains("model"))
+            return ("/models", "Model Configuration");
+        if (key.Contains("provision") || key.Contains("tunnel") || key.Contains("inference"))
+            return ("/setup", "Open Setup Wizard");
+        return ("/server-status", "Server Diagnostics");
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

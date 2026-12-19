@@ -1,0 +1,285 @@
+@page "/api-keys"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IApiKeysApiClient ApiKeysClient
+@inject IAuthSessionService AuthSession
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — API Keys</PageTitle>
+
+<PageHeader Title="Scoped API Keys"
+            Subtitle="Create, inspect, and revoke scoped SHA-256 hashed API keys for automation clients">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@_isLoading"
+                   data-testid="apikeys-refresh-button"
+                   OnClick="LoadKeysAsync">
+            Refresh
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+@if (_newlyCreatedKey is not null)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Filled" Class="mb-4" data-testid="apikey-onetime-plaintext">
+        <MudStack Spacing="1">
+            <MudText Typo="Typo.subtitle2">Copy your new API key now — it will never be shown again:</MudText>
+            <code style="user-select: all;">@_newlyCreatedKey.PlaintextKey</code>
+            <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" OnClick="@(() => _newlyCreatedKey = null)">
+                Dismiss
+            </MudButton>
+        </MudStack>
+    </MudAlert>
+}
+
+@if (_error is not null)
+{
+    @if (_error.Kind is ApiErrorKind.Unauthorized or ApiErrorKind.Forbidden)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4" data-testid="apikeys-auth-error">
+            @_error.UserMessage
+            <div class="mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Href="/account">
+                    Sign In
+                </MudButton>
+            </div>
+        </MudAlert>
+    }
+    else
+    {
+        <ErrorState Title="API key operation failed"
+                    Message="@_error.UserMessage"
+                    RetryLabel="Retry"
+                    OnRetry="LoadKeysAsync" />
+    }
+}
+
+<MudPaper Outlined="true" Class="pa-4 mb-6" data-testid="apikey-create-form">
+    <MudStack Spacing="3">
+        <MudText Typo="Typo.h6">Create Scoped API Key</MudText>
+        <MudGrid Spacing="2">
+            <MudItem xs="12" sm="4">
+                <MudTextField T="string"
+                              Label="Key Name"
+                              @bind-Value="_newKeyName"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              data-testid="apikey-name-input" />
+            </MudItem>
+            <MudItem xs="12" sm="5">
+                <MudTextField T="string"
+                              Label="Scopes (comma-separated)"
+                              @bind-Value="_newKeyScopes"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              HelperText="Example: configuration.read, providers.accounts.read, provisioning.instances.read"
+                              data-testid="apikey-scopes-input" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudNumericField T="int?"
+                                 Label="Expires in Days (optional)"
+                                 @bind-Value="_expiresInDays"
+                                 Min="1"
+                                 Max="365"
+                                 Variant="Variant.Outlined"
+                                 Margin="Margin.Dense" />
+            </MudItem>
+        </MudGrid>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="@_isSubmitting"
+                   data-testid="apikey-create-button"
+                   OnClick="CreateKeyAsync">
+            @(_isSubmitting ? "Creating..." : "Create API Key")
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+@if (_isLoading)
+{
+    <LoadingState Title="Loading API keys" Description="Fetching issued API keys from AutoMAUI Server..." ShowSkeleton="true" />
+}
+else if (_keys.Count == 0 && _error is null)
+{
+    <EmptyState Icon="@Icons.Material.Filled.VpnKey"
+                Title="No API keys issued"
+                Description="Create a scoped API key above for CLI or automation access." />
+}
+else if (_keys.Count > 0)
+{
+    <MudSimpleTable Dense="true" Hover="true" Outlined="true" data-testid="apikeys-table">
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Prefix</th>
+                <th>Scopes</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Expires</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var key in _keys)
+            {
+                <tr data-testid="@($"apikey-row-{key.Id:D}")">
+                    <td><strong>@key.Name</strong></td>
+                    <td><code>@key.KeyPrefix</code></td>
+                    <td>@string.Join(", ", key.Scopes)</td>
+                    <td>
+                        <MudChip T="string" Size="Size.Small" Color="@(key.IsActive ? Color.Success : Color.Default)">
+                            @(key.IsActive ? "Active" : key.RevokedAtUtc.HasValue ? "Revoked" : "Expired")
+                        </MudChip>
+                    </td>
+                    <td>@key.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                    <td>@(key.ExpiresAtUtc?.ToLocalTime().ToString("yyyy-MM-dd") ?? "Never")</td>
+                    <td>
+                        @if (key.IsActive)
+                        {
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       Disabled="@_isSubmitting"
+                                       data-testid="@($"apikey-revoke-{key.Id:D}")"
+                                       OnClick="@(() => RevokeKeyAsync(key))">
+                                Revoke
+                            </MudButton>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+}
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private bool _isLoading;
+    private bool _isSubmitting;
+    private ApiError? _error;
+    private List<ApiKeyMetadata> _keys = [];
+    private ApiKeyCreationResult? _newlyCreatedKey;
+
+    private string _newKeyName = string.Empty;
+    private string _newKeyScopes = "configuration.read, providers.accounts.read, provisioning.instances.read";
+    private int? _expiresInDays = 30;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthSession.RestoreAsync(_disposeCts.Token);
+        await LoadKeysAsync();
+    }
+
+    private async Task LoadKeysAsync()
+    {
+        _isLoading = true;
+        _error = null;
+        try
+        {
+            var result = await ApiKeysClient.ListAsync(_disposeCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _keys = [.. result.Value.Items];
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task CreateKeyAsync()
+    {
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_newKeyName))
+        {
+            _error = new ApiError(ApiErrorKind.Validation, "API key name is required.");
+            return;
+        }
+
+        var scopes = _newKeyScopes
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (scopes.Length == 0)
+        {
+            _error = new ApiError(ApiErrorKind.Validation, "At least one permission scope is required.");
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            DateTimeOffset? expiresAt = _expiresInDays.HasValue
+                ? DateTimeOffset.UtcNow.AddDays(_expiresInDays.Value)
+                : null;
+
+            var result = await ApiKeysClient.CreateAsync(
+                new CreateApiKeyRequest(_newKeyName.Trim(), scopes, expiresAt),
+                _disposeCts.Token);
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _newlyCreatedKey = result.Value;
+            _newKeyName = string.Empty;
+            Snackbar.Add("API key created. Copy the plaintext key now.", Severity.Success);
+            await LoadKeysAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task RevokeKeyAsync(ApiKeyMetadata key)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Revoke API Key",
+            $"Revoke API key '{key.Name}' ({key.KeyPrefix})? Clients using this key will immediately lose access.",
+            yesText: "Revoke",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            var result = await ApiKeysClient.RevokeAsync(key.Id, _disposeCts.Token);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Snackbar.Add($"Revoked API key '{key.Name}'.", Severity.Info);
+            await LoadKeysAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

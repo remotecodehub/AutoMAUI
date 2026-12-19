@@ -46,6 +46,14 @@
                 OnRetry="LoadInstancesAsync" />
 }
 
+@if (_currentEndpoint is not null)
+{
+    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-4" data-testid="current-ready-endpoint-banner">
+        <strong>Current Ready Inference Endpoint:</strong> <code>@_currentEndpoint.InferenceEndpoint</code>
+        (@_currentEndpoint.Provider · Model: <code>@_currentEndpoint.ModelFilename</code> · Tunnel: @_currentEndpoint.TunnelMode)
+    </MudAlert>
+}
+
 @if (_healthReport is not null)
 {
     <MudPaper Outlined="true" Class="pa-4 mb-6" data-testid="aggregate-health-panel">
@@ -145,15 +153,48 @@ else
                     </MudCardHeader>
                     <MudCardContent>
                         <MudStack Spacing="1">
-                            <MudText Typo="Typo.body2">
-                                <strong>Endpoint:</strong> @(instance.InferenceEndpoint ?? "Pending")
-                            </MudText>
+                            @if (instance.ProviderProfileId.HasValue)
+                            {
+                                <MudText Typo="Typo.body2">
+                                    <strong>Provider Profile ID:</strong> <code>@instance.ProviderProfileId</code>
+                                </MudText>
+                            }
+                            @if (instance.State == ProvisioningLifecycleState.Completed && (!instance.SupportsLiveInferenceEndpoint || string.IsNullOrWhiteSpace(instance.InferenceEndpoint)))
+                            {
+                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                                    Execution completed without exposing a live OpenAI-compatible HTTP inference endpoint.
+                                </MudAlert>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.body2">
+                                    <strong>Endpoint:</strong> @(instance.InferenceEndpoint ?? "Pending")
+                                </MudText>
+                            }
                             <MudText Typo="Typo.body2">
                                 <strong>Tunnel:</strong> @instance.TunnelMode (@(instance.TunnelEndpoint ?? "—"))
                             </MudText>
+                            @if (!string.IsNullOrWhiteSpace(instance.NotebookSessionName) || !string.IsNullOrWhiteSpace(instance.NotebookExecutionStatus))
+                            {
+                                <MudText Typo="Typo.body2">
+                                    <strong>Notebook:</strong> @(instance.NotebookSessionName ?? "—") · @(instance.NotebookExecutionStatus ?? "—")
+                                </MudText>
+                            }
                             <MudText Typo="Typo.body2">
                                 <strong>Last health check:</strong> @(instance.LastHealthCheckAtUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "Never")
                             </MudText>
+                            @if (_colabStatuses.TryGetValue(instance.Id, out var colabStatus))
+                            {
+                                <MudAlert Severity="@(colabStatus.IsReachable ? Severity.Success : Severity.Warning)" Variant="Variant.Outlined" Dense="true" Class="mt-2" data-testid="@($"colab-status-{instance.Id:D}")">
+                                    <strong>Colab status:</strong> @colabStatus.State · Reachable: @(colabStatus.IsReachable ? "Yes" : "No") · @(colabStatus.DiagnosticMessage ?? colabStatus.NotebookExecutionStatus ?? "—")
+                                </MudAlert>
+                            }
+                            @if (_instanceHealthReports.TryGetValue(instance.Id, out var instHealth))
+                            {
+                                <MudAlert Severity="@(instHealth.OperationalState == ProvisioningLifecycleState.Ready ? Severity.Success : Severity.Warning)" Variant="Variant.Outlined" Dense="true" Class="mt-2" data-testid="@($"instance-health-{instance.Id:D}")">
+                                    <strong>Instance health:</strong> @instHealth.OperationalState · /v1/models: @(instHealth.ModelsEndpointSucceeded ? "Pass" : "Fail") · Smoke test: @(instHealth.SmokeTestSucceeded ? "Pass" : "Fail")
+                                </MudAlert>
+                            }
                             @if (!string.IsNullOrWhiteSpace(instance.LastErrorMessage))
                             {
                                 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2">
@@ -163,6 +204,24 @@ else
                         </MudStack>
                     </MudCardContent>
                     <MudCardActions>
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   Disabled="@_isMutating"
+                                   OnClick="@(() => CheckSingleInstanceHealthAsync(instance.Id))">
+                            Check health
+                        </MudButton>
+                        @if (instance.Provider == ComputeProviderKind.GoogleColab)
+                        {
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Info"
+                                       Size="Size.Small"
+                                       Disabled="@_isMutating"
+                                       data-testid="@($"colab-status-btn-{instance.Id:D}")"
+                                       OnClick="@(() => CheckColabStatusAsync(instance.Id))">
+                                Colab status
+                            </MudButton>
+                        }
                         <MudButton Variant="Variant.Text"
                                    Color="Color.Primary"
                                    Size="Size.Small"
@@ -208,6 +267,15 @@ else
     /// <summary>Latest aggregate health report.</summary>
     private AggregateInferenceHealthReport? _healthReport;
 
+    /// <summary>Current ready inference endpoint, when available.</summary>
+    private CurrentInferenceEndpointResponse? _currentEndpoint;
+
+    /// <summary>Per-instance Colab notebook status snapshots.</summary>
+    private readonly Dictionary<Guid, ColabNotebookStatusResponse> _colabStatuses = [];
+
+    /// <summary>Per-instance health check snapshots.</summary>
+    private readonly Dictionary<Guid, InferenceInstanceHealthReport> _instanceHealthReports = [];
+
     /// <summary>Loading flag for instance list.</summary>
     private bool _isLoading = true;
 
@@ -234,7 +302,8 @@ else
 
         var instancesTask = ProvisioningApiClient.ListInstancesAsync(_pageCts.Token);
         var latestHealthTask = ProvisioningApiClient.GetLatestHealthAsync(_pageCts.Token);
-        await Task.WhenAll(instancesTask, latestHealthTask);
+        var currentEndpointTask = ProvisioningApiClient.GetCurrentEndpointAsync(_pageCts.Token);
+        await Task.WhenAll(instancesTask, latestHealthTask, currentEndpointTask);
 
         if (_pageCts.IsCancellationRequested)
         {
@@ -255,7 +324,53 @@ else
             _healthReport = latestHealthTask.Result.Value;
         }
 
+        _currentEndpoint = currentEndpointTask.Result.IsSuccess ? currentEndpointTask.Result.Value : null;
+
         _isLoading = false;
+    }
+
+    /// <summary>Queries per-instance Google Colab status via <c>GET /api/v1/provision/instances/{id}/colab</c>.</summary>
+    private async Task CheckColabStatusAsync(Guid instanceId)
+    {
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.GetColabStatusAsync(instanceId, _pageCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _colabStatuses[instanceId] = result.Value;
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>Queries per-instance health via <c>GET /api/v1/provision/instances/{id}/health</c>.</summary>
+    private async Task CheckSingleInstanceHealthAsync(Guid instanceId)
+    {
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.CheckInstanceHealthAsync(instanceId, _pageCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _instanceHealthReports[instanceId] = result.Value;
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
     }
 
     /// <summary>Triggers an on-demand aggregate inference health sweep.</summary>

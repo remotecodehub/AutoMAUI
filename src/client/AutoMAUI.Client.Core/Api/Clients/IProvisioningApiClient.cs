@@ -9,6 +9,10 @@ namespace AutoMAUI.Client.Core.Api.Clients;
 /// </summary>
 public interface IProvisioningApiClient
 {
+    /// <summary>Lists registered compute providers and capabilities via <c>GET /api/v1/provision/providers</c>.</summary>
+    Task<ApiResult<IReadOnlyList<ComputeProviderCapabilityMetadata>>> ListProvidersAsync(
+        CancellationToken cancellationToken = default);
+
     /// <summary>Initiates provisioning via <c>POST /api/v1/provision</c>.</summary>
     Task<ApiResult<ProvisionedInstanceResponse>> ProvisionAsync(
         ProvisionInferenceRequest request,
@@ -24,6 +28,11 @@ public interface IProvisioningApiClient
 
     /// <summary>Retrieves a single instance via <c>GET /api/v1/provision/instances/{instanceId}</c>.</summary>
     Task<ApiResult<ProvisionedInstanceResponse>> GetInstanceAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Retrieves Google Colab notebook execution/session status via <c>GET /api/v1/provision/instances/{instanceId}/colab</c>.</summary>
+    Task<ApiResult<ColabNotebookStatusResponse>> GetColabStatusAsync(
         Guid instanceId,
         CancellationToken cancellationToken = default);
 

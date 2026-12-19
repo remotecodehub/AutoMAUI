@@ -45,5 +45,8 @@ public enum ProvisioningLifecycleState
     Terminating = 12,
 
     /// <summary>The compute instance has been terminated.</summary>
-    Terminated = 13
+    Terminated = 13,
+
+    /// <summary>A batch or notebook-only workload completed execution without exposing a live HTTP inference endpoint.</summary>
+    Completed = 14
 }

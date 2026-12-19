@@ -86,6 +86,86 @@ internal static class ServerApiHttpExecutor
     }
 
     /// <summary>
+    /// Sends an HTTP request that returns no response body (for example, <c>204 No Content</c>)
+    /// while preserving centralized timeout, cancellation, and error normalization.
+    /// </summary>
+    /// <param name="httpClient">The configured typed <see cref="HttpClient"/>.</param>
+    /// <param name="options">The server API options governing base address validation and timeouts.</param>
+    /// <param name="method">The HTTP method to send.</param>
+    /// <param name="relativeUri">The relative endpoint path.</param>
+    /// <param name="timeout">The per-request timeout duration.</param>
+    /// <param name="cancellationToken">A token that cancels the operation.</param>
+    /// <param name="extraHeaders">Optional per-request HTTP headers.</param>
+    /// <returns>An <see cref="ApiResult{T}"/> containing <see langword="true"/> on success or a structured error.</returns>
+    public static async Task<ApiResult<bool>> SendNoContentAsync(
+        HttpClient httpClient,
+        ServerApiOptions options,
+        HttpMethod method,
+        string relativeUri,
+        TimeSpan timeout,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? extraHeaders = null)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativeUri);
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ApiResult<bool>.Failure(new ApiError(ApiErrorKind.Canceled, "The request was canceled."));
+        }
+
+        if (!TryResolveRequestUri(httpClient, options, relativeUri, out var requestUri, out var configError))
+        {
+            return ApiResult<bool>.Failure(new ApiError(ApiErrorKind.ConfigurationInvalid, configError!));
+        }
+
+        using var request = new HttpRequestMessage(method, requestUri);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        if (extraHeaders is not null)
+        {
+            foreach (var (name, value) in extraHeaders)
+            {
+                request.Headers.TryAddWithoutValidation(name, value);
+            }
+        }
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout);
+
+        try
+        {
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutCts.Token);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var error = await BuildHttpErrorAsync(response, timeoutCts.Token);
+                return ApiResult<bool>.Failure(error);
+            }
+
+            return ApiResult<bool>.Success(true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return ApiResult<bool>.Failure(new ApiError(ApiErrorKind.Canceled, "The request was canceled."));
+        }
+        catch (OperationCanceledException)
+        {
+            return ApiResult<bool>.Failure(new ApiError(
+                ApiErrorKind.Timeout,
+                $"The request timed out after {(int)Math.Ceiling(timeout.TotalSeconds)} seconds."));
+        }
+        catch (HttpRequestException ex)
+        {
+            return ApiResult<bool>.Failure(ClassifyHttpRequestException(ex));
+        }
+    }
+
+    /// <summary>
     /// Executes an HTTP request with timeout/cancellation handling and consistent error normalization.
     /// </summary>
     /// <typeparam name="TRequest">The optional request payload type.</typeparam>

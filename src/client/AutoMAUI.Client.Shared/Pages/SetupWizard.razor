@@ -7,6 +7,8 @@
 @inject ISecretStore SecretStore
 @inject IServerConnectivityService ConnectivityService
 @inject IProvisioningApiClient ProvisioningApiClient
+@inject IProviderProfilesApiClient ProviderProfilesClient
+@inject IAuthSessionService AuthSession
 @inject IInferenceApiClient InferenceApiClient
 @inject IEnumerable<ISetupSectionExtension> SetupExtensions
 @inject ISnackbar Snackbar
@@ -165,20 +167,79 @@
 
         case 2:
             <MudStack Spacing="3">
-                <MudText Typo="Typo.h6">3. Inference Provider Selection</MudText>
+                <MudText Typo="Typo.h6">3. Inference Provider &amp; Account Profile Selection</MudText>
                 <MudSelect T="ComputeProviderKind"
                            Label="Compute Provider"
-                           @bind-Value="_progress.SelectedProvider"
+                           Value="_progress.SelectedProvider"
+                           ValueChanged="OnProviderChangedAsync"
                            Variant="Variant.Outlined"
                            data-testid="setup-provider-select">
+                    <MudSelectItem Value="ComputeProviderKind.GoogleColab">Google Colab (Interactive Notebook)</MudSelectItem>
                     <MudSelectItem Value="ComputeProviderKind.RunPod">RunPod (Docker GPU)</MudSelectItem>
                     <MudSelectItem Value="ComputeProviderKind.VastAi">Vast.ai (Marketplace Docker GPU)</MudSelectItem>
                     <MudSelectItem Value="ComputeProviderKind.LambdaCloud">Lambda Cloud (GPU VM)</MudSelectItem>
-                    <MudSelectItem Value="ComputeProviderKind.GoogleColab" Disabled="true">Google Colab (Unavailable — GPU quota exhausted)</MudSelectItem>
                 </MudSelect>
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-                    Google Colab remains supported by AutoMAUI Server, but is skipped for current GPU provisioning tests due to exhausted GPU quota.
-                </MudAlert>
+
+                @{
+                    var selectedCapability = _providerCapabilities.FirstOrDefault(p => p.Provider == _progress.SelectedProvider);
+                    var matchingProfiles = _availableProfiles.Where(p => p.Provider == _progress.SelectedProvider && p.IsEnabled).ToList();
+                    var selectedProfile = matchingProfiles.FirstOrDefault(p => p.Id == _progress.SelectedProviderProfileId);
+                }
+
+                @if (selectedCapability is not null)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="setup-provider-capability-info">
+                        <strong>@selectedCapability.DisplayName</strong> · Billing: <code>@selectedCapability.BillingTier</code> · Execution: <code>@selectedCapability.ExecutionModel</code> · Live HTTP endpoint: @(selectedCapability.SupportsLiveInferenceEndpoint ? "Supported" : "No")
+                        @if (selectedCapability.Limitations.Count > 0)
+                        {
+                            <div class="mt-1">@string.Join(" ", selectedCapability.Limitations)</div>
+                        }
+                    </MudAlert>
+                }
+
+                <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                    <MudSelect T="Guid?"
+                               Label="Provider Account Profile (explicit selection)"
+                               @bind-Value="_progress.SelectedProviderProfileId"
+                               Variant="Variant.Outlined"
+                               Clearable="true"
+                               HelperText="AutoMAUI never performs automatic account rotation or fallback."
+                               data-testid="setup-profile-select">
+                        @foreach (var prof in matchingProfiles)
+                        {
+                            <MudSelectItem T="Guid?" Value="@prof.Id">
+                                @prof.DisplayName (@(prof.AccountIdentifier ?? prof.SecretReference))@(prof.IsDefault ? " [Default]" : string.Empty)
+                            </MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Href="/provider-profiles">
+                        Manage Profiles
+                    </MudButton>
+                </MudStack>
+
+                @if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab)
+                {
+                    <MudTextField T="string"
+                                  Label="Colab Session Name (optional)"
+                                  @bind-Value="_progress.ColabSessionName"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText="Optional explicit notebook session identifier for this Colab execution."
+                                  data-testid="setup-colab-session-input" />
+                }
+
+                @if (selectedProfile is not null)
+                {
+                    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true" data-testid="setup-selected-profile-summary">
+                        Selected profile: <strong>@selectedProfile.DisplayName</strong> · Account: <strong>@(selectedProfile.AccountIdentifier ?? "Unlabeled")</strong> · Secret reference: <code>@selectedProfile.SecretReference</code>
+                    </MudAlert>
+                }
+                else if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" data-testid="setup-colab-profile-required">
+                        Google Colab provisioning requires an explicitly selected enabled Colab profile. Create or enable one on the Provider Profiles page.
+                    </MudAlert>
+                }
             </MudStack>
             break;
 
@@ -271,10 +332,17 @@
                 }
                 else
                 {
+                    var boundProfile = _availableProfiles.FirstOrDefault(p => p.Id == _progress.SelectedProviderProfileId);
                     <MudText Typo="Typo.body2">
-                        Provider: <strong>@_progress.SelectedProvider</strong> · Model: <code>@_progress.ModelFilename</code> · Image: <code>@_progress.DockerImage</code> · Tunnel: <strong>@_progress.TunnelMode</strong>
+                        Provider: <strong>@_progress.SelectedProvider</strong> · Model: <code>@_progress.ModelFilename</code> · Tunnel: <strong>@_progress.TunnelMode</strong>
                     </MudText>
-                    <MudCheckBox T="bool" @bind-Value="_confirmBillableProvision" Label="I confirm launching this potentially billable external GPU compute instance." Color="Color.Warning" data-testid="setup-confirm-provision-checkbox" />
+                    @if (boundProfile is not null)
+                    {
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="setup-provision-profile-identity">
+                            Bound profile: <strong>@boundProfile.DisplayName</strong> · Account: <strong>@(boundProfile.AccountIdentifier ?? "Unlabeled")</strong> · Profile ID: <code>@boundProfile.Id</code>
+                        </MudAlert>
+                    }
+                    <MudCheckBox T="bool" @bind-Value="_confirmBillableProvision" Label="I confirm submitting this explicit compute provisioning request using the selected provider and profile." Color="Color.Warning" data-testid="setup-confirm-provision-checkbox" />
                     <MudButton Variant="Variant.Filled"
                                Color="Color.Warning"
                                Disabled="@(_isBusy || !_confirmBillableProvision)"
@@ -284,9 +352,18 @@
                     </MudButton>
                     @if (_provisionedInstance is not null)
                     {
-                        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
-                            Instance <code>@_provisionedInstance.Id</code> is <strong>@_provisionedInstance.State</strong>. Endpoint: <code>@(_provisionedInstance.InferenceEndpoint ?? "Pending")</code>
-                        </MudAlert>
+                        @if (_provisionedInstance.State == ProvisioningLifecycleState.Completed && string.IsNullOrWhiteSpace(_provisionedInstance.InferenceEndpoint))
+                        {
+                            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" data-testid="setup-provision-batch-completed">
+                                Execution <code>@_provisionedInstance.Id</code> reached <strong>Completed</strong> without exposing a live OpenAI-compatible HTTP inference endpoint.
+                            </MudAlert>
+                        }
+                        else
+                        {
+                            <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" data-testid="setup-provision-result">
+                                Instance <code>@_provisionedInstance.Id</code> is <strong>@_provisionedInstance.State</strong>. Endpoint: <code>@(_provisionedInstance.InferenceEndpoint ?? "Pending")</code>
+                            </MudAlert>
+                        }
                     }
                 }
             </MudStack>
@@ -427,9 +504,13 @@
     private string _testPrompt = "Reply with OK if you can hear me.";
     private string? _testReply;
 
+    private IReadOnlyList<ComputeProviderCapabilityMetadata> _providerCapabilities = [];
+    private IReadOnlyList<ProviderAccountProfileResponse> _availableProfiles = [];
+
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
+        await AuthSession.RestoreAsync(_cts.Token);
         _progress = await SetupProgressStore.LoadAsync(_cts.Token);
         _serverAddressInput = _progress.ServerBaseAddress ?? ApiOptions.BaseAddress ?? string.Empty;
 
@@ -437,6 +518,35 @@
         {
             _adminKey = await SecretStore.GetAsync(AdminKeySecretName, _cts.Token) ?? string.Empty;
         }
+    }
+
+    private async Task LoadProvidersAndProfilesAsync()
+    {
+        var providersTask = ProvisioningApiClient.ListProvidersAsync(_cts.Token);
+        var profilesTask = ProviderProfilesClient.ListAsync(cancellationToken: _cts.Token);
+        await Task.WhenAll(providersTask, profilesTask);
+
+        if (providersTask.Result.IsSuccess && providersTask.Result.Value is not null)
+        {
+            _providerCapabilities = providersTask.Result.Value;
+        }
+
+        if (profilesTask.Result.IsSuccess && profilesTask.Result.Value is not null)
+        {
+            _availableProfiles = profilesTask.Result.Value.Items;
+        }
+    }
+
+    private Task OnProviderChangedAsync(ComputeProviderKind provider)
+    {
+        _progress.SelectedProvider = provider;
+        if (_progress.SelectedProviderProfileId.HasValue &&
+            !_availableProfiles.Any(p => p.Id == _progress.SelectedProviderProfileId && p.Provider == provider && p.IsEnabled))
+        {
+            _progress.SelectedProviderProfileId = null;
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>Validates URL syntax and probes server connectivity.</summary>
@@ -552,13 +662,13 @@
         }
     }
 
-    /// <summary>Initiates GPU provisioning via <c>POST /api/v1/provision</c>.</summary>
+    /// <summary>Initiates GPU or Colab provisioning via <c>POST /api/v1/provision</c>.</summary>
     private async Task ProvisionInstanceAsync()
     {
         _stepError = null;
-        if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab)
+        if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab && !_progress.SelectedProviderProfileId.HasValue)
         {
-            _stepError = "Google Colab is skipped for current GPU provisioning tests due to exhausted GPU quota.";
+            _stepError = "Google Colab provisioning requires an explicitly selected enabled Colab profile.";
             return;
         }
 
@@ -568,6 +678,7 @@
             var result = await ProvisioningApiClient.ProvisionAsync(new ProvisionInferenceRequest
             {
                 Provider = _progress.SelectedProvider,
+                ProviderProfileId = _progress.SelectedProviderProfileId,
                 ModelRepoId = _progress.ModelRepoId,
                 ModelFilename = _progress.ModelFilename,
                 ModelRevision = _progress.ModelRevision,
@@ -578,7 +689,8 @@
                 ContextSize = _progress.ContextSize,
                 GpuLayers = _progress.GpuLayers,
                 TunnelMode = _progress.TunnelMode,
-                DockerImage = _progress.DockerImage
+                DockerImage = _progress.SelectedProvider == ComputeProviderKind.GoogleColab ? null : _progress.DockerImage,
+                ColabSessionName = _progress.SelectedProvider == ComputeProviderKind.GoogleColab ? _progress.ColabSessionName : null
             }, _cts.Token);
 
             if (result.IsSuccess)
@@ -659,6 +771,10 @@
         _progress.HighestCompletedStepIndex = Math.Max(_progress.HighestCompletedStepIndex, _progress.CurrentStepIndex);
         _progress.CurrentStepIndex = Math.Min(StepTitles.Length - 1, _progress.CurrentStepIndex + 1);
         await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+        if (_progress.CurrentStepIndex == 2)
+        {
+            await LoadProvidersAndProfilesAsync();
+        }
     }
 
     /// <summary>Moves to the previous step.</summary>
@@ -675,6 +791,10 @@
         _stepError = null;
         _progress.CurrentStepIndex = Math.Clamp(stepIndex, 0, StepTitles.Length - 1);
         await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+        if (_progress.CurrentStepIndex == 2)
+        {
+            await LoadProvidersAndProfilesAsync();
+        }
     }
 
     /// <summary>Marks initial setup complete in <see cref="ISetupProgressStore"/>.</summary>
@@ -714,9 +834,9 @@
                 return true;
 
             case 2:
-                if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab)
+                if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab && !_progress.SelectedProviderProfileId.HasValue)
                 {
-                    error = "Select RunPod, Vast.ai, or Lambda Cloud for GPU provisioning.";
+                    error = "Select an enabled Google Colab provider profile before continuing.";
                     return false;
                 }
 

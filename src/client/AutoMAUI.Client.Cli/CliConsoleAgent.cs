@@ -8,7 +8,7 @@ namespace AutoMAUI.Client.Cli;
 /// <summary>
 /// Standalone console workflow management agent (Mode B) delegating all operations to <c>AutoMAUI.Client.Core</c>.
 /// </summary>
-public sealed class CliConsoleAgent(
+public sealed partial class CliConsoleAgent(
     ServerApiOptions apiOptions,
     IServerConnectivityService connectivityService,
     IWorkflowsApiClient workflowsClient,
@@ -16,7 +16,14 @@ public sealed class CliConsoleAgent(
     IWorkflowExecutionsApiClient executionsClient,
     IInferenceApiClient inferenceClient,
     TextWriter output,
-    TextReader input)
+    TextReader input,
+    IAuthApiClient? authClient = null,
+    IAuthSessionService? authSession = null,
+    ISetupApiClient? setupClient = null,
+    IApiKeysApiClient? apiKeysClient = null,
+    IProviderProfilesApiClient? profilesClient = null,
+    IProvisioningApiClient? provisioningClient = null,
+    IModelsApiClient? modelsClient = null)
 {
     /// <summary>
     /// Runs the interactive REPL loop until the user enters <c>exit</c>/<c>quit</c> or cancellation is requested.
@@ -83,6 +90,31 @@ public sealed class CliConsoleAgent(
                       help                                  Show available commands
                       server [url]                          Display or update the target Server API URL
                       health                                Check /health/live and /health/ready
+                      auth login                            Sign in interactively (never pass secrets as CLI args)
+                      auth me                               Inspect current authenticated user
+                      auth change-password                  Change password interactively
+                      auth 2fa <request|confirm|disable>    Manage email two-factor authentication
+                      setup status                          Inspect Server progressive setup checklist
+                      apikey list                           List scoped API keys
+                      apikey create                         Create a scoped API key interactively
+                      apikey revoke <id>                    Revoke an API key (requires confirmation)
+                      profiles list [provider]              List compute provider profiles
+                      profiles get <id>                     Inspect a provider profile
+                      profiles create                       Create a provider profile interactively
+                      profiles update <id>                  Update a provider profile interactively
+                      profiles validate <id>                Validate a profile and secret reference presence
+                      profiles set-default <id>             Set a profile as default (requires confirmation)
+                      profiles delete <id>                  Delete a profile (requires confirmation)
+                      providers list                        List registered compute providers and capabilities
+                      provision                             Provision a Colab/GPU instance interactively
+                      instances list                        List tracked inference instances
+                      instances get <id>                    Inspect an inference instance
+                      instances colab <id>                  Inspect Google Colab notebook status
+                      instances health [id]                 Run aggregate or per-instance health check
+                      instances refresh <id>                Refresh endpoint metadata
+                      instances retry <id>                  Retry a failed instance (requires confirmation)
+                      instances terminate <id>              Terminate an instance (requires confirmation)
+                      models status                         Inspect server GGUF model status
                       inference                             Check /api/inference/status
                       chat <prompt>                         Send a model-testing chat prompt via Server
                       workflows list                        List persisted workflow definitions
@@ -96,6 +128,30 @@ public sealed class CliConsoleAgent(
                       exit                                  Quit interactive mode
                     """);
                 return 0;
+
+            case "auth":
+                return await HandleAuthCommandAsync(tokens, isInteractive, cancellationToken);
+
+            case "setup":
+                return await HandleSetupCommandAsync(tokens, cancellationToken);
+
+            case "apikey":
+                return await HandleApiKeyCommandAsync(tokens, isInteractive, cancellationToken);
+
+            case "profiles":
+                return await HandleProfilesCommandAsync(tokens, isInteractive, cancellationToken);
+
+            case "providers":
+                return await HandleProvidersCommandAsync(tokens, cancellationToken);
+
+            case "provision":
+                return await HandleProvisionCommandAsync(tokens, isInteractive, cancellationToken);
+
+            case "instances":
+                return await HandleInstancesCommandAsync(tokens, isInteractive, cancellationToken);
+
+            case "models":
+                return await HandleModelsCommandAsync(tokens, cancellationToken);
 
             case "server":
                 return await HandleServerCommandAsync(tokens);

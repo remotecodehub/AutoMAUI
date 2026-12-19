@@ -33,8 +33,10 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton(apiOptions);
         services.TryAddSingleton<IClientHostCapabilities>(new DefaultClientHostCapabilities(hostKind));
         services.TryAddSingleton<ISecretStore>(new InMemorySecretStore(isSupported: false));
+        services.TryAddSingleton<IAuthSessionService, AuthSessionService>();
         services.TryAddSingleton<ISetupProgressStore, InMemorySetupProgressStore>();
         services.AddSingleton<ISetupSectionExtension, PackageSetupExtensionPlaceholder>();
+        services.AddTransient<AuthenticatedServerHttpHandler>();
 
         services.AddScoped<IServerConnectivityService, ServerConnectivityService>();
         services.AddSingleton<IInferenceReadinessService>(sp =>
@@ -42,12 +44,28 @@ public static class CoreServiceCollectionExtensions
                 sp.GetRequiredService<IInferenceApiClient>,
                 sp.GetRequiredService<ServerApiOptions>()));
 
-        services.AddHttpClient<IServerHealthApiClient, ServerHealthApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IInferenceApiClient, InferenceApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IWorkflowsApiClient, WorkflowsApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IWorkflowAuthoringApiClient, WorkflowAuthoringApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IWorkflowExecutionsApiClient, WorkflowExecutionsApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IProvisioningApiClient, ProvisioningApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IServerHealthApiClient, ServerHealthApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IAuthApiClient, AuthApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<ISetupApiClient, SetupApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IApiKeysApiClient, ApiKeysApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IProviderProfilesApiClient, ProviderProfilesApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IModelsApiClient, ModelsApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IInferenceApiClient, InferenceApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IWorkflowsApiClient, WorkflowsApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IWorkflowAuthoringApiClient, WorkflowAuthoringApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IWorkflowExecutionsApiClient, WorkflowExecutionsApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IProvisioningApiClient, ProvisioningApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IBridgeClient, HttpBridgeClient>();
 
         return services;

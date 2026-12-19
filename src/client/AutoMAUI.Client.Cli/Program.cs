@@ -64,7 +64,14 @@ var agent = new CliConsoleAgent(
     scope.ServiceProvider.GetRequiredService<IWorkflowExecutionsApiClient>(),
     scope.ServiceProvider.GetRequiredService<IInferenceApiClient>(),
     Console.Out,
-    Console.In);
+    Console.In,
+    scope.ServiceProvider.GetRequiredService<IAuthApiClient>(),
+    scope.ServiceProvider.GetRequiredService<IAuthSessionService>(),
+    scope.ServiceProvider.GetRequiredService<ISetupApiClient>(),
+    scope.ServiceProvider.GetRequiredService<IApiKeysApiClient>(),
+    scope.ServiceProvider.GetRequiredService<IProviderProfilesApiClient>(),
+    scope.ServiceProvider.GetRequiredService<IProvisioningApiClient>(),
+    scope.ServiceProvider.GetRequiredService<IModelsApiClient>());
 
 return string.IsNullOrWhiteSpace(parsed.SingleCommand)
     ? await agent.RunInteractiveAsync(shutdownCts.Token)

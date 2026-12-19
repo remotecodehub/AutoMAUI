@@ -17,9 +17,13 @@ public sealed class NavigationCatalogTests
     {
         var catalog = new NavigationCatalog();
 
-        Assert.Equal(7, catalog.PrimaryItems.Count);
+        Assert.Equal(12, catalog.PrimaryItems.Count);
         Assert.Equal(
-            ["/", "/workflows", "/setup", "/instances", "/inference-chat", "/server-status", "/about"],
+            [
+                "/", "/setup-status", "/account", "/api-keys", "/provider-profiles",
+                "/setup", "/instances", "/models", "/inference-chat", "/workflows",
+                "/server-status", "/about"
+            ],
             catalog.PrimaryItems.Select(static i => i.Href).ToArray());
         Assert.Equal(NavLinkMatch.All, catalog.PrimaryItems[0].Match);
         Assert.All(catalog.PrimaryItems, item =>
