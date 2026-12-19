@@ -1,0 +1,78 @@
+{
+  "format": "automaui.custom-action.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestId": "remotecodehub.actions.mcp-dotnet-tool",
+  "version": "1.0.0",
+  "displayName": "MCP Diagnostics (.NET Tool)",
+  "description": "Declarative .NET CLI tool package exposing an approved STDIO MCP server installed via 'dotnet tool install'.",
+  "publisher": "RemoteCodeHub",
+  "license": "MIT",
+  "package": {
+    "packageId": "RemoteCodeHub.AutoMAUI.Mcp.DiagnosticsTool",
+    "version": "1.0.0",
+    "distributionType": "dotnet-tool",
+    "runtime": "dotnet-11",
+    "implementationLanguage": "csharp",
+    "executionTarget": "client-hosted",
+    "supportedPlatforms": [
+      "windows-x64",
+      "linux-x64",
+      "macos-arm64"
+    ],
+    "requiredRuntimeVersion": "11.0.100",
+    "sourceUrl": "https://api.nuget.org/v3/index.json",
+    "integrity": {
+      "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    },
+    "entrypoint": {
+      "kind": "dotnet-tool-command",
+      "target": "automaui-mcp-diag",
+      "toolCommand": "automaui-mcp-diag",
+      "requiresUserApprovalToInstall": true
+    }
+  },
+  "compatibility": {
+    "minServerVersion": "0.3.0",
+    "supportedPlatforms": [
+      "windows-x64",
+      "linux-x64",
+      "macos-arm64"
+    ]
+  },
+  "actions": [
+    {
+      "id": "mcp.diagnostics.ping",
+      "displayName": "MCP Diagnostics Ping",
+      "description": "Invokes the approved STDIO MCP diagnostics tool installed via dotnet tool.",
+      "category": "mcp",
+      "integrationFamily": "mcp",
+      "executionTarget": "client-hosted",
+      "implementationBinding": {
+        "packageId": "RemoteCodeHub.AutoMAUI.Mcp.DiagnosticsTool",
+        "handler": "tools/call:ping"
+      },
+      "inputs": [
+        {
+          "name": "targetName",
+          "type": "string",
+          "required": true,
+          "description": "Logical target name to report in diagnostics.",
+          "stringConstraints": {
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "healthy",
+          "type": "boolean",
+          "description": "True when the MCP tool returned a healthy ping response."
+        }
+      ],
+      "capabilities": [
+        "mcp.stdio.approved-executable"
+      ]
+    }
+  ]
+}

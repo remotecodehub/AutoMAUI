@@ -1,0 +1,67 @@
+{
+  "format": "automaui.custom-action.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestId": "remotecodehub.actions.mcp-dnx-tool",
+  "version": "1.0.0",
+  "displayName": "MCP Inspector (dnx Tool)",
+  "description": "Declarative on-demand .NET tool package executed via 'dnx <packageId>@<version>' as an approved STDIO MCP server.",
+  "publisher": "RemoteCodeHub",
+  "license": "MIT",
+  "package": {
+    "packageId": "RemoteCodeHub.AutoMAUI.Mcp.InspectorDnx",
+    "version": "1.0.0",
+    "distributionType": "dnx-tool",
+    "runtime": "dotnet-11",
+    "implementationLanguage": "csharp",
+    "executionTarget": "client-hosted",
+    "supportedPlatforms": [
+      "windows-x64",
+      "linux-x64",
+      "macos-arm64"
+    ],
+    "requiredRuntimeVersion": "11.0.100",
+    "sourceUrl": "https://api.nuget.org/v3/index.json",
+    "integrity": {
+      "sha256": "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7"
+    },
+    "entrypoint": {
+      "kind": "dnx-package-command",
+      "target": "RemoteCodeHub.AutoMAUI.Mcp.InspectorDnx@1.0.0",
+      "toolCommand": "automaui-mcp-inspect",
+      "requiresUserApprovalToInstall": true
+    }
+  },
+  "compatibility": {
+    "minServerVersion": "0.3.0",
+    "supportedPlatforms": [
+      "windows-x64",
+      "linux-x64",
+      "macos-arm64"
+    ]
+  },
+  "actions": [
+    {
+      "id": "mcp.inspector.list-tools",
+      "displayName": "MCP Inspector List Tools",
+      "description": "Discovers available tools from an approved STDIO MCP server invoked via dnx.",
+      "category": "mcp",
+      "integrationFamily": "mcp",
+      "executionTarget": "client-hosted",
+      "implementationBinding": {
+        "packageId": "RemoteCodeHub.AutoMAUI.Mcp.InspectorDnx",
+        "handler": "tools/list"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "tools",
+          "type": "array",
+          "description": "List of discovered MCP tool descriptors."
+        }
+      ],
+      "capabilities": [
+        "mcp.stdio.approved-executable"
+      ]
+    }
+  ]
+}

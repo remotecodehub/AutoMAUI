@@ -121,6 +121,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [x] Define validation error identifiers and machine-readable diagnostics so Server and Client can present consistent feedback.
 - [x] Define the distinction between a registered manifest and an installed executable package.
 - [x] Ensure the sub-manifest does not authorize arbitrary code, processes, shell commands, filesystem access, network access, or capabilities outside Server policy.
+- [x] Declare built-in MCP HTTP (`mcp.http`) and STDIO (`mcp.stdio`) action contracts (explicitly marked `NotImplemented` until authorized runtime adapters exist), add `dnx-tool` and `dotnet-tool` custom package distribution types to `manifestValidation` and its embedded JSON Schema, and cover both with automated validation tests.
 
 ### Publication through GitHub Pages
 

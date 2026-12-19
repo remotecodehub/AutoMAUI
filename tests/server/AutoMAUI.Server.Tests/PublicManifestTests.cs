@@ -37,7 +37,7 @@ public sealed class PublicManifestTests
         Assert.Equal("automaui.root.manifest", GetRequiredString(root, "format"));
         AssertValidSemVer(GetRequiredString(root, "schemaVersion"));
         AssertValidSemVer(GetRequiredString(root, "manifestVersion"));
-        Assert.Equal("0.2.0", GetRequiredString(root, "manifestVersion"));
+        Assert.Equal("0.3.0", GetRequiredString(root, "manifestVersion"));
         Assert.Equal("https://manifest.automaui.tech/automaui.manifest.json", GetRequiredString(root, "canonicalUrl"));
         Assert.Contains("{manifestVersion}", GetRequiredString(root, "versionedUrlTemplate"), StringComparison.Ordinal);
 
@@ -158,7 +158,7 @@ public sealed class PublicManifestTests
             .ToDictionary(a => GetRequiredString(a, "id"), StringComparer.OrdinalIgnoreCase);
 
         var catalogEntries = new DefaultActivityCatalog().GetAll();
-        Assert.Equal(catalogEntries.Count, manifestActions.Count);
+        var catalogById = catalogEntries.ToDictionary(e => e.ActivityType, StringComparer.OrdinalIgnoreCase);
 
         foreach (var entry in catalogEntries)
         {
@@ -182,6 +182,18 @@ public sealed class PublicManifestTests
             Assert.Equal(entry.RequiredParameters.ToHashSet(StringComparer.Ordinal), manifestRequiredNames);
         }
 
+        // Any manifest-declared built-in actions not yet in DefaultActivityCatalog (such as mcp.http and mcp.stdio)
+        // must never be advertised as executable.
+        foreach (var (actionId, action) in manifestActions)
+        {
+            if (!catalogById.ContainsKey(actionId))
+            {
+                Assert.False(action.GetProperty("executable").GetBoolean(),
+                    $"Action '{actionId}' is not in DefaultActivityCatalog and must not be advertised as executable.");
+                Assert.Equal("NotImplemented", GetRequiredString(action, "executionStatus"));
+            }
+        }
+
         var subflow = manifestActions["workflow.subflow"];
         Assert.False(subflow.GetProperty("executable").GetBoolean());
         Assert.Equal("NotImplemented", GetRequiredString(subflow, "executionStatus"));
@@ -200,8 +212,50 @@ public sealed class PublicManifestTests
     }
 
     /// <summary>
-    /// Verifies integration families (including Appium), separation from distribution/runtime/platform taxonomies,
-    /// and the embedded Draft 2020-12 JSON Schema in <c>manifestValidation</c>.
+    /// Verifies both built-in MCP transport declarations (<c>mcp.http</c> and <c>mcp.stdio</c>) are accurately represented,
+    /// distinguish HTTP vs STDIO requirements, support tool discovery, and are not advertised as executable.
+    /// </summary>
+    [Fact]
+    public void BuiltInMcpActions_RepresentHttpAndStdioTransportsSafelyAndNotExecutable()
+    {
+        using var document = LoadManifestDocument();
+        var serverComponent = document.RootElement
+            .GetProperty("builtInPackage")
+            .GetProperty("components")
+            .EnumerateArray()
+            .Single(c => c.GetProperty("id").GetString() == "server-api");
+
+        var actions = serverComponent.GetProperty("builtInActions")
+            .EnumerateArray()
+            .ToDictionary(a => GetRequiredString(a, "id"), StringComparer.Ordinal);
+
+        Assert.True(actions.TryGetValue("mcp.http", out var mcpHttp));
+        Assert.True(actions.TryGetValue("mcp.stdio", out var mcpStdio));
+
+        Assert.Equal("http", GetRequiredString(mcpHttp, "transport"));
+        Assert.Equal("mcp", GetRequiredString(mcpHttp, "integrationFamily"));
+        Assert.False(mcpHttp.GetProperty("executable").GetBoolean());
+        Assert.Equal("NotImplemented", GetRequiredString(mcpHttp, "executionStatus"));
+        Assert.True(GetRequiredObject(mcpHttp, "hostRequirements").GetProperty("requiresEndpointAuthorization").GetBoolean());
+        Assert.False(GetRequiredObject(mcpHttp, "packageRelationship").GetProperty("requiresInstalledExecutable").GetBoolean());
+        Assert.True(GetRequiredObject(mcpHttp, "toolDiscovery").GetProperty("supportsDynamicToolDiscovery").GetBoolean());
+
+        Assert.Equal("stdio", GetRequiredString(mcpStdio, "transport"));
+        Assert.Equal("mcp", GetRequiredString(mcpStdio, "integrationFamily"));
+        Assert.False(mcpStdio.GetProperty("executable").GetBoolean());
+        Assert.Equal("NotImplemented", GetRequiredString(mcpStdio, "executionStatus"));
+        Assert.True(GetRequiredObject(mcpStdio, "hostRequirements").GetProperty("requiresInstalledApprovedExecutable").GetBoolean());
+        Assert.True(GetRequiredObject(mcpStdio, "packageRelationship").GetProperty("requiresInstalledExecutable").GetBoolean());
+        Assert.Contains("dotnet-tool", GetStringArray(GetRequiredObject(mcpStdio, "packageRelationship"), "supportedDistributionTypes"));
+        Assert.Contains("dnx-tool", GetStringArray(GetRequiredObject(mcpStdio, "packageRelationship"), "supportedDistributionTypes"));
+        Assert.Contains("browser-wasm", GetStringArray(GetRequiredObject(mcpStdio, "hostRequirements"), "unsupportedPlatforms"));
+        Assert.Contains("android", GetStringArray(GetRequiredObject(mcpStdio, "hostRequirements"), "unsupportedPlatforms"));
+        Assert.True(GetRequiredObject(mcpStdio, "toolDiscovery").GetProperty("supportsDynamicToolDiscovery").GetBoolean());
+    }
+
+    /// <summary>
+    /// Verifies integration families (including Appium and MCP), separation from distribution/runtime/platform taxonomies,
+    /// <c>dotnet-tool</c> / <c>dnx-tool</c> models, and the embedded Draft 2020-12 JSON Schema in <c>manifestValidation</c>.
     /// </summary>
     [Fact]
     public void ManifestValidation_DefinesAppiumTaxonomiesAndFormalJsonSchema202012()
@@ -217,7 +271,7 @@ public sealed class PublicManifestTests
             .EnumerateArray()
             .ToDictionary(f => GetRequiredString(f, "id"), StringComparer.Ordinal);
 
-        string[] expectedFamilies = ["selenium", "appium", "robot-framework", "http-rest", "cli-powershell", "cli-bash", "cli-generic"];
+        string[] expectedFamilies = ["selenium", "appium", "robot-framework", "http-rest", "mcp", "cli-powershell", "cli-bash", "cli-generic"];
         foreach (var familyId in expectedFamilies)
         {
             Assert.True(families.ContainsKey(familyId), $"Missing integration family '{familyId}'.");
@@ -229,6 +283,10 @@ public sealed class PublicManifestTests
         Assert.True(appium.GetProperty("requiresAuthorizedAdapter").GetBoolean());
         Assert.Contains("mobile", GetRequiredString(appium, "description"), StringComparison.OrdinalIgnoreCase);
 
+        var mcp = families["mcp"];
+        Assert.False(mcp.GetProperty("implementedInServer").GetBoolean());
+        Assert.Equal(["http", "stdio"], GetStringArray(mcp, "supportedTransports"));
+
         var distTypes = GetStringArray(validation, "packageDistributionTypes");
         var runtimes = GetStringArray(validation, "implementationRuntimes");
         var targets = GetStringArray(validation, "executionTargets");
@@ -237,12 +295,24 @@ public sealed class PublicManifestTests
         Assert.Empty(families.Keys.Intersect(distTypes, StringComparer.Ordinal));
         Assert.Empty(families.Keys.Intersect(runtimes, StringComparer.Ordinal));
         Assert.Contains("dotnet-nuget", distTypes);
+        Assert.Contains("dotnet-tool", distTypes);
+        Assert.Contains("dnx-tool", distTypes);
         Assert.Contains("cli-tool", distTypes);
         Assert.Contains("python-package", distTypes);
         Assert.Contains("container-tool", distTypes);
         Assert.Contains("external-adapter", distTypes);
         Assert.Equal(["server-hosted", "client-hosted", "externally-hosted"], targets);
         Assert.Contains("browser-wasm", platforms);
+
+        var distModels = GetRequiredObject(validation, "packageDistributionModels");
+        Assert.True(distModels.TryGetProperty("dotnet-nuget", out _));
+        Assert.True(distModels.TryGetProperty("dotnet-tool", out var dotnetToolModel));
+        Assert.True(distModels.TryGetProperty("dnx-tool", out var dnxToolModel));
+        Assert.True(distModels.TryGetProperty("cli-tool", out _));
+        Assert.Contains("android", GetStringArray(dotnetToolModel, "disallowedPlatforms"));
+        Assert.Contains("browser-wasm", GetStringArray(dotnetToolModel, "disallowedPlatforms"));
+        Assert.Contains("android", GetStringArray(dnxToolModel, "disallowedPlatforms"));
+        Assert.Contains("browser-wasm", GetStringArray(dnxToolModel, "disallowedPlatforms"));
 
         var schema = GetRequiredObject(validation, "customActionManifestSchema");
         Assert.Equal("https://json-schema.org/draft/2020-12/schema", GetRequiredString(schema, "$schema"));
@@ -270,6 +340,8 @@ public sealed class PublicManifestTests
     [InlineData("dotnet-nuget-http.manifest.json")]
     [InlineData("cli-powershell-tool.manifest.json")]
     [InlineData("appium-mobile.manifest.json")]
+    [InlineData("dotnet-tool-mcp-stdio.manifest.json")]
+    [InlineData("dnx-tool-mcp-stdio.manifest.json")]
     public void CustomManifestFixtures_ConformToManifestValidationContract(string fixtureName)
     {
         using var rootDoc = LoadManifestDocument();
@@ -340,6 +412,24 @@ public sealed class PublicManifestTests
         var oversized = JsonNode.Parse(baseFixture)!.AsObject();
         oversized["description"] = new string('x', 70_000);
         Assert.Contains("MANIFEST_PAYLOAD_TOO_LARGE", ValidateCustomManifestAgainstContract(oversized.ToJsonString(), contract));
+
+        // 9. Invalid distribution/platform/entrypoint combinations for dotnet-tool and dnx-tool
+        var dnxFixture = File.ReadAllText(Path.Combine(
+            ResolveRepositoryRoot(), "tests", "server", "AutoMAUI.Server.Tests", "Fixtures", "Manifests", "dnx-tool-mcp-stdio.manifest.json"));
+
+        var dnxOnWasm = JsonNode.Parse(dnxFixture)!.AsObject();
+        dnxOnWasm["package"]!["supportedPlatforms"] = new JsonArray("browser-wasm");
+        Assert.Contains("MANIFEST_INCOMPATIBLE_VERSION", ValidateCustomManifestAgainstContract(dnxOnWasm.ToJsonString(), contract));
+
+        var dnxWrongEntrypoint = JsonNode.Parse(dnxFixture)!.AsObject();
+        dnxWrongEntrypoint["package"]!["entrypoint"]!["kind"] = "dotnet-assembly-type";
+        Assert.Contains("MANIFEST_INVALID_PACKAGE_BINDING", ValidateCustomManifestAgainstContract(dnxWrongEntrypoint.ToJsonString(), contract));
+
+        var dotnetToolFixture = File.ReadAllText(Path.Combine(
+            ResolveRepositoryRoot(), "tests", "server", "AutoMAUI.Server.Tests", "Fixtures", "Manifests", "dotnet-tool-mcp-stdio.manifest.json"));
+        var dotnetToolPythonRuntime = JsonNode.Parse(dotnetToolFixture)!.AsObject();
+        dotnetToolPythonRuntime["package"]!["runtime"] = "python-3.10+";
+        Assert.Contains("MANIFEST_INCOMPATIBLE_VERSION", ValidateCustomManifestAgainstContract(dotnetToolPythonRuntime.ToJsonString(), contract));
     }
 
     /// <summary>
@@ -474,19 +564,51 @@ public sealed class PublicManifestTests
             if (root.TryGetProperty("package", out var pkg) && pkg.ValueKind == JsonValueKind.Object)
             {
                 declaredPackageId = pkg.TryGetProperty("packageId", out var pid) ? pid.GetString() : null;
-                if (pkg.TryGetProperty("runtime", out var rt) && !allowedRuntimes.Contains(rt.GetString() ?? string.Empty))
+                var distType = pkg.TryGetProperty("distributionType", out var dt) ? dt.GetString() : null;
+                var runtime = pkg.TryGetProperty("runtime", out var rt) ? rt.GetString() : null;
+                var entrypointKind = pkg.TryGetProperty("entrypoint", out var ep) && ep.TryGetProperty("kind", out var epk)
+                    ? epk.GetString()
+                    : null;
+
+                if (runtime is not null && !allowedRuntimes.Contains(runtime))
                 {
                     errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
                 }
 
+                var declaredPlatforms = new List<string>();
                 if (pkg.TryGetProperty("supportedPlatforms", out var plats) && plats.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var p in plats.EnumerateArray())
                     {
-                        if (!allowedPlatforms.Contains(p.GetString() ?? string.Empty))
+                        var platName = p.GetString() ?? string.Empty;
+                        declaredPlatforms.Add(platName);
+                        if (!allowedPlatforms.Contains(platName))
                         {
                             errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
                         }
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(distType) &&
+                    contract.TryGetProperty("packageDistributionModels", out var models) &&
+                    models.TryGetProperty(distType, out var modelRule))
+                {
+                    var allowedModelRuntimes = GetStringArray(modelRule, "allowedRuntimes");
+                    if (runtime is not null && !allowedModelRuntimes.Contains(runtime))
+                    {
+                        errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
+                    }
+
+                    var allowedEntrypoints = GetStringArray(modelRule, "allowedEntrypointKinds");
+                    if (entrypointKind is not null && !allowedEntrypoints.Contains(entrypointKind))
+                    {
+                        errors.Add("MANIFEST_INVALID_PACKAGE_BINDING");
+                    }
+
+                    var disallowedPlatforms = GetStringArray(modelRule, "disallowedPlatforms");
+                    if (declaredPlatforms.Any(p => disallowedPlatforms.Contains(p)))
+                    {
+                        errors.Add("MANIFEST_INCOMPATIBLE_VERSION");
                     }
                 }
             }
