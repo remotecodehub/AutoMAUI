@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject ClientAppOptions AppOptions
 @inject IWorkflowsApiClient WorkflowsApiClient
+@inject IWorkflowAuthoringApiClient AuthoringApiClient
 @inject NavigationManager NavigationManager
 @inject ISnackbar Snackbar
 
@@ -67,6 +68,7 @@ else if (_model is not null)
     }
 
     <WorkflowEditorForm Model="_model"
+                        Catalog="_catalog"
                         IsEditMode="true"
                         IsSubmitting="_isSubmitting"
                         IsValidating="_isValidating"
@@ -97,6 +99,11 @@ else if (_model is not null)
     /// Mutable workflow editor form model populated from the latest server revision.
     /// </summary>
     private WorkflowEditorModel? _model;
+
+    /// <summary>
+    /// Live Elsa authoring catalog fetched from the Server.
+    /// </summary>
+    private WorkflowAuthoringCatalogResponse? _catalog;
 
     /// <summary>
     /// Tracks whether the initial workflow detail is loading.
@@ -162,11 +169,21 @@ else if (_model is not null)
         _conflictDetected = false;
         ClearFeedback();
 
-        var result = await WorkflowsApiClient.GetByIdAsync(Id, _pageLifetimeCts.Token);
+        var detailTask = WorkflowsApiClient.GetByIdAsync(Id, _pageLifetimeCts.Token);
+        var catalogTask = AuthoringApiClient.GetCatalogAsync(_pageLifetimeCts.Token);
+        await Task.WhenAll(detailTask, catalogTask);
+
         if (_pageLifetimeCts.IsCancellationRequested)
         {
             return;
         }
+
+        if (catalogTask.Result.IsSuccess)
+        {
+            _catalog = catalogTask.Result.Value;
+        }
+
+        var result = detailTask.Result;
 
         if (result.IsSuccess)
         {
@@ -197,7 +214,7 @@ else if (_model is not null)
 
         try
         {
-            var result = await WorkflowsApiClient.ValidateAsync(_model.ToValidateRequest(), _pageLifetimeCts.Token);
+            var result = await AuthoringApiClient.ValidateAsync(_model.ToValidateRequest(), _pageLifetimeCts.Token);
             if (_pageLifetimeCts.IsCancellationRequested)
             {
                 return;
@@ -244,7 +261,7 @@ else if (_model is not null)
 
         try
         {
-            var result = await WorkflowsApiClient.UpdateAsync(Id, _model.ToUpdateRequest(), _pageLifetimeCts.Token);
+            var result = await AuthoringApiClient.UpdateAsync(Id, _model.ToUpdateRequest(), _pageLifetimeCts.Token);
             if (_pageLifetimeCts.IsCancellationRequested)
             {
                 return;

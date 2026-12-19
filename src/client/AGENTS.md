@@ -2,13 +2,18 @@
 
 ## Projects and responsibilities
 The client consists only of these existing projects:
-- `AutoMAUI.Client`: native .NET MAUI host and platform startup.
-- `AutoMAUI.Client.Shared`: shared Razor UI, pages, layouts, and client-side presentation services.
-- `AutoMAUI.Client.Web`: Web host for the shared UI.
+- `AutoMAUI.Client`: native .NET MAUI host, platform startup, and native adapters (such as `SecureStorage` and `Preferences`).
+- `AutoMAUI.Client.Core`: host-independent client application layer (typed Server API clients, contracts, JSON serialization, error normalization, connectivity, inference readiness, setup models, and bridge client abstractions). Independent of MAUI, Blazor, MudBlazor, and Server project references.
+- `AutoMAUI.Client.Shared`: shared MudBlazor Razor UI, pages, layouts, and UI-only presentation services consuming `AutoMAUI.Client.Core`.
+- `AutoMAUI.Client.Web`: standalone Blazor WebAssembly host consuming `AutoMAUI.Client.Shared` (and `AutoMAUI.Client.Core` transitively).
+- `AutoMAUI.Client.Cli`: standalone .NET 11 console host providing both loopback-only browser bridge mode (`--bridge <http_endpoint>`) and interactive/non-interactive console workflow agent mode, delegating all API and workflow logic to `AutoMAUI.Client.Core`.
 
 Allowed references:
+- `AutoMAUI.Client.Shared -> AutoMAUI.Client.Core`
 - `AutoMAUI.Client -> AutoMAUI.Client.Shared`
+- `AutoMAUI.Client -> AutoMAUI.Client.Core`
 - `AutoMAUI.Client.Web -> AutoMAUI.Client.Shared`
+- `AutoMAUI.Client.Cli -> AutoMAUI.Client.Core`
 
 Do not add production projects or references to server projects. Communicate with the backend through HTTP or an explicitly established real-time contract.
 

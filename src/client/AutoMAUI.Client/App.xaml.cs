@@ -1,4 +1,4 @@
-﻿using AutoMAUI.Client.Shared.Services;
+﻿using AutoMAUI.Client.Core.Services;
 
 namespace AutoMAUI.Client;
 

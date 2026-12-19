@@ -1,0 +1,266 @@
+@page "/inference-chat"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IInferenceApiClient InferenceApiClient
+@inject IInferenceReadinessService ReadinessService
+
+<PageTitle>@AppOptions.ApplicationName — Inference Chat</PageTitle>
+
+<PageHeader Title="Inference Model Chat"
+            Subtitle="Send operational test prompts through AutoMAUI Server to verify the configured model">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Sync"
+                   Disabled="@_isSending"
+                   OnClick="RefreshReadinessAsync">
+            Refresh status
+        </MudButton>
+        <MudButton Variant="Variant.Text"
+                   Color="Color.Default"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.DeleteSweep"
+                   Disabled="@(_isSending || _messages.Count == 0)"
+                   data-testid="chat-clear-button"
+                   OnClick="ClearConversation">
+            Clear conversation
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudPaper Outlined="true" Class="pa-4 mb-4">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudChip T="string"
+                     Size="Size.Small"
+                     Variant="Variant.Filled"
+                     Color="@GetStateColor(Readiness.State)"
+                     data-testid="chat-provider-state">
+                @Readiness.State.ToString()
+            </MudChip>
+            <MudText Typo="Typo.body2">
+                <strong>Provider:</strong> @(Readiness.ProviderName ?? "Not reported")
+            </MudText>
+            <MudText Typo="Typo.body2">
+                <strong>Model:</strong> @(Readiness.ModelId ?? "Not configured")
+            </MudText>
+        </MudStack>
+        @if (_lastLatencyMs.HasValue)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Secondary" data-testid="chat-latency">
+                Last latency: @_lastLatencyMs.Value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) ms
+            </MudChip>
+        }
+    </MudStack>
+</MudPaper>
+
+@if (_errorMessage is not null)
+{
+    <ErrorState Title="Inference chat error"
+                Message="@_errorMessage"
+                RetryLabel="Dismiss"
+                OnRetry="DismissError" />
+}
+
+<MudPaper Outlined="true" Class="pa-4 mb-4" Style="min-height: 280px; max-height: 480px; overflow-y: auto;" data-testid="chat-message-list">
+    @if (_messages.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Filled.ChatBubbleOutline"
+                    Title="No test prompts sent yet"
+                    Description="Enter a prompt below to verify that AutoMAUI Server can reach the configured inference model and return a valid response." />
+    }
+    else
+    {
+        <MudStack Spacing="3">
+            @foreach (var turn in _messages)
+            {
+                var isUser = string.Equals(turn.Role, "user", StringComparison.OrdinalIgnoreCase);
+                <MudPaper Outlined="true"
+                          Class="pa-3"
+                          Style="@(isUser ? "align-self: flex-end; max-width: 85%;" : "align-self: flex-start; max-width: 85%;")">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @(isUser ? "You" : "Assistant")
+                    </MudText>
+                    <MudText Typo="Typo.body1" Style="white-space: pre-wrap;">@turn.Content</MudText>
+                </MudPaper>
+            }
+        </MudStack>
+    }
+</MudPaper>
+
+@if (_isSending)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mb-3" data-testid="chat-loading" />
+}
+
+<MudPaper Outlined="true" Class="pa-4">
+    <MudStack Spacing="2">
+        <MudTextField T="string"
+                      Label="Prompt"
+                      Placeholder="Ask a quick question to test the active inference model..."
+                      @bind-Value="_prompt"
+                      Lines="3"
+                      MaxLength="4000"
+                      Counter="4000"
+                      Variant="Variant.Outlined"
+                      Disabled="@_isSending"
+                      data-testid="chat-prompt-input" />
+
+        <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
+            @if (_isSending)
+            {
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           StartIcon="@Icons.Material.Filled.Cancel"
+                           data-testid="chat-cancel-button"
+                           OnClick="CancelGeneration">
+                    Cancel generation
+                </MudButton>
+            }
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Send"
+                       Disabled="@_isSending"
+                       data-testid="chat-send-button"
+                       OnClick="SendPromptAsync">
+                @(_isSending ? "Generating..." : "Send prompt")
+            </MudButton>
+        </MudStack>
+    </MudStack>
+</MudPaper>
+
+@code {
+    /// <summary>Maximum prompt characters enforced before sending.</summary>
+    private const int MaxPromptLength = 4000;
+
+    /// <summary>Active conversation turns held strictly in memory.</summary>
+    private readonly List<InferenceChatMessageDto> _messages = [];
+
+    /// <summary>Per-request cancellation token source for canceling an active generation.</summary>
+    private CancellationTokenSource? _activeRequestCts;
+
+    /// <summary>Current user prompt input.</summary>
+    private string _prompt = string.Empty;
+
+    /// <summary>Indicates whether a chat request is currently in flight.</summary>
+    private bool _isSending;
+
+    /// <summary>Latest safe error message, if any.</summary>
+    private string? _errorMessage;
+
+    /// <summary>Last observed server-side response latency in milliseconds.</summary>
+    private double? _lastLatencyMs;
+
+    /// <summary>Gets the latest inference readiness snapshot.</summary>
+    private InferenceReadinessSnapshot Readiness => ReadinessService.CurrentSnapshot;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        ReadinessService.Changed += HandleReadinessChanged;
+    }
+
+    /// <summary>Refreshes inference status from the Server.</summary>
+    private Task RefreshReadinessAsync() => ReadinessService.RefreshStatusAsync();
+
+    /// <summary>Validates and sends the prompt to <c>POST /api/inference/chat</c>.</summary>
+    private async Task SendPromptAsync()
+    {
+        if (_isSending)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+        var trimmed = _prompt.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            _errorMessage = "Enter a prompt before sending.";
+            return;
+        }
+
+        if (trimmed.Length > MaxPromptLength)
+        {
+            _errorMessage = $"Prompt must not exceed {MaxPromptLength} characters.";
+            return;
+        }
+
+        _isSending = true;
+        _activeRequestCts?.Dispose();
+        _activeRequestCts = new CancellationTokenSource();
+
+        var historySnapshot = _messages.TakeLast(10).ToArray();
+        _messages.Add(new InferenceChatMessageDto("user", trimmed));
+        _prompt = string.Empty;
+
+        try
+        {
+            var result = await InferenceApiClient.ChatAsync(
+                new InferenceChatRequest
+                {
+                    Prompt = trimmed,
+                    History = historySnapshot
+                },
+                _activeRequestCts.Token);
+
+            if (result.IsSuccess)
+            {
+                var response = result.Value!;
+                _messages.Add(new InferenceChatMessageDto("assistant", response.Reply));
+                _lastLatencyMs = response.LatencyMilliseconds;
+            }
+            else if (result.Error!.Kind == ApiErrorKind.Canceled)
+            {
+                _errorMessage = "Generation was canceled.";
+            }
+            else
+            {
+                _errorMessage = string.IsNullOrWhiteSpace(result.Error.TraceId)
+                    ? result.Error.UserMessage
+                    : $"{result.Error.UserMessage} (Trace ID: {result.Error.TraceId})";
+            }
+        }
+        finally
+        {
+            _isSending = false;
+            _activeRequestCts?.Dispose();
+            _activeRequestCts = null;
+        }
+    }
+
+    /// <summary>Cancels the currently running chat generation request.</summary>
+    private void CancelGeneration() => _activeRequestCts?.Cancel();
+
+    /// <summary>Clears the in-memory conversation history.</summary>
+    private void ClearConversation()
+    {
+        _messages.Clear();
+        _lastLatencyMs = null;
+        _errorMessage = null;
+    }
+
+    /// <summary>Clears the active error banner.</summary>
+    private void DismissError() => _errorMessage = null;
+
+    /// <summary>Re-renders when inference readiness state updates.</summary>
+    private void HandleReadinessChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>Maps provider state to a MudBlazor color.</summary>
+    private static Color GetStateColor(InferenceProviderState state) => state switch
+    {
+        InferenceProviderState.Ready => Color.Success,
+        InferenceProviderState.Starting or InferenceProviderState.LoadingModel => Color.Info,
+        InferenceProviderState.Unavailable => Color.Warning,
+        InferenceProviderState.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        ReadinessService.Changed -= HandleReadinessChanged;
+        _activeRequestCts?.Cancel();
+        _activeRequestCts?.Dispose();
+    }
+}

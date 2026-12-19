@@ -24,13 +24,31 @@ public sealed class NavigationCatalog : INavigationCatalog
             Href: "/workflows",
             Icon: Icons.Material.Filled.AccountTree,
             Match: NavLinkMatch.Prefix,
-            Description: "Browse, inspect, create, and update persisted workflow definitions"),
+            Description: "Browse, inspect, create, and update Elsa-aligned workflow definitions"),
+        new(
+            Title: "Setup Wizard",
+            Href: "/setup",
+            Icon: Icons.Material.Filled.Tune,
+            Match: NavLinkMatch.Prefix,
+            Description: "Desktop initial setup for server, secrets, provider, model, and readiness"),
+        new(
+            Title: "GPU Instances",
+            Href: "/instances",
+            Icon: Icons.Material.Filled.Memory,
+            Match: NavLinkMatch.Prefix,
+            Description: "Monitor provisioned GPU inference instances and aggregate health checks"),
+        new(
+            Title: "Inference Chat",
+            Href: "/inference-chat",
+            Icon: Icons.Material.Filled.Chat,
+            Match: NavLinkMatch.Prefix,
+            Description: "Send operational test prompts to the configured inference model"),
         new(
             Title: "Server Status",
             Href: "/server-status",
             Icon: Icons.Material.Filled.CloudDone,
             Match: NavLinkMatch.Prefix,
-            Description: "AutoMAUI Server connectivity diagnostics and health status"),
+            Description: "AutoMAUI Server connectivity diagnostics, health status, and local bridge"),
         new(
             Title: "About",
             Href: "/about",

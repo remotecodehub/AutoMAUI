@@ -1,9 +1,10 @@
+using AutoMAUI.Client.Core.Services;
 using System.Net;
 using System.Text;
-using AutoMAUI.Client.Shared.Api.Clients;
-using AutoMAUI.Client.Shared.Api.Configuration;
-using AutoMAUI.Client.Shared.Api.Contracts;
-using AutoMAUI.Client.Shared.Api.Errors;
+using AutoMAUI.Client.Core.Api.Clients;
+using AutoMAUI.Client.Core.Api.Configuration;
+using AutoMAUI.Client.Core.Api.Contracts;
+using AutoMAUI.Client.Core.Api.Errors;
 using AutoMAUI.Client.Shared.Components;
 using AutoMAUI.Client.Shared.DependencyInjection;
 using AutoMAUI.Client.Shared.Services;
@@ -370,5 +371,12 @@ public sealed class InferenceReadinessTests : IAsyncLifetime
             WarmUpCallCount++;
             return WarmUpHandler(cancellationToken);
         }
+
+        /// <inheritdoc />
+        public Task<ApiResult<InferenceChatResponse>> ChatAsync(
+            InferenceChatRequest request,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(ApiResult<InferenceChatResponse>.Success(
+                new InferenceChatResponse("TestProvider", "test-model.gguf", "OK", 10, DateTimeOffset.UtcNow)));
     }
 }

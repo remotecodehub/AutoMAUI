@@ -1,0 +1,71 @@
+using AutoMAUI.Client.Core.Api.Clients;
+using AutoMAUI.Client.Core.Api.Configuration;
+using AutoMAUI.Client.Core.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace AutoMAUI.Client.Core.DependencyInjection;
+
+/// <summary>
+/// Provides host-independent dependency injection registration for <c>AutoMAUI.Client.Core</c>.
+/// Consumed identically by MAUI, Shared Razor UI / WebAssembly, and the CLI host.
+/// </summary>
+public static class CoreServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers shared server API options, typed HTTP clients, connectivity, inference readiness,
+    /// setup progress, host capabilities, and bridge client abstractions.
+    /// </summary>
+    /// <param name="services">The target service collection.</param>
+    /// <param name="hostKind">The active host kind.</param>
+    /// <param name="configureApi">Optional delegate to customize <see cref="ServerApiOptions"/>.</param>
+    /// <returns>The updated <see cref="IServiceCollection"/> for chaining.</returns>
+    public static IServiceCollection AddAutoMauiClientCore(
+        this IServiceCollection services,
+        ClientHostKind hostKind = ClientHostKind.MauiDesktop,
+        Action<ServerApiOptions>? configureApi = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var apiOptions = new ServerApiOptions();
+        configureApi?.Invoke(apiOptions);
+
+        services.AddSingleton(apiOptions);
+        services.TryAddSingleton<IClientHostCapabilities>(new DefaultClientHostCapabilities(hostKind));
+        services.TryAddSingleton<ISecretStore>(new InMemorySecretStore(isSupported: false));
+        services.TryAddSingleton<ISetupProgressStore, InMemorySetupProgressStore>();
+        services.AddSingleton<ISetupSectionExtension, PackageSetupExtensionPlaceholder>();
+
+        services.AddScoped<IServerConnectivityService, ServerConnectivityService>();
+        services.AddSingleton<IInferenceReadinessService>(sp =>
+            new InferenceReadinessService(
+                sp.GetRequiredService<IInferenceApiClient>,
+                sp.GetRequiredService<ServerApiOptions>()));
+
+        services.AddHttpClient<IServerHealthApiClient, ServerHealthApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IInferenceApiClient, InferenceApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IWorkflowsApiClient, WorkflowsApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IWorkflowAuthoringApiClient, WorkflowAuthoringApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IWorkflowExecutionsApiClient, WorkflowExecutionsApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IProvisioningApiClient, ProvisioningApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IBridgeClient, HttpBridgeClient>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Applies shared base address and infinite client timeout defaults to typed AutoMAUI Server <see cref="HttpClient"/> instances.
+    /// </summary>
+    /// <param name="serviceProvider">The DI service provider.</param>
+    /// <param name="httpClient">The <see cref="HttpClient"/> to configure.</param>
+    private static void ConfigureServerHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
+    {
+        var apiOptions = serviceProvider.GetRequiredService<ServerApiOptions>();
+        if (apiOptions.TryGetValidatedBaseUri(out var baseUri, out _))
+        {
+            httpClient.BaseAddress = baseUri;
+        }
+
+        httpClient.Timeout = Timeout.InfiniteTimeSpan;
+    }
+}

@@ -1,6 +1,7 @@
-using AutoMAUI.Client.Shared.Api.Clients;
-using AutoMAUI.Client.Shared.Api.Contracts;
-using AutoMAUI.Client.Shared.Api.Errors;
+using AutoMAUI.Client.Core.Services;
+using AutoMAUI.Client.Core.Api.Clients;
+using AutoMAUI.Client.Core.Api.Contracts;
+using AutoMAUI.Client.Core.Api.Errors;
 using AutoMAUI.Client.Shared.DependencyInjection;
 using AutoMAUI.Client.Shared.Pages;
 using AutoMAUI.Client.Shared.Services;
@@ -28,16 +29,23 @@ public sealed class WorkflowLibraryTests : IAsyncLifetime
     private readonly FakeWorkflowsApiClient _fakeWorkflows = new();
 
     /// <summary>
+    /// Fake Elsa authoring API client registered in the test DI container.
+    /// </summary>
+    private readonly FakeWorkflowAuthoringApiClient _fakeAuthoring;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="WorkflowLibraryTests"/> class.
     /// </summary>
     public WorkflowLibraryTests()
     {
+        _fakeAuthoring = new FakeWorkflowAuthoringApiClient(_fakeWorkflows);
         _context.JSInterop.Mode = JSRuntimeMode.Loose;
         _context.Services.AddSingleton<IFormFactor>(new FakeFormFactor("Web", "Browser (WebAssembly)"));
         _context.Services.AddAutoMauiClientShared(
             configure: options => options.HostName = "Test Host",
             configureApi: apiOptions => apiOptions.BaseAddress = "http://192.168.3.2:5055/");
         _context.Services.AddSingleton<IWorkflowsApiClient>(_fakeWorkflows);
+        _context.Services.AddSingleton<IWorkflowAuthoringApiClient>(_fakeAuthoring);
     }
 
     /// <inheritdoc />
@@ -391,5 +399,55 @@ public sealed class WorkflowLibraryTests : IAsyncLifetime
         /// <inheritdoc />
         public Task<ApiResult<ValidateWorkflowResponse>> ValidateAsync(ValidateWorkflowRequest request, CancellationToken cancellationToken = default) =>
             ValidateHandler(request, cancellationToken);
+    }
+
+    /// <summary>
+    /// Controllable offline double for <see cref="IWorkflowAuthoringApiClient"/> delegating CRUD/validation to <see cref="FakeWorkflowsApiClient"/>.
+    /// </summary>
+    /// <param name="workflowsClient">Backing fake workflows client.</param>
+    private sealed class FakeWorkflowAuthoringApiClient(FakeWorkflowsApiClient workflowsClient) : IWorkflowAuthoringApiClient
+    {
+        /// <inheritdoc />
+        public Task<ApiResult<WorkflowAuthoringCatalogResponse>> GetCatalogAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(ApiResult<WorkflowAuthoringCatalogResponse>.Success(
+                new WorkflowAuthoringCatalogResponse(
+                    DateTimeOffset.UtcNow,
+                    "default",
+                    [
+                        new WorkflowAuthoringActionMetadata(
+                            "delay",
+                            "Delay",
+                            "Pause execution",
+                            "BuiltIn",
+                            null,
+                            null,
+                            null,
+                            "Server",
+                            true,
+                            [new WorkflowAuthoringParameterMetadata("milliseconds", "integer", true, "Delay ms", "500", [], false)],
+                            [],
+                            [])
+                    ],
+                    [])));
+
+        /// <inheritdoc />
+        public Task<ApiResult<ValidateWorkflowResponse>> ValidateAsync(ValidateWorkflowRequest request, CancellationToken cancellationToken = default) =>
+            workflowsClient.ValidateAsync(request, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<ApiResult<WorkflowDetailResponse>> CreateAsync(CreateWorkflowRequest request, CancellationToken cancellationToken = default) =>
+            workflowsClient.CreateAsync(request, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<ApiResult<WorkflowDetailResponse>> UpdateAsync(Guid workflowId, UpdateWorkflowRequest request, CancellationToken cancellationToken = default) =>
+            workflowsClient.UpdateAsync(workflowId, request, cancellationToken);
+
+        /// <inheritdoc />
+        public Task<ApiResult<WorkflowProposalResponse>> GenerateProposalAsync(GenerateWorkflowProposalRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ApiResult<WorkflowProposalResponse>.Failure(new ApiError(ApiErrorKind.ServiceUnavailable, "Not configured.")));
+
+        /// <inheritdoc />
+        public Task<ApiResult<WorkflowDetailResponse>> ApproveProposalAsync(ApproveWorkflowProposalRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(ApiResult<WorkflowDetailResponse>.Failure(new ApiError(ApiErrorKind.Validation, "Not approved.")));
     }
 }

@@ -108,6 +108,37 @@ public sealed class ProvisioningOptions
     public LambdaCloudProviderSettings LambdaCloud { get; set; } = new();
 
     /// <summary>
+    /// Gets or sets opt-in administrative runtime configuration settings for desktop setup tests.
+    /// Disabled by default (fail-closed).
+    /// </summary>
+    public AdminConfigurationSettings AdminConfiguration { get; set; } = new();
+
+    /// <summary>
+    /// Opt-in administrative secret configuration settings (Stage 09.01 follow-up for desktop setup).
+    /// </summary>
+    public sealed class AdminConfigurationSettings
+    {
+        /// <summary>
+        /// Gets or sets a value indicating whether the <c>/api/v1/provision/admin/config</c> endpoint is enabled.
+        /// Defaults to <see langword="false"/> (fail-closed).
+        /// </summary>
+        public bool Enabled { get; set; }
+
+        /// <summary>
+        /// Gets or sets the server-side bootstrap administrative key required in <c>X-AutoMAUI-Admin-Key</c>.
+        /// Never logged or returned in responses.
+        /// </summary>
+        public string? BootstrapAdminKey { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether non-HTTPS requests are permitted in Development
+        /// (for example, over a trusted private LAN during local desktop setup testing).
+        /// Always ignored outside Development.
+        /// </summary>
+        public bool AllowHttpInDevelopment { get; set; }
+    }
+
+    /// <summary>
     /// Cloudflare Tunnel configuration for Mode A (Quick Tunnel) and Mode B (Named Tunnel).
     /// </summary>
     public sealed class CloudflareTunnelSettings

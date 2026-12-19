@@ -1,5 +1,6 @@
-using AutoMAUI.Client.Shared.Api.Clients;
-using AutoMAUI.Client.Shared.Api.Configuration;
+using AutoMAUI.Client.Core.Services;
+using AutoMAUI.Client.Core.Api.Clients;
+using AutoMAUI.Client.Core.Api.Configuration;
 using AutoMAUI.Client.Shared.DependencyInjection;
 using AutoMAUI.Client.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;

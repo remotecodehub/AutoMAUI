@@ -1,5 +1,6 @@
+using AutoMAUI.Client.Core.Api.Configuration;
+using AutoMAUI.Client.Core.Services;
 using AutoMAUI.Client.Shared;
-using AutoMAUI.Client.Shared.Api.Configuration;
 using AutoMAUI.Client.Shared.DependencyInjection;
 using AutoMAUI.Client.Shared.Services;
 using AutoMAUI.Client.Web.Services;
@@ -33,7 +34,6 @@ var healthCheckTimeoutSeconds = int.TryParse(
     : ServerApiOptions.DefaultHealthCheckTimeoutSeconds;
 
 builder.Services.AddSingleton<IFormFactor, FormFactor>();
-builder.Services.AddSingleton<IAppDataStorageService, WebAppDataStorageService>();
 builder.Services.AddAutoMauiClientShared(
     configure: options =>
     {
@@ -44,7 +44,8 @@ builder.Services.AddAutoMauiClientShared(
         apiOptions.BaseAddress = effectiveBaseAddress;
         apiOptions.RequestTimeoutSeconds = requestTimeoutSeconds;
         apiOptions.HealthCheckTimeoutSeconds = healthCheckTimeoutSeconds;
-    });
+    },
+    hostKind: ClientHostKind.WebAssembly);
 
 var host = builder.Build();
 

@@ -2,11 +2,11 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
-using AutoMAUI.Client.Shared.Api.Clients;
-using AutoMAUI.Client.Shared.Api.Configuration;
-using AutoMAUI.Client.Shared.Api.Contracts;
-using AutoMAUI.Client.Shared.Api.Errors;
-using AutoMAUI.Client.Shared.Api.Serialization;
+using AutoMAUI.Client.Core.Api.Clients;
+using AutoMAUI.Client.Core.Api.Configuration;
+using AutoMAUI.Client.Core.Api.Contracts;
+using AutoMAUI.Client.Core.Api.Errors;
+using AutoMAUI.Client.Core.Api.Serialization;
 using Xunit;
 
 namespace AutoMAUI.Client.Tests;

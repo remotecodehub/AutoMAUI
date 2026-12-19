@@ -1,5 +1,6 @@
-using AutoMAUI.Client.Shared.Api.Clients;
-using AutoMAUI.Client.Shared.Api.Configuration;
+using AutoMAUI.Client.Core.Api.Configuration;
+using AutoMAUI.Client.Core.DependencyInjection;
+using AutoMAUI.Client.Core.Services;
 using AutoMAUI.Client.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -8,46 +9,35 @@ using MudBlazor.Services;
 namespace AutoMAUI.Client.Shared.DependencyInjection;
 
 /// <summary>
-/// Provides dependency injection registration helpers for shared AutoMAUI client services and typed API clients.
+/// Provides dependency injection registration helpers for shared AutoMAUI Razor UI services
+/// delegating all non-UI API and application services to <c>AutoMAUI.Client.Core</c>.
 /// </summary>
 public static class ClientServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers MudBlazor, shared presentation state, navigation metadata, client options,
-    /// and typed AutoMAUI Server HTTP API clients.
+    /// Registers <c>AutoMAUI.Client.Core</c>, MudBlazor, shared presentation state, and navigation metadata.
     /// </summary>
     /// <param name="services">The target service collection.</param>
     /// <param name="configure">An optional delegate to customize <see cref="ClientAppOptions"/>.</param>
     /// <param name="configureApi">An optional delegate to customize <see cref="ServerApiOptions"/>.</param>
+    /// <param name="hostKind">The active client host kind.</param>
     /// <returns>The updated <see cref="IServiceCollection"/> for chaining.</returns>
     public static IServiceCollection AddAutoMauiClientShared(
         this IServiceCollection services,
         Action<ClientAppOptions>? configure = null,
-        Action<ServerApiOptions>? configureApi = null)
+        Action<ServerApiOptions>? configureApi = null,
+        ClientHostKind hostKind = ClientHostKind.MauiDesktop)
     {
         ArgumentNullException.ThrowIfNull(services);
 
         var options = new ClientAppOptions();
         configure?.Invoke(options);
 
-        var apiOptions = new ServerApiOptions();
-        configureApi?.Invoke(apiOptions);
-
+        services.AddAutoMauiClientCore(hostKind, configureApi);
         services.AddSingleton(options);
-        services.AddSingleton(apiOptions);
         services.AddSingleton<INavigationCatalog, NavigationCatalog>();
         services.AddScoped<IThemeStateService>(sp =>
             new ThemeStateService(sp.GetRequiredService<ClientAppOptions>().DefaultDarkMode));
-        services.AddScoped<IServerConnectivityService, ServerConnectivityService>();
-        services.AddSingleton<IInferenceReadinessService>(sp =>
-            new InferenceReadinessService(
-                sp.GetRequiredService<IInferenceApiClient>,
-                sp.GetRequiredService<ServerApiOptions>()));
-
-        services.AddHttpClient<IServerHealthApiClient, ServerHealthApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IInferenceApiClient, InferenceApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IWorkflowsApiClient, WorkflowsApiClient>(ConfigureServerHttpClient);
-        services.AddHttpClient<IWorkflowExecutionsApiClient, WorkflowExecutionsApiClient>(ConfigureServerHttpClient);
 
         services.AddMudServices(config =>
         {
@@ -61,22 +51,5 @@ public static class ClientServiceCollectionExtensions
         });
 
         return services;
-    }
-
-    /// <summary>
-    /// Applies shared base address and timeout defaults to typed AutoMAUI Server <see cref="HttpClient"/> instances.
-    /// </summary>
-    /// <param name="serviceProvider">The DI service provider.</param>
-    /// <param name="httpClient">The <see cref="HttpClient"/> to configure.</param>
-    private static void ConfigureServerHttpClient(IServiceProvider serviceProvider, HttpClient httpClient)
-    {
-        var apiOptions = serviceProvider.GetRequiredService<ServerApiOptions>();
-        if (apiOptions.TryGetValidatedBaseUri(out var baseUri, out _))
-        {
-            httpClient.BaseAddress = baseUri;
-        }
-
-        // Per-request timeouts are enforced via linked CancellationTokenSource in ServerApiHttpExecutor.
-        httpClient.Timeout = Timeout.InfiniteTimeSpan;
     }
 }

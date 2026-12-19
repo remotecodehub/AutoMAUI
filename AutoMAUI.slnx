@@ -11,6 +11,8 @@
   <Folder Name="/src/client/">
     <File Path="src/client/AGENTS.md" />
     <File Path="src/client/ROADMAP.md" />
+    <Project Path="src/client/AutoMAUI.Client.Cli/AutoMAUI.Client.Cli.csproj" />
+    <Project Path="src/client/AutoMAUI.Client.Core/AutoMAUI.Client.Core.csproj" />
     <Project Path="src/client/AutoMAUI.Client.Shared/AutoMAUI.Client.Shared.csproj" />
     <Project Path="src/client/AutoMAUI.Client.Web/AutoMAUI.Client.Web.csproj" />
     <Project Path="src/client/AutoMAUI.Client/AutoMAUI.Client.csproj" />

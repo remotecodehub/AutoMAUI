@@ -1,7 +1,8 @@
-using AutoMAUI.Client.Shared.Api.Clients;
-using AutoMAUI.Client.Shared.Api.Configuration;
-using AutoMAUI.Client.Shared.Api.Contracts;
-using AutoMAUI.Client.Shared.Api.Errors;
+using AutoMAUI.Client.Core.Services;
+using AutoMAUI.Client.Core.Api.Clients;
+using AutoMAUI.Client.Core.Api.Configuration;
+using AutoMAUI.Client.Core.Api.Contracts;
+using AutoMAUI.Client.Core.Api.Errors;
 using AutoMAUI.Client.Shared.DependencyInjection;
 using AutoMAUI.Client.Shared.Pages;
 using AutoMAUI.Client.Shared.Services;

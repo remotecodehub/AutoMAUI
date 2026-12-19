@@ -1,0 +1,133 @@
+@implements IDisposable
+@inject IClientHostCapabilities HostCapabilities
+@inject IBridgeClient BridgeClient
+
+@if (HostCapabilities.SupportsLocalCliBridgeClient)
+{
+    <MudCard Outlined="true" Class="mt-6" data-testid="bridge-status-card">
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.Terminal" Color="Color.Primary" aria-hidden="true" />
+                    <MudText Typo="Typo.h6">Local CLI Browser Bridge</MudText>
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Variant="Variant.Filled"
+                             Color="@GetStateColor(Snapshot.State)"
+                             data-testid="bridge-state-chip">
+                        @Snapshot.State.ToString()
+                    </MudChip>
+                </MudStack>
+            </CardHeaderContent>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    @Snapshot.StatusMessage
+                </MudText>
+
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Start the bridge independently on your desktop host:
+                    <code>dotnet run --project src/client/AutoMAUI.Client.Cli -- --bridge http://192.168.3.2:5055/</code>
+                </MudText>
+
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string"
+                                      Label="Local bridge URL (loopback only)"
+                                      Placeholder="http://127.0.0.1:5480/"
+                                      @bind-Value="_bridgeUrl"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="@IsConnecting"
+                                      data-testid="bridge-url-input" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string"
+                                      Label="Session pairing token (memory only)"
+                                      @bind-Value="_sessionToken"
+                                      InputType="InputType.Password"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Disabled="@IsConnecting"
+                                      data-testid="bridge-token-input" />
+                    </MudItem>
+                </MudGrid>
+
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               Disabled="@IsConnecting"
+                               data-testid="bridge-connect-button"
+                               OnClick="ConnectAsync">
+                        @(IsConnecting ? "Connecting..." : "Connect bridge")
+                    </MudButton>
+                    @if (Snapshot.State == BridgeConnectionState.Connected)
+                    {
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Default"
+                                   Size="Size.Small"
+                                   OnClick="Disconnect">
+                            Disconnect
+                        </MudButton>
+                    }
+                </MudStack>
+            </MudStack>
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    /// <summary>Lifetime cancellation source for bridge connection attempts.</summary>
+    private readonly CancellationTokenSource _cts = new();
+
+    /// <summary>Loopback bridge URL entered by the user.</summary>
+    private string _bridgeUrl = "http://127.0.0.1:5480/";
+
+    /// <summary>In-memory pairing token printed by the local CLI bridge.</summary>
+    private string _sessionToken = string.Empty;
+
+    /// <summary>Gets the current bridge status snapshot.</summary>
+    private BridgeStatusSnapshot Snapshot => BridgeClient.CurrentSnapshot;
+
+    /// <summary>Gets a value indicating whether a bridge connection attempt is in flight.</summary>
+    private bool IsConnecting => Snapshot.State == BridgeConnectionState.Connecting;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        BridgeClient.Changed += HandleBridgeChanged;
+    }
+
+    /// <summary>Connects to the user-launched local CLI bridge.</summary>
+    private Task ConnectAsync() => BridgeClient.ConnectAsync(_bridgeUrl, _sessionToken, _cts.Token);
+
+    /// <summary>Disconnects the active bridge session.</summary>
+    private void Disconnect()
+    {
+        _sessionToken = string.Empty;
+        BridgeClient.Disconnect();
+    }
+
+    /// <summary>Triggers UI refresh when bridge state changes.</summary>
+    private void HandleBridgeChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>Maps bridge state to a MudBlazor semantic color.</summary>
+    private static Color GetStateColor(BridgeConnectionState state) => state switch
+    {
+        BridgeConnectionState.Connected => Color.Success,
+        BridgeConnectionState.Connecting => Color.Info,
+        BridgeConnectionState.Unavailable => Color.Warning,
+        BridgeConnectionState.Error => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        BridgeClient.Changed -= HandleBridgeChanged;
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

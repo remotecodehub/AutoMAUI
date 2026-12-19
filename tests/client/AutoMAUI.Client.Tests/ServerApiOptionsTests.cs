@@ -1,4 +1,4 @@
-using AutoMAUI.Client.Shared.Api.Configuration;
+using AutoMAUI.Client.Core.Api.Configuration;
 using Xunit;
 
 namespace AutoMAUI.Client.Tests;

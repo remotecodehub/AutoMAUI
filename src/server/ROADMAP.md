@@ -238,6 +238,7 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [x] **Security and secrets:** Zero credentials persisted in SQLite, baked into Docker layers, passed via CLI arguments, or exposed in API/health responses.
 - [x] **Automated testing:** Offline unit and HTTP integration tests covering domain lifecycle, Cloudflare modes, Docker/script invariants, Colab CLI/notebook provider, RunPod, Vast.ai, Lambda Cloud, multi-provider health checks, and `ProvisionController` secret redaction.
 - [x] **Operational documentation:** Documented in `docs/server/portable-gpu-inference.md` covering Docker roles, env vars, Colab/RunPod/Vast.ai/Lambda setup, `ProvisionController`, health checks, long-running sessions, and cost control.
+- [x] **Stage 09.01 follow-up (Client Stage 04 prerequisites):** Added bounded, non-persisted `POST /api/inference/chat` on `InferenceController` delegating to `IInferenceService` / `IInferenceProvider`, and fail-closed, opt-in authenticated `GET`/`PUT /api/v1/provision/admin/config` on `ProvisionController` (`X-AutoMAUI-Admin-Key`, HTTPS-enforced except loopback/opted-in Development, secret-free metadata responses only), covered by `InferenceChatAndAdminConfigTests`.
 
 **Scope boundary:** Real external GPU provisioning and live Docker daemon build tests remain opt-in/host-dependent and never run automatically in ordinary CI.
 

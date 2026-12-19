@@ -1,0 +1,227 @@
+name: Publish Inference Docker Image (GHCR)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docker/**"
+      - "src/server/**"
+      - "global.json"
+      - "manifest/automaui.manifest.json"
+      - ".github/workflows/publish-inference-image.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "docker/**"
+      - "src/server/**"
+      - "global.json"
+      - "manifest/automaui.manifest.json"
+      - ".github/workflows/publish-inference-image.yml"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Optional semantic version tag (for example, v0.4.0)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-inference-image-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_SUFFIX: automaui-inference
+
+jobs:
+  build-and-publish:
+    name: Build, validate, and publish portable inference image
+    runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.meta.outputs.primary_ref }}
+      published: ${{ steps.publish_guard.outputs.should_publish }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine safe publishing eligibility
+        id: publish_guard
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.ref }}" == "refs/heads/${{ github.event.repository.default_branch }}" ]]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate Dockerfile and version tag input
+        shell: bash
+        run: |
+          test -f docker/Dockerfile
+          test -f docker/entrypoint.sh
+          test -f docker/download-model.sh
+          test -f docker/healthcheck.sh
+          VERSION_INPUT="${{ github.event.inputs.version_tag }}"
+          if [[ -n "$VERSION_INPUT" && ! "$VERSION_INPUT" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version_tag input: $VERSION_INPUT" >&2
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.publish_guard.outputs.should_publish == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute normalized image tags and OCI labels
+        id: meta
+        shell: bash
+        run: |
+          OWNER_LOWER="$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE_NAME="${REGISTRY}/${OWNER_LOWER}/${IMAGE_SUFFIX}"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          BUILD_TIME="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          VERSION_INPUT="${{ github.event.inputs.version_tag }}"
+          RESOLVED_VERSION="${VERSION_INPUT:-sha-${SHORT_SHA}}"
+
+          TAGS="${IMAGE_NAME}:sha-${SHORT_SHA}"
+          if [[ "${{ steps.publish_guard.outputs.should_publish }}" == "true" ]]; then
+            TAGS="${TAGS},${IMAGE_NAME}:latest"
+            if [[ -n "$VERSION_INPUT" ]]; then
+              TAGS="${TAGS},${IMAGE_NAME}:${VERSION_INPUT}"
+            fi
+          fi
+
+          echo "image_name=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "primary_ref=${IMAGE_NAME}:sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+          echo "version=${RESOLVED_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "created=${BUILD_TIME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build local image for pre-publish validation
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ${{ steps.meta.outputs.primary_ref }}
+          build-args: |
+            ENABLE_CUDA=1
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+            org.opencontainers.image.licenses=MPL-2.0
+            org.opencontainers.image.title=AutoMAUI Portable Multi-Role Inference Image
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Validate built image before publishing
+        shell: bash
+        run: |
+          IMAGE="${{ steps.meta.outputs.primary_ref }}"
+          docker image inspect "$IMAGE" >/dev/null
+
+          # Verify required executables and entrypoint scripts exist
+          docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
+            test -x /app/scripts/entrypoint.sh
+            test -x /app/scripts/download-model.sh
+            test -x /app/scripts/healthcheck.sh
+            test -x /app/llama/bin/llama-server
+            test -x /usr/local/bin/cloudflared
+            test -f /app/server/AutoMAUI.Server.dll
+          '
+
+          # Confirm no GGUF weights or .env secret files were baked into image layers
+          docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
+            if find /models /app -maxdepth 3 \( -name "*.gguf" -o -name ".env" \) | grep -q .; then
+              echo "Unexpected model weights or .env files embedded in image." >&2
+              exit 1
+            fi
+          '
+
+          # Validate CPU-only API role startup without GPU
+          CONTAINER_ID="$(docker run -d --rm -e AUTOMAI_CONTAINER_ROLE=api -e AUTOMAI_SERVER_PORT=8080 "$IMAGE")"
+          trap 'docker stop "$CONTAINER_ID" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 20); do
+            if docker exec "$CONTAINER_ID" curl -fsS http://127.0.0.1:8080/health/live >/dev/null; then
+              echo "API role /health/live succeeded without GPU."
+              break
+            fi
+            if [[ "$i" -eq 20 ]]; then
+              docker logs "$CONTAINER_ID" || true
+              echo "API role failed to become healthy." >&2
+              exit 1
+            fi
+            sleep 1
+          done
+
+          # Validate inference role script syntax without requiring a GPU
+          docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
+            sh -n /app/scripts/entrypoint.sh
+            sh -n /app/scripts/download-model.sh
+            sh -n /app/scripts/healthcheck.sh
+          '
+
+      - name: Push validated image to GHCR
+        if: steps.publish_guard.outputs.should_publish == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            ENABLE_CUDA=1
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
+            org.opencontainers.image.licenses=MPL-2.0
+            org.opencontainers.image.title=AutoMAUI Portable Multi-Role Inference Image
+          cache-from: type=gha
+
+  verify-published-image:
+    name: Pull and verify published GHCR image
+    needs: build-and-publish
+    if: needs.build-and-publish.outputs.published == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull and inspect published GHCR image
+        shell: bash
+        run: |
+          IMAGE="${{ needs.build-and-publish.outputs.image_ref }}"
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{.Architecture}} {{.Os}} {{.Config.Entrypoint}}'
+          docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
+            test -x /app/llama/bin/llama-server
+            test -x /usr/local/bin/cloudflared
+            test -f /app/server/AutoMAUI.Server.dll
+          '

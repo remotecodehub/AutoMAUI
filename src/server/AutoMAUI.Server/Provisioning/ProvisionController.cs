@@ -1,8 +1,13 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using AutoMAUI.Server.Application.Common;
+using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Provisioning;
 using AutoMAUI.Server.Application.Provisioning.Contracts;
 using AutoMAUI.Server.Domain.Provisioning;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace AutoMAUI.Server.Provisioning;
 
@@ -12,11 +17,26 @@ namespace AutoMAUI.Server.Provisioning;
 /// Never exposes provider API keys, Hugging Face tokens, Colab ADC credentials, or Cloudflare tunnel tokens.
 /// </summary>
 /// <param name="provisioningService">The application service orchestrating compute provisioning and health checks.</param>
+/// <param name="provisioningOptions">The live provisioning configuration options.</param>
+/// <param name="hostEnvironment">The current ASP.NET Core hosting environment.</param>
+/// <param name="timeProvider">The time provider supplying UTC timestamps.</param>
 [ApiController]
 [Route("api/v1/provision")]
 [Produces("application/json")]
-public sealed class ProvisionController(IInferenceProvisioningService provisioningService) : ControllerBase
+public sealed class ProvisionController(
+    IInferenceProvisioningService provisioningService,
+    IOptions<ProvisioningOptions> provisioningOptions,
+    IHostEnvironment hostEnvironment,
+    TimeProvider timeProvider) : ControllerBase
 {
+    /// <summary>HTTP header carrying the bootstrap administrative key for opt-in development secret configuration.</summary>
+    private const string AdminKeyHeaderName = "X-AutoMAUI-Admin-Key";
+
+    /// <summary>Synchronization lock protecting in-memory administrative configuration updates.</summary>
+    private static readonly Lock AdminConfigLock = new();
+
+    /// <summary>UTC timestamp of the last in-memory administrative configuration update.</summary>
+    private static DateTimeOffset? _lastAdminConfigUpdateUtc;
     /// <summary>
     /// Initiates provisioning of an inference instance on the selected compute provider.
     /// </summary>
@@ -219,6 +239,175 @@ public sealed class ProvisionController(IInferenceProvisioningService provisioni
         var result = await provisioningService.RefreshEndpointAsync(instanceId, cancellationToken);
         return result.IsSuccess ? Ok(MapInstanceResponse(result.Value!)) : ToErrorResult(result);
     }
+
+    /// <summary>
+    /// Returns secret-free metadata indicating which provider and runtime secrets are configured.
+    /// Requires opt-in <c>Provisioning:AdminConfiguration:Enabled</c>, HTTPS (or loopback/opted-in Development),
+    /// and a valid <c>X-AutoMAUI-Admin-Key</c> header. Never returns secret values.
+    /// </summary>
+    [HttpGet("admin/config")]
+    [ProducesResponseType<AdminConfigurationStatusResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public IActionResult GetAdminConfigurationStatus()
+    {
+        var authFailure = ValidateAdminConfigurationAccess();
+        if (authFailure is not null)
+        {
+            return authFailure;
+        }
+
+        return Ok(BuildAdminConfigurationStatus());
+    }
+
+    /// <summary>
+    /// Updates in-memory provider credentials and non-secret runtime defaults for opt-in desktop setup testing.
+    /// Secrets are never persisted to SQLite, never logged, and never returned in responses.
+    /// </summary>
+    [HttpPut("admin/config")]
+    [ProducesResponseType<AdminConfigurationStatusResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public IActionResult UpdateAdminConfiguration([FromBody] UpdateAdminConfigurationRequest request)
+    {
+        var authFailure = ValidateAdminConfigurationAccess();
+        if (authFailure is not null)
+        {
+            return authFailure;
+        }
+
+        if (request is null)
+        {
+            return Problem(
+                title: "Invalid administrative configuration request.",
+                detail: "A JSON request body is required.",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var options = provisioningOptions.Value;
+        lock (AdminConfigLock)
+        {
+            if (request.RunPodApiKey is not null)
+            {
+                options.RunPod.ApiKey = NormalizeOptionalValue(request.RunPodApiKey);
+            }
+
+            if (request.VastAiApiKey is not null)
+            {
+                options.VastAi.ApiKey = NormalizeOptionalValue(request.VastAiApiKey);
+            }
+
+            if (request.LambdaCloudApiKey is not null)
+            {
+                options.LambdaCloud.ApiKey = NormalizeOptionalValue(request.LambdaCloudApiKey);
+            }
+
+            if (request.HuggingFaceToken is not null)
+            {
+                options.HuggingFaceToken = NormalizeOptionalValue(request.HuggingFaceToken);
+            }
+
+            if (request.InferenceApiKey is not null)
+            {
+                options.InferenceApiKey = NormalizeOptionalValue(request.InferenceApiKey);
+            }
+
+            if (request.CloudflareTunnelToken is not null)
+            {
+                options.Cloudflare.TunnelToken = NormalizeOptionalValue(request.CloudflareTunnelToken);
+            }
+
+            if (request.CloudflareTunnelHostname is not null)
+            {
+                options.Cloudflare.TunnelHostname = NormalizeOptionalValue(request.CloudflareTunnelHostname);
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.DefaultDockerImage))
+            {
+                options.DefaultDockerImage = request.DefaultDockerImage.Trim();
+            }
+
+            _lastAdminConfigUpdateUtc = timeProvider.GetUtcNow();
+        }
+
+        return Ok(BuildAdminConfigurationStatus());
+    }
+
+    /// <summary>
+    /// Validates fail-closed opt-in settings, transport security, and constant-time administrative key equality.
+    /// </summary>
+    private IActionResult? ValidateAdminConfigurationAccess()
+    {
+        var admin = provisioningOptions.Value.AdminConfiguration;
+        if (!admin.Enabled || string.IsNullOrWhiteSpace(admin.BootstrapAdminKey))
+        {
+            return Problem(
+                title: "Administrative configuration is disabled.",
+                detail: "Enable Provisioning:AdminConfiguration:Enabled and configure BootstrapAdminKey on the Server to use this endpoint.",
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        if (!HttpContext.Request.IsHttps)
+        {
+            var isLoopback = HttpContext.Connection.RemoteIpAddress is null ||
+                             IPAddress.IsLoopback(HttpContext.Connection.RemoteIpAddress);
+            var allowDevHttp = hostEnvironment.IsDevelopment() && (isLoopback || admin.AllowHttpInDevelopment);
+            if (!allowDevHttp)
+            {
+                return Problem(
+                    title: "HTTPS is required for administrative secret configuration.",
+                    detail: "Transmit administrative secrets over HTTPS (or loopback/opted-in Development only).",
+                    statusCode: StatusCodes.Status403Forbidden);
+            }
+        }
+
+        if (!HttpContext.Request.Headers.TryGetValue(AdminKeyHeaderName, out var providedValues) ||
+            string.IsNullOrWhiteSpace(providedValues.ToString()))
+        {
+            return Problem(
+                title: "Administrative authorization required.",
+                detail: $"Provide a valid {AdminKeyHeaderName} header.",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        var expectedBytes = Encoding.UTF8.GetBytes(admin.BootstrapAdminKey.Trim());
+        var providedBytes = Encoding.UTF8.GetBytes(providedValues.ToString().Trim());
+        if (expectedBytes.Length != providedBytes.Length ||
+            !CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes))
+        {
+            return Problem(
+                title: "Invalid administrative key.",
+                detail: "The supplied administrative key was rejected.",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        return null;
+    }
+
+    /// <summary>Builds a secret-free status snapshot from current <see cref="ProvisioningOptions"/>.</summary>
+    private AdminConfigurationStatusResponse BuildAdminConfigurationStatus()
+    {
+        var options = provisioningOptions.Value;
+        lock (AdminConfigLock)
+        {
+            return new AdminConfigurationStatusResponse(
+                AdminConfigurationEnabled: options.AdminConfiguration.Enabled,
+                RunPodApiKeyConfigured: !string.IsNullOrWhiteSpace(options.RunPod.ApiKey),
+                VastAiApiKeyConfigured: !string.IsNullOrWhiteSpace(options.VastAi.ApiKey),
+                LambdaCloudApiKeyConfigured: !string.IsNullOrWhiteSpace(options.LambdaCloud.ApiKey),
+                HuggingFaceTokenConfigured: !string.IsNullOrWhiteSpace(options.HuggingFaceToken),
+                InferenceApiKeyConfigured: !string.IsNullOrWhiteSpace(options.InferenceApiKey),
+                CloudflareTunnelTokenConfigured: !string.IsNullOrWhiteSpace(options.Cloudflare.TunnelToken),
+                CloudflareTunnelHostname: options.Cloudflare.TunnelHostname,
+                DefaultDockerImage: options.DefaultDockerImage,
+                UpdatedAtUtc: _lastAdminConfigUpdateUtc);
+        }
+    }
+
+    /// <summary>Trims an optional string value, converting whitespace-only input to <see langword="null"/>.</summary>
+    private static string? NormalizeOptionalValue(string value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>
     /// Maps a failed <see cref="ApplicationResult{T}"/> into a secret-free Problem Details response.

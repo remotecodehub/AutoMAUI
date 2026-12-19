@@ -1,0 +1,396 @@
+@page "/instances"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IClientHostCapabilities HostCapabilities
+@inject IProvisioningApiClient ProvisioningApiClient
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Inference Instances</PageTitle>
+
+<PageHeader Title="Inference Instances & Health"
+            Subtitle="Monitor provisioned GPU compute instances and execute on-demand inference health sweeps">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@_isLoading"
+                   data-testid="refresh-instances-button"
+                   OnClick="LoadInstancesAsync">
+            Refresh
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.HealthAndSafety"
+                   Disabled="@(_isLoading || _isCheckingHealth)"
+                   data-testid="check-aggregate-health-button"
+                   OnClick="CheckAggregateHealthAsync">
+            @(_isCheckingHealth ? "Checking health..." : "Run health check")
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+@if (!HostCapabilities.SupportsProvisioningManagement)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
+        Provisioning mutations (terminate/retry) are restricted to native desktop MAUI or CLI hosts.
+        You can still inspect read-only instance status and health reports here.
+    </MudAlert>
+}
+
+@if (_error is not null)
+{
+    <ErrorState Title="Unable to load provisioning state"
+                Message="@_error.UserMessage"
+                RetryLabel="Retry"
+                OnRetry="LoadInstancesAsync" />
+}
+
+@if (_healthReport is not null)
+{
+    <MudPaper Outlined="true" Class="pa-4 mb-6" data-testid="aggregate-health-panel">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2" Class="mb-3">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudText Typo="Typo.h6">Aggregate Inference Health</MudText>
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Variant="Variant.Filled"
+                         Color="@GetAggregateHealthColor(_healthReport.AggregateStatus)"
+                         data-testid="aggregate-health-status">
+                    @_healthReport.AggregateStatus.ToString()
+                </MudChip>
+            </MudStack>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                @_healthReport.HealthyCount / @_healthReport.TotalCheckedCount healthy · Checked @_healthReport.CheckedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+            </MudText>
+        </MudStack>
+
+        @if (_healthReport.Instances.Count > 0)
+        {
+            <MudSimpleTable Dense="true" Hover="true" Outlined="true">
+                <thead>
+                    <tr>
+                        <th>Provider</th>
+                        <th>Model</th>
+                        <th>Runtime</th>
+                        <th>Tunnel</th>
+                        <th>Auth</th>
+                        <th>/v1/models</th>
+                        <th>Smoke Test</th>
+                        <th>Latency</th>
+                        <th>Error</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in _healthReport.Instances)
+                    {
+                        <tr>
+                            <td>@item.Provider</td>
+                            <td>@item.ModelFilename</td>
+                            <td>@item.RuntimeStatus</td>
+                            <td>@item.TunnelStatus</td>
+                            <td>@item.AuthenticationStatus</td>
+                            <td>@(item.ModelsEndpointSucceeded ? "Pass" : "Fail")</td>
+                            <td>@(item.SmokeTestSucceeded ? "Pass" : "Fail")</td>
+                            <td>@(item.LatencyMilliseconds.HasValue ? $"{item.LatencyMilliseconds.Value:0.#} ms" : "—")</td>
+                            <td>@(item.LastFailureDetails ?? "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </MudPaper>
+}
+
+@if (_isLoading)
+{
+    <LoadingState Title="Loading provisioned instances"
+                  Description="Fetching tracked inference instances from AutoMAUI Server..."
+                  ShowSkeleton="true" />
+}
+else if (_instances.Count == 0)
+{
+    <EmptyState Icon="@Icons.Material.Filled.Memory"
+                Title="No provisioned inference instances"
+                Description="Use the Desktop Setup Wizard to configure provider credentials and provision a GPU inference instance.">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="/setup">
+                Open Setup Wizard
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else
+{
+    <MudGrid Spacing="3" data-testid="instances-grid">
+        @foreach (var instance in _instances)
+        {
+            <MudItem xs="12" md="6">
+                <MudCard Outlined="true" Style="height: 100%;" data-testid="@($"instance-card-{instance.Id:D}")">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@instance.Provider</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @instance.ModelFilename · @(instance.RequestedGpuType ?? "Default GPU") (x@instance.RequestedGpuCount)
+                            </MudText>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Variant="Variant.Filled"
+                                     Color="@GetLifecycleColor(instance.State)">
+                                @instance.State.ToString()
+                            </MudChip>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.body2">
+                                <strong>Endpoint:</strong> @(instance.InferenceEndpoint ?? "Pending")
+                            </MudText>
+                            <MudText Typo="Typo.body2">
+                                <strong>Tunnel:</strong> @instance.TunnelMode (@(instance.TunnelEndpoint ?? "—"))
+                            </MudText>
+                            <MudText Typo="Typo.body2">
+                                <strong>Last health check:</strong> @(instance.LastHealthCheckAtUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "Never")
+                            </MudText>
+                            @if (!string.IsNullOrWhiteSpace(instance.LastErrorMessage))
+                            {
+                                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+                                    @instance.LastErrorMessage
+                                </MudAlert>
+                            }
+                        </MudStack>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudButton Variant="Variant.Text"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   Disabled="@_isMutating"
+                                   OnClick="@(() => RefreshEndpointAsync(instance.Id))">
+                            Refresh endpoint
+                        </MudButton>
+                        @if (HostCapabilities.SupportsProvisioningManagement && instance.State is ProvisioningLifecycleState.Failed or ProvisioningLifecycleState.Unhealthy)
+                        {
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Secondary"
+                                       Size="Size.Small"
+                                       Disabled="@_isMutating"
+                                       OnClick="@(() => RetryInstanceAsync(instance.Id))">
+                                Retry
+                            </MudButton>
+                        }
+                        @if (HostCapabilities.SupportsProvisioningManagement && instance.IsActive)
+                        {
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       Disabled="@_isMutating"
+                                       data-testid="@($"terminate-instance-{instance.Id:D}")"
+                                       OnClick="@(() => ConfirmTerminateAsync(instance))">
+                                Terminate
+                            </MudButton>
+                        }
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    /// <summary>Page-lifetime cancellation token source.</summary>
+    private readonly CancellationTokenSource _pageCts = new();
+
+    /// <summary>Tracked inference instances returned by the Server.</summary>
+    private IReadOnlyList<ProvisionedInstanceResponse> _instances = [];
+
+    /// <summary>Latest aggregate health report.</summary>
+    private AggregateInferenceHealthReport? _healthReport;
+
+    /// <summary>Loading flag for instance list.</summary>
+    private bool _isLoading = true;
+
+    /// <summary>In-progress flag for aggregate health sweeps.</summary>
+    private bool _isCheckingHealth;
+
+    /// <summary>In-progress flag for instance actions.</summary>
+    private bool _isMutating;
+
+    /// <summary>Latest safe API error.</summary>
+    private ApiError? _error;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInstancesAsync();
+    }
+
+    /// <summary>Loads tracked instances and cached health report.</summary>
+    private async Task LoadInstancesAsync()
+    {
+        _isLoading = true;
+        _error = null;
+
+        var instancesTask = ProvisioningApiClient.ListInstancesAsync(_pageCts.Token);
+        var latestHealthTask = ProvisioningApiClient.GetLatestHealthAsync(_pageCts.Token);
+        await Task.WhenAll(instancesTask, latestHealthTask);
+
+        if (_pageCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (instancesTask.Result.IsSuccess)
+        {
+            _instances = instancesTask.Result.Value!;
+        }
+        else if (instancesTask.Result.Error!.Kind != ApiErrorKind.Canceled)
+        {
+            _error = instancesTask.Result.Error;
+        }
+
+        if (latestHealthTask.Result.IsSuccess)
+        {
+            _healthReport = latestHealthTask.Result.Value;
+        }
+
+        _isLoading = false;
+    }
+
+    /// <summary>Triggers an on-demand aggregate inference health sweep.</summary>
+    private async Task CheckAggregateHealthAsync()
+    {
+        if (_isCheckingHealth)
+        {
+            return;
+        }
+
+        _isCheckingHealth = true;
+        _error = null;
+
+        try
+        {
+            var result = await ProvisioningApiClient.CheckHealthAsync(_pageCts.Token);
+            if (result.IsSuccess)
+            {
+                _healthReport = result.Value;
+            }
+            else if (result.Error!.Kind != ApiErrorKind.Canceled)
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isCheckingHealth = false;
+        }
+    }
+
+    /// <summary>Refreshes endpoint metadata for a single instance.</summary>
+    private async Task RefreshEndpointAsync(Guid instanceId)
+    {
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.RefreshEndpointAsync(instanceId, _pageCts.Token);
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("Endpoint metadata refreshed.", Severity.Success);
+                await LoadInstancesAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>Retries a failed or unhealthy provisioning operation.</summary>
+    private async Task RetryInstanceAsync(Guid instanceId)
+    {
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.RetryAsync(instanceId, _pageCts.Token);
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("Provisioning retry initiated.", Severity.Info);
+                await LoadInstancesAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>Requires explicit confirmation before terminating an external compute instance.</summary>
+    private async Task ConfirmTerminateAsync(ProvisionedInstanceResponse instance)
+    {
+        var parameters = new DialogParameters<InstanceTerminateConfirmDialog>
+        {
+            { x => x.ProviderName, instance.Provider.ToString() },
+            { x => x.InstanceId, instance.Id }
+        };
+
+        var dialog = await DialogService.ShowAsync<InstanceTerminateConfirmDialog>("Terminate instance", parameters);
+        var dialogResult = await dialog.Result;
+        if (dialogResult is null || dialogResult.Canceled)
+        {
+            return;
+        }
+
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.TerminateAsync(instance.Id, _pageCts.Token);
+            if (result.IsSuccess)
+            {
+                Snackbar.Add($"Termination requested for {instance.Provider} instance.", Severity.Warning);
+                await LoadInstancesAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>Maps aggregate health status to a MudBlazor color.</summary>
+    private static Color GetAggregateHealthColor(InferenceHealthAggregateStatus status) => status switch
+    {
+        InferenceHealthAggregateStatus.Healthy => Color.Success,
+        InferenceHealthAggregateStatus.Degraded => Color.Warning,
+        InferenceHealthAggregateStatus.Unhealthy => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <summary>Maps provisioning lifecycle state to a MudBlazor color.</summary>
+    private static Color GetLifecycleColor(ProvisioningLifecycleState state) => state switch
+    {
+        ProvisioningLifecycleState.Ready => Color.Success,
+        ProvisioningLifecycleState.Failed or ProvisioningLifecycleState.Unhealthy => Color.Error,
+        ProvisioningLifecycleState.Terminated or ProvisioningLifecycleState.Terminating => Color.Default,
+        _ => Color.Info
+    };
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _pageCts.Cancel();
+        _pageCts.Dispose();
+    }
+}

@@ -1,5 +1,10 @@
 <MudPaper Outlined="true" Class="pa-6" data-testid="workflow-editor-form">
     <MudStack Spacing="4">
+        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+            Authoring uses the Server's live Elsa 3.11.3 activity catalog (<code>/api/v1/workflows/authoring/catalog</code>).
+            Activity identifiers, inputs, outputs, and validation diagnostics reflect the exact contracts executed by Elsa.
+        </MudAlert>
+
         <WorkflowValidationSummary ValidationSuccess="@ValidationPassed"
                                    Heading="@ErrorHeading"
                                    SummaryMessage="@ErrorMessage"
@@ -53,9 +58,16 @@
 
         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
             <MudStack Spacing="0">
-                <MudText Typo="Typo.h6">Declarative Steps</MudText>
+                <MudText Typo="Typo.h6">Elsa Activity Sequence</MudText>
                 <MudText Typo="Typo.body2" Color="Color.Secondary">
-                    Define at least one step with a unique identifier, activity type, and display name.
+                    @if (AvailableActions.Count > 0)
+                    {
+                        <span>@AvailableActions.Count server-discovered Elsa activities and registered actions available.</span>
+                    }
+                    else
+                    {
+                        <span>Catalog unavailable — enter supported Server activity identifiers directly; Server validation remains authoritative.</span>
+                    }
                 </MudText>
             </MudStack>
             <MudButton Variant="Variant.Outlined"
@@ -65,138 +77,178 @@
                        Disabled="@IsBusy"
                        data-testid="add-step-button"
                        OnClick="AddStep">
-                Add step
+                Add Elsa activity
             </MudButton>
         </MudStack>
 
         @if (Model.Steps.Count == 0)
         {
-            <EmptyState Icon="@Icons.Material.Filled.ListAlt"
-                        Title="No steps defined"
-                        Description="A workflow must contain at least one declarative step before it can be saved.">
+            <EmptyState Icon="@Icons.Material.Filled.AccountTree"
+                        Title="No activities in sequence"
+                        Description="Add at least one server-supported Elsa activity before validating or saving.">
                 <Actions>
                     <MudButton Variant="Variant.Filled"
                                Color="Color.Primary"
                                StartIcon="@Icons.Material.Filled.Add"
                                Disabled="@IsBusy"
                                OnClick="AddStep">
-                        Add first step
+                        Add first activity
                     </MudButton>
                 </Actions>
             </EmptyState>
         }
         else
         {
-            <MudStack Spacing="3">
-                @for (var index = 0; index < Model.Steps.Count; index++)
-                {
-                    var stepIndex = index;
-                    var step = Model.Steps[stepIndex];
+            <MudSimpleTable Dense="true" Hover="true" Outlined="true" data-testid="elsa-activity-sequence-table">
+                <thead>
+                    <tr>
+                        <th style="width: 48px;">#</th>
+                        <th style="width: 180px;">Step ID</th>
+                        <th style="width: 240px;">Elsa Activity Type</th>
+                        <th style="width: 220px;">Display Name</th>
+                        <th>Declared Inputs &amp; Parameters</th>
+                        <th style="width: 56px;"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var index = 0; index < Model.Steps.Count; index++)
+                    {
+                        var stepIndex = index;
+                        var step = Model.Steps[stepIndex];
+                        var metadata = FindActionMetadata(step.ActivityType);
 
-                    <MudCard Outlined="true" data-testid="@($"workflow-step-card-{stepIndex}")">
-                        <MudCardHeader>
-                            <CardHeaderContent>
-                                <MudText Typo="Typo.subtitle1">Step @(stepIndex + 1)</MudText>
-                            </CardHeaderContent>
-                            <CardHeaderActions>
-                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline"
-                                               Color="Color.Error"
-                                               Size="Size.Small"
+                        <tr data-testid="@($"workflow-step-row-{stepIndex}")">
+                            <td>@(stepIndex + 1)</td>
+                            <td>
+                                <MudTextField T="string"
+                                              @bind-Value="step.Id"
+                                              Required="true"
+                                              MaxLength="64"
+                                              Variant="Variant.Outlined"
+                                              Margin="Margin.Dense"
+                                              Disabled="@IsBusy"
+                                              aria-label="@($"Step {stepIndex + 1} identifier")" />
+                            </td>
+                            <td>
+                                @if (AvailableActions.Count > 0)
+                                {
+                                    <MudSelect T="string"
+                                               Value="@step.ActivityType"
+                                               ValueChanged="@(value => OnActivityTypeChanged(step, value))"
+                                               Variant="Variant.Outlined"
+                                               Margin="Margin.Dense"
                                                Disabled="@IsBusy"
-                                               aria-label="@($"Remove step {stepIndex + 1}")"
-                                               OnClick="@(() => RemoveStep(stepIndex))" />
-                            </CardHeaderActions>
-                        </MudCardHeader>
-                        <MudCardContent>
-                            <MudGrid Spacing="2">
-                                <MudItem xs="12" sm="4">
+                                               aria-label="@($"Step {stepIndex + 1} Elsa activity type")">
+                                        @foreach (var action in AvailableActions)
+                                        {
+                                            <MudSelectItem Value="@action.ActivityType">
+                                                @action.DisplayName (@action.ActivityType)
+                                            </MudSelectItem>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(step.ActivityType) && metadata is null)
+                                        {
+                                            <MudSelectItem Value="@step.ActivityType">
+                                                @step.ActivityType (unlisted)
+                                            </MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                }
+                                else
+                                {
                                     <MudTextField T="string"
-                                                  Label="Step ID"
-                                                  @bind-Value="step.Id"
-                                                  Required="true"
-                                                  MaxLength="64"
-                                                  Variant="Variant.Outlined"
-                                                  Margin="Margin.Dense"
-                                                  Disabled="@IsBusy"
-                                                  HelperText="Letters, digits, '.', '_', or '-'" />
-                                </MudItem>
-                                <MudItem xs="12" sm="4">
-                                    <MudTextField T="string"
-                                                  Label="Activity type"
                                                   @bind-Value="step.ActivityType"
                                                   Required="true"
                                                   MaxLength="128"
                                                   Variant="Variant.Outlined"
                                                   Margin="Margin.Dense"
                                                   Disabled="@IsBusy"
-                                                  HelperText="For example: delay, http_request, data_transform" />
-                                </MudItem>
-                                <MudItem xs="12" sm="4">
-                                    <MudTextField T="string"
-                                                  Label="Step name"
-                                                  @bind-Value="step.Name"
-                                                  Required="true"
-                                                  MaxLength="120"
-                                                  Variant="Variant.Outlined"
-                                                  Margin="Margin.Dense"
-                                                  Disabled="@IsBusy" />
-                                </MudItem>
-                            </MudGrid>
+                                                  aria-label="@($"Step {stepIndex + 1} activity type")" />
+                                }
 
-                            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mt-4 mb-2">
-                                <MudText Typo="Typo.caption" Color="Color.Secondary">Parameters (optional)</MudText>
-                                <MudButton Variant="Variant.Text"
-                                           Color="Color.Primary"
-                                           Size="Size.Small"
-                                           StartIcon="@Icons.Material.Filled.Add"
-                                           Disabled="@IsBusy"
-                                           OnClick="@(() => AddParameter(step))">
-                                    Add parameter
-                                </MudButton>
-                            </MudStack>
-
-                            @if (step.Parameters.Count > 0)
-                            {
+                                @if (metadata is not null)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1 d-block">
+                                        @metadata.Source · @(metadata.IsExecutableOnServer ? "Executable on Server" : "Manifest only")
+                                    </MudText>
+                                }
+                            </td>
+                            <td>
+                                <MudTextField T="string"
+                                              @bind-Value="step.Name"
+                                              Required="true"
+                                              MaxLength="120"
+                                              Variant="Variant.Outlined"
+                                              Margin="Margin.Dense"
+                                              Disabled="@IsBusy"
+                                              aria-label="@($"Step {stepIndex + 1} name")" />
+                            </td>
+                            <td>
                                 <MudStack Spacing="2">
-                                    @for (var pIndex = 0; pIndex < step.Parameters.Count; pIndex++)
+                                    @if (step.Parameters.Count > 0)
                                     {
-                                        var paramIndex = pIndex;
-                                        var param = step.Parameters[paramIndex];
-                                        <MudGrid Spacing="2" Class="align-center">
-                                            <MudItem xs="12" sm="5">
-                                                <MudTextField T="string"
-                                                              Label="Key"
-                                                              @bind-Value="param.Key"
-                                                              MaxLength="64"
-                                                              Variant="Variant.Outlined"
-                                                              Margin="Margin.Dense"
-                                                              Disabled="@IsBusy" />
-                                            </MudItem>
-                                            <MudItem xs="10" sm="6">
-                                                <MudTextField T="string"
-                                                              Label="Value"
-                                                              @bind-Value="param.Value"
-                                                              MaxLength="2000"
-                                                              Variant="Variant.Outlined"
-                                                              Margin="Margin.Dense"
-                                                              Disabled="@IsBusy" />
-                                            </MudItem>
-                                            <MudItem xs="2" sm="1">
-                                                <MudIconButton Icon="@Icons.Material.Filled.Close"
-                                                               Size="Size.Small"
-                                                               Color="Color.Default"
-                                                               Disabled="@IsBusy"
-                                                               aria-label="Remove parameter"
-                                                               OnClick="@(() => RemoveParameter(step, paramIndex))" />
-                                            </MudItem>
-                                        </MudGrid>
+                                        @for (var pIndex = 0; pIndex < step.Parameters.Count; pIndex++)
+                                        {
+                                            var paramIndex = pIndex;
+                                            var param = step.Parameters[paramIndex];
+                                            var inputMeta = metadata?.Inputs.FirstOrDefault(
+                                                i => string.Equals(i.Name, param.Key, StringComparison.OrdinalIgnoreCase));
+
+                                            <MudGrid Spacing="1" Class="align-center">
+                                                <MudItem xs="12" sm="4">
+                                                    <MudTextField T="string"
+                                                                  Label="@(inputMeta?.Required == true ? "Key *" : "Key")"
+                                                                  @bind-Value="param.Key"
+                                                                  MaxLength="64"
+                                                                  Variant="Variant.Outlined"
+                                                                  Margin="Margin.Dense"
+                                                                  Disabled="@IsBusy" />
+                                                </MudItem>
+                                                <MudItem xs="10" sm="7">
+                                                    <MudTextField T="string"
+                                                                  Label="@(inputMeta is null ? "Value" : $"{inputMeta.Type} value")"
+                                                                  @bind-Value="param.Value"
+                                                                  InputType="@(inputMeta?.Sensitive == true ? InputType.Password : InputType.Text)"
+                                                                  MaxLength="2000"
+                                                                  Variant="Variant.Outlined"
+                                                                  Margin="Margin.Dense"
+                                                                  HelperText="@inputMeta?.Description"
+                                                                  Disabled="@IsBusy" />
+                                                </MudItem>
+                                                <MudItem xs="2" sm="1">
+                                                    <MudIconButton Icon="@Icons.Material.Filled.Close"
+                                                                   Size="Size.Small"
+                                                                   Disabled="@IsBusy"
+                                                                   aria-label="Remove parameter"
+                                                                   OnClick="@(() => RemoveParameter(step, paramIndex))" />
+                                                </MudItem>
+                                            </MudGrid>
+                                        }
                                     }
+
+                                    <div>
+                                        <MudButton Variant="Variant.Text"
+                                                   Color="Color.Primary"
+                                                   Size="Size.Small"
+                                                   StartIcon="@Icons.Material.Filled.Add"
+                                                   Disabled="@IsBusy"
+                                                   OnClick="@(() => AddParameter(step))">
+                                            Add input parameter
+                                        </MudButton>
+                                    </div>
                                 </MudStack>
-                            }
-                        </MudCardContent>
-                    </MudCard>
-                }
-            </MudStack>
+                            </td>
+                            <td>
+                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline"
+                                               Color="Color.Error"
+                                               Size="Size.Small"
+                                               Disabled="@IsBusy"
+                                               aria-label="@($"Remove step {stepIndex + 1}")"
+                                               OnClick="@(() => RemoveStep(stepIndex))" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
         }
 
         <MudDivider />
@@ -231,107 +283,134 @@
 </MudPaper>
 
 @code {
-    /// <summary>
-    /// Gets or sets the editable workflow form model.
-    /// </summary>
+    /// <summary>Gets or sets the editable workflow form model.</summary>
     [Parameter, EditorRequired]
     public WorkflowEditorModel Model { get; set; } = default!;
 
-    /// <summary>
-    /// Gets or sets a value indicating whether the form is editing an existing workflow.
-    /// </summary>
+    /// <summary>Gets or sets the live Elsa authoring catalog loaded from the Server.</summary>
+    [Parameter]
+    public WorkflowAuthoringCatalogResponse? Catalog { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the form is editing an existing workflow.</summary>
     [Parameter]
     public bool IsEditMode { get; set; }
 
-    /// <summary>
-    /// Gets or sets a value indicating whether a save submission is currently in progress.
-    /// </summary>
+    /// <summary>Gets or sets a value indicating whether a save submission is currently in progress.</summary>
     [Parameter]
     public bool IsSubmitting { get; set; }
 
-    /// <summary>
-    /// Gets or sets a value indicating whether a server validation call is currently in progress.
-    /// </summary>
+    /// <summary>Gets or sets a value indicating whether a server validation call is currently in progress.</summary>
     [Parameter]
     public bool IsValidating { get; set; }
 
-    /// <summary>
-    /// Gets or sets a value indicating whether the most recent explicit server validation succeeded.
-    /// </summary>
+    /// <summary>Gets or sets a value indicating whether the most recent explicit server validation succeeded.</summary>
     [Parameter]
     public bool ValidationPassed { get; set; }
 
-    /// <summary>
-    /// Gets or sets the heading displayed above validation or API errors.
-    /// </summary>
+    /// <summary>Gets or sets the heading displayed above validation or API errors.</summary>
     [Parameter]
     public string ErrorHeading { get; set; } = "Please resolve the following issues";
 
-    /// <summary>
-    /// Gets or sets the optional user-facing error summary message.
-    /// </summary>
+    /// <summary>Gets or sets the optional user-facing error summary message.</summary>
     [Parameter]
     public string? ErrorMessage { get; set; }
 
-    /// <summary>
-    /// Gets or sets structured validation errors returned by the server.
-    /// </summary>
+    /// <summary>Gets or sets structured validation errors returned by the server.</summary>
     [Parameter]
     public IReadOnlyList<WorkflowValidationErrorResponse> ValidationErrors { get; set; } = [];
 
-    /// <summary>
-    /// Gets or sets the route navigated to when canceling the form.
-    /// </summary>
+    /// <summary>Gets or sets the route navigated to when canceling the form.</summary>
     [Parameter]
     public string CancelHref { get; set; } = "/workflows";
 
-    /// <summary>
-    /// Gets or sets the primary submit button label.
-    /// </summary>
+    /// <summary>Gets or sets the primary submit button label.</summary>
     [Parameter]
     public string SubmitLabel { get; set; } = "Save workflow";
 
-    /// <summary>
-    /// Gets or sets the primary submit button label while submitting.
-    /// </summary>
+    /// <summary>Gets or sets the primary submit button label while submitting.</summary>
     [Parameter]
     public string SubmittingLabel { get; set; } = "Saving...";
 
-    /// <summary>
-    /// Gets or sets the callback invoked when the user requests server-side validation.
-    /// </summary>
+    /// <summary>Gets or sets the callback invoked when the user requests server-side validation.</summary>
     [Parameter]
     public EventCallback OnValidate { get; set; }
 
-    /// <summary>
-    /// Gets or sets the callback invoked when the user submits the workflow.
-    /// </summary>
+    /// <summary>Gets or sets the callback invoked when the user submits the workflow.</summary>
     [Parameter]
     public EventCallback OnSubmit { get; set; }
 
-    /// <summary>
-    /// Gets a value indicating whether any server call is currently active.
-    /// </summary>
+    /// <summary>Gets a value indicating whether any server call is currently active.</summary>
     private bool IsBusy => IsSubmitting || IsValidating;
 
-    /// <summary>
-    /// Appends a new declarative step with a unique default identifier.
-    /// </summary>
+    /// <summary>Gets the combined list of built-in Elsa activities and registered custom actions from the Server catalog.</summary>
+    private IReadOnlyList<WorkflowAuthoringActionMetadata> AvailableActions =>
+        Catalog is null
+            ? []
+            : [.. Catalog.BuiltInActivities, .. Catalog.CustomActions];
+
+    /// <summary>Finds catalog metadata for a given activity identifier.</summary>
+    private WorkflowAuthoringActionMetadata? FindActionMetadata(string? activityType) =>
+        string.IsNullOrWhiteSpace(activityType)
+            ? null
+            : AvailableActions.FirstOrDefault(
+                a => string.Equals(a.ActivityType, activityType, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Updates a step's activity type and seeds required catalog input keys if absent.</summary>
+    private void OnActivityTypeChanged(WorkflowStepEditorModel step, string newActivityType)
+    {
+        step.ActivityType = newActivityType;
+        var metadata = FindActionMetadata(newActivityType);
+        if (metadata is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(step.Name))
+        {
+            step.Name = metadata.DisplayName;
+        }
+
+        foreach (var input in metadata.Inputs.Where(static i => i.Required))
+        {
+            if (!step.Parameters.Any(p => string.Equals(p.Key, input.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                step.Parameters.Add(new WorkflowParameterEditorModel
+                {
+                    Key = input.Name,
+                    Value = input.DefaultValueJson?.Trim('"') ?? string.Empty
+                });
+            }
+        }
+    }
+
+    /// <summary>Appends a new Elsa activity step seeded from the live Server catalog when available.</summary>
     private void AddStep()
     {
         var nextNumber = Model.Steps.Count + 1;
-        Model.Steps.Add(new WorkflowStepEditorModel
+        var defaultAction = AvailableActions.FirstOrDefault();
+        var step = new WorkflowStepEditorModel
         {
             Id = $"step-{nextNumber}",
-            ActivityType = "delay",
-            Name = $"Step {nextNumber}"
-        });
+            ActivityType = defaultAction?.ActivityType ?? string.Empty,
+            Name = defaultAction?.DisplayName ?? $"Step {nextNumber}"
+        };
+
+        if (defaultAction is not null)
+        {
+            foreach (var input in defaultAction.Inputs.Where(static i => i.Required))
+            {
+                step.Parameters.Add(new WorkflowParameterEditorModel
+                {
+                    Key = input.Name,
+                    Value = input.DefaultValueJson?.Trim('"') ?? string.Empty
+                });
+            }
+        }
+
+        Model.Steps.Add(step);
     }
 
-    /// <summary>
-    /// Removes the step at <paramref name="index"/>.
-    /// </summary>
-    /// <param name="index">The zero-based step index.</param>
+    /// <summary>Removes the step at <paramref name="index"/>.</summary>
     private void RemoveStep(int index)
     {
         if (index >= 0 && index < Model.Steps.Count)
@@ -340,18 +419,11 @@
         }
     }
 
-    /// <summary>
-    /// Appends a blank parameter entry to the specified step.
-    /// </summary>
-    /// <param name="step">The target step editor model.</param>
+    /// <summary>Appends a blank parameter entry to the specified step.</summary>
     private static void AddParameter(WorkflowStepEditorModel step) =>
         step.Parameters.Add(new WorkflowParameterEditorModel());
 
-    /// <summary>
-    /// Removes a parameter entry from the specified step.
-    /// </summary>
-    /// <param name="step">The target step editor model.</param>
-    /// <param name="index">The zero-based parameter index.</param>
+    /// <summary>Removes a parameter entry from the specified step.</summary>
     private static void RemoveParameter(WorkflowStepEditorModel step, int index)
     {
         if (index >= 0 && index < step.Parameters.Count)
@@ -360,15 +432,9 @@
         }
     }
 
-    /// <summary>
-    /// Guards and dispatches <see cref="OnValidate"/>.
-    /// </summary>
-    /// <returns>A task representing the asynchronous validation callback.</returns>
+    /// <summary>Guards and dispatches <see cref="OnValidate"/>.</summary>
     private Task HandleValidateAsync() => IsBusy ? Task.CompletedTask : OnValidate.InvokeAsync();
 
-    /// <summary>
-    /// Guards and dispatches <see cref="OnSubmit"/> to prevent duplicate submissions.
-    /// </summary>
-    /// <returns>A task representing the asynchronous submit callback.</returns>
+    /// <summary>Guards and dispatches <see cref="OnSubmit"/> to prevent duplicate submissions.</summary>
     private Task HandleSubmitAsync() => IsBusy ? Task.CompletedTask : OnSubmit.InvokeAsync();
 }

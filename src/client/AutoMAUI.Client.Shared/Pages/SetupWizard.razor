@@ -1,0 +1,754 @@
+@page "/setup"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject ServerApiOptions ApiOptions
+@inject IClientHostCapabilities HostCapabilities
+@inject ISetupProgressStore SetupProgressStore
+@inject ISecretStore SecretStore
+@inject IServerConnectivityService ConnectivityService
+@inject IProvisioningApiClient ProvisioningApiClient
+@inject IInferenceApiClient InferenceApiClient
+@inject IEnumerable<ISetupSectionExtension> SetupExtensions
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Initial Setup</PageTitle>
+
+<PageHeader Title="Initial Setup Wizard"
+            Subtitle="Configure server connectivity, backend credentials, GPU inference provider, model, and readiness">
+    <Actions>
+        @if (_progress.IsCompleted)
+        {
+            <MudChip T="string" Color="Color.Success" Size="Size.Small" Variant="Variant.Filled" data-testid="setup-completed-badge">
+                Setup completed
+            </MudChip>
+        }
+        <MudButton Variant="Variant.Text"
+                   Color="Color.Default"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.RestartAlt"
+                   OnClick="ResetProgressAsync">
+            Reset progress
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+@if (!HostCapabilities.SupportsDesktopSetup)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4" data-testid="setup-desktop-only-banner">
+        Full initial setup (backend secret configuration and GPU compute provisioning) is supported only on the native
+        desktop MAUI host (Windows / macOS) or CLI. Current host: <strong>@HostCapabilities.HostKind</strong>.
+        Non-sensitive connection diagnostics, workflow library, and inference chat remain available.
+    </MudAlert>
+}
+
+<MudPaper Outlined="true" Class="pa-4 mb-4">
+    <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" data-testid="setup-step-nav">
+        @for (var i = 0; i < StepTitles.Length; i++)
+        {
+            var stepIndex = i;
+            var isCurrent = _progress.CurrentStepIndex == stepIndex;
+            var isAccessible = stepIndex <= _progress.HighestCompletedStepIndex + 1 || _progress.IsCompleted;
+
+            <MudButton Variant="@(isCurrent ? Variant.Filled : Variant.Outlined)"
+                       Color="@(isCurrent ? Color.Primary : stepIndex <= _progress.HighestCompletedStepIndex ? Color.Success : Color.Default)"
+                       Size="Size.Small"
+                       Disabled="@(!isAccessible)"
+                       OnClick="@(() => NavigateToStepAsync(stepIndex))">
+                @(stepIndex + 1). @StepTitles[stepIndex]
+            </MudButton>
+        }
+    </MudStack>
+</MudPaper>
+
+@if (!string.IsNullOrWhiteSpace(_stepError))
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mb-4" role="alert" data-testid="setup-step-error">
+        @_stepError
+    </MudAlert>
+}
+
+<MudPaper Outlined="true" Class="pa-6" data-testid="setup-step-content">
+    @switch (_progress.CurrentStepIndex)
+    {
+        case 0:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">1. Server Connection</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Verify connectivity to AutoMAUI.Server. Development builds default to <code>http://192.168.3.2:5055/</code>.
+                </MudText>
+                <MudTextField T="string"
+                              Label="AutoMAUI Server Base Address"
+                              @bind-Value="_serverAddressInput"
+                              Variant="Variant.Outlined"
+                              HelperText="HTTP/HTTPS URL without embedded credentials (never use 0.0.0.0)."
+                              data-testid="setup-server-url-input" />
+                <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Disabled="@_isBusy"
+                               data-testid="setup-test-connection-button"
+                               OnClick="ValidateServerConnectionAsync">
+                        @(_isBusy ? "Testing..." : "Validate & test connection")
+                    </MudButton>
+                    @if (_serverConnected)
+                    {
+                        <MudChip T="string" Color="Color.Success" Size="Size.Small">Connected</MudChip>
+                    }
+                </MudStack>
+            </MudStack>
+            break;
+
+        case 1:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">2. Backend Configuration &amp; Secrets</MudText>
+                @if (!HostCapabilities.SupportsDesktopSetup)
+                {
+                    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+                        Secret configuration is disabled on @HostCapabilities.HostKind. Use the native desktop MAUI app to configure backend credentials securely.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Secrets are transmitted write-only to the opt-in Server administrative endpoint and are never returned in API responses or stored in preferences.
+                    </MudText>
+                    <MudGrid Spacing="2">
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="Bootstrap Administrative Key" @bind-Value="_adminKey" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" data-testid="setup-admin-key-input" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="RunPod API Key" @bind-Value="_runPodKey" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="Vast.ai API Key" @bind-Value="_vastAiKey" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="Lambda Cloud API Key" @bind-Value="_lambdaKey" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="Hugging Face Token" @bind-Value="_hfToken" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="Inference API Key (Bearer)" @bind-Value="_inferenceApiKey" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="Cloudflare Tunnel Token (optional)" @bind-Value="_cfToken" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                        <MudItem xs="12" sm="6">
+                            <MudTextField T="string" Label="Cloudflare Tunnel Hostname (non-secret)" @bind-Value="_progress.CloudflareTunnelHostname" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                    </MudGrid>
+
+                    <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_isBusy" OnClick="LoadAdminStatusAsync">
+                            Check backend status
+                        </MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_isBusy" data-testid="setup-save-secrets-button" OnClick="SaveAdminSecretsAsync">
+                            Save secrets to Server
+                        </MudButton>
+                    </MudStack>
+
+                    @if (_adminStatus is not null)
+                    {
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" data-testid="setup-admin-status-chips">
+                            <MudChip T="string" Size="Size.Small" Color="@(_adminStatus.RunPodApiKeyConfigured ? Color.Success : Color.Default)">RunPod: @(_adminStatus.RunPodApiKeyConfigured ? "Configured" : "Missing")</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="@(_adminStatus.VastAiApiKeyConfigured ? Color.Success : Color.Default)">Vast.ai: @(_adminStatus.VastAiApiKeyConfigured ? "Configured" : "Missing")</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="@(_adminStatus.LambdaCloudApiKeyConfigured ? Color.Success : Color.Default)">Lambda: @(_adminStatus.LambdaCloudApiKeyConfigured ? "Configured" : "Missing")</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="@(_adminStatus.HuggingFaceTokenConfigured ? Color.Success : Color.Default)">Hugging Face: @(_adminStatus.HuggingFaceTokenConfigured ? "Configured" : "Missing")</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="@(_adminStatus.InferenceApiKeyConfigured ? Color.Success : Color.Default)">Inference Key: @(_adminStatus.InferenceApiKeyConfigured ? "Configured" : "Missing")</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="@(_adminStatus.CloudflareTunnelTokenConfigured ? Color.Success : Color.Default)">Cloudflare: @(_adminStatus.CloudflareTunnelTokenConfigured ? "Configured" : "Missing")</MudChip>
+                        </MudStack>
+                    }
+                }
+            </MudStack>
+            break;
+
+        case 2:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">3. Inference Provider Selection</MudText>
+                <MudSelect T="ComputeProviderKind"
+                           Label="Compute Provider"
+                           @bind-Value="_progress.SelectedProvider"
+                           Variant="Variant.Outlined"
+                           data-testid="setup-provider-select">
+                    <MudSelectItem Value="ComputeProviderKind.RunPod">RunPod (Docker GPU)</MudSelectItem>
+                    <MudSelectItem Value="ComputeProviderKind.VastAi">Vast.ai (Marketplace Docker GPU)</MudSelectItem>
+                    <MudSelectItem Value="ComputeProviderKind.LambdaCloud">Lambda Cloud (GPU VM)</MudSelectItem>
+                    <MudSelectItem Value="ComputeProviderKind.GoogleColab" Disabled="true">Google Colab (Unavailable — GPU quota exhausted)</MudSelectItem>
+                </MudSelect>
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                    Google Colab remains supported by AutoMAUI Server, but is skipped for current GPU provisioning tests due to exhausted GPU quota.
+                </MudAlert>
+            </MudStack>
+            break;
+
+        case 3:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">4. Model Configuration</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Models are downloaded and cached by the backend inference runtime — never by the Client.
+                </MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" Label="Hugging Face Repository ID" @bind-Value="_progress.ModelRepoId" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" Label="GGUF Filename" @bind-Value="_progress.ModelFilename" Required="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudTextField T="string" Label="Model Revision (optional)" @bind-Value="_progress.ModelRevision" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField T="int" Label="Context Size" @bind-Value="_progress.ContextSize" Min="256" Max="131072" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudNumericField T="int" Label="GPU Layers (-1 = all)" @bind-Value="_progress.GpuLayers" Min="-1" Max="512" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                </MudGrid>
+            </MudStack>
+            break;
+
+        case 4:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">5. Runtime &amp; GHCR Docker Image</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    Canonical published image: <code>@DockerImageReference.CanonicalGhcrRepository:@DockerImageReference.DefaultTag</code>
+                </MudText>
+                <MudTextField T="string"
+                              Label="Portable Inference Docker Image Reference"
+                              @bind-Value="_progress.DockerImage"
+                              Variant="Variant.Outlined"
+                              HelperText="Format: ghcr.io/<owner>/<image>:<tag> (never embeds models or secrets)."
+                              data-testid="setup-docker-image-input" />
+            </MudStack>
+            break;
+
+        case 5:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">6. Network &amp; Cloudflare Tunnel</MudText>
+                <MudSelect T="TunnelMode" Label="Tunnel Mode" @bind-Value="_progress.TunnelMode" Variant="Variant.Outlined">
+                    <MudSelectItem Value="TunnelMode.CloudflareQuickTunnel">Cloudflare Quick Tunnel (ephemeral trycloudflare.com URL)</MudSelectItem>
+                    <MudSelectItem Value="TunnelMode.CloudflareNamedTunnel">Cloudflare Named Tunnel (stable hostname + token)</MudSelectItem>
+                    <MudSelectItem Value="TunnelMode.None">Direct Provider Endpoint</MudSelectItem>
+                </MudSelect>
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                    Quick Tunnels create temporary URLs that change on restart and require no token. Named Tunnels preserve a stable hostname using a server-side <code>CLOUDFLARE_TUNNEL_TOKEN</code>.
+                </MudAlert>
+            </MudStack>
+            break;
+
+        case 6:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">7. GPU Resource Configuration (@_progress.SelectedProvider)</MudText>
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="6">
+                        <MudTextField T="string" Label="GPU / Instance Type" @bind-Value="_progress.GpuType" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="3">
+                        <MudNumericField T="int" Label="GPU Count" @bind-Value="_progress.GpuCount" Min="1" Max="8" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="3">
+                        <MudNumericField T="int?" Label="Min VRAM (GB)" @bind-Value="_progress.MinVramGb" Min="4" Max="256" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    @if (_progress.SelectedProvider == ComputeProviderKind.VastAi)
+                    {
+                        <MudItem xs="12" sm="4">
+                            <MudNumericField T="decimal?" Label="Max Hourly Price (USD)" @bind-Value="_progress.MaxHourlyPriceUsd" Min="0.05m" Max="20m" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudStack>
+            break;
+
+        case 7:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">8. Provision GPU Inference Instance</MudText>
+                @if (!HostCapabilities.SupportsProvisioningManagement)
+                {
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">
+                        Provisioning external GPU resources is restricted to desktop MAUI or CLI hosts.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2">
+                        Provider: <strong>@_progress.SelectedProvider</strong> · Model: <code>@_progress.ModelFilename</code> · Image: <code>@_progress.DockerImage</code> · Tunnel: <strong>@_progress.TunnelMode</strong>
+                    </MudText>
+                    <MudCheckBox T="bool" @bind-Value="_confirmBillableProvision" Label="I confirm launching this potentially billable external GPU compute instance." Color="Color.Warning" data-testid="setup-confirm-provision-checkbox" />
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Warning"
+                               Disabled="@(_isBusy || !_confirmBillableProvision)"
+                               data-testid="setup-provision-button"
+                               OnClick="ProvisionInstanceAsync">
+                        @(_isBusy ? "Provisioning..." : "Start provisioning")
+                    </MudButton>
+                    @if (_provisionedInstance is not null)
+                    {
+                        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">
+                            Instance <code>@_provisionedInstance.Id</code> is <strong>@_provisionedInstance.State</strong>. Endpoint: <code>@(_provisionedInstance.InferenceEndpoint ?? "Pending")</code>
+                        </MudAlert>
+                    }
+                }
+            </MudStack>
+            break;
+
+        case 8:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">9. Readiness Validation</MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_isBusy" OnClick="RunReadinessValidationAsync">
+                    @(_isBusy ? "Checking..." : "Run aggregate health check")
+                </MudButton>
+                @if (_aggregateHealth is not null)
+                {
+                    <MudAlert Severity="@(_aggregateHealth.AggregateStatus == InferenceHealthAggregateStatus.Healthy ? Severity.Success : Severity.Warning)" Variant="Variant.Outlined">
+                        Aggregate status: <strong>@_aggregateHealth.AggregateStatus</strong> (@_aggregateHealth.HealthyCount / @_aggregateHealth.TotalCheckedCount healthy).
+                    </MudAlert>
+                }
+            </MudStack>
+            break;
+
+        case 9:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">10. Inference Chat Test</MudText>
+                <MudTextField T="string" Label="Quick verification prompt" @bind-Value="_testPrompt" Variant="Variant.Outlined" />
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_isBusy" OnClick="RunChatTestAsync">
+                        Send test prompt
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Href="/inference-chat">
+                        Open full Inference Chat
+                    </MudButton>
+                </MudStack>
+                @if (!string.IsNullOrWhiteSpace(_testReply))
+                {
+                    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined">@_testReply</MudAlert>
+                }
+            </MudStack>
+            break;
+
+        default:
+            <MudStack Spacing="3">
+                <MudText Typo="Typo.h6">11. Setup Completion &amp; Extensibility</MudText>
+                <MudText Typo="Typo.body1">
+                    Your non-sensitive setup preferences have been saved. You can reopen this wizard anytime to change models, providers, or server settings.
+                </MudText>
+
+                @foreach (var extension in SetupExtensions)
+                {
+                    <MudPaper Outlined="true" Class="pa-3" data-testid="@($"setup-extension-{extension.SectionId}")">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <MudStack Spacing="0">
+                                <MudText Typo="Typo.subtitle2">@extension.Title</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@extension.Description</MudText>
+                            </MudStack>
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
+                                @(extension.IsEnabled ? "Active" : $"Planned ({extension.PlannedStageLabel ?? "Future"})")
+                            </MudChip>
+                        </MudStack>
+                    </MudPaper>
+                }
+
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" data-testid="setup-complete-button" OnClick="CompleteSetupAsync">
+                        Mark setup complete
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Href="/workflows">
+                        Go to Workflow Library
+                    </MudButton>
+                </MudStack>
+            </MudStack>
+            break;
+    }
+
+    <MudDivider Class="my-4" />
+
+    <MudStack Row="true" Justify="Justify.SpaceBetween">
+        <MudButton Variant="Variant.Outlined"
+                   Disabled="@(_progress.CurrentStepIndex == 0 || _isBusy)"
+                   OnClick="PreviousStepAsync">
+            Previous
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="@(_progress.CurrentStepIndex >= StepTitles.Length - 1 || _isBusy)"
+                   data-testid="setup-next-button"
+                   OnClick="NextStepAsync">
+            Next step
+        </MudButton>
+    </MudStack>
+</MudPaper>
+
+@code {
+    /// <summary>Ordered titles for the 11 guided setup steps.</summary>
+    private static readonly string[] StepTitles =
+    [
+        "Server",
+        "Secrets",
+        "Provider",
+        "Model",
+        "Docker",
+        "Tunnel",
+        "GPU",
+        "Provision",
+        "Readiness",
+        "Chat Test",
+        "Complete"
+    ];
+
+    /// <summary>Secret store key for the desktop bootstrap administrative key.</summary>
+    private const string AdminKeySecretName = "automaui.setup.admin_key";
+
+    /// <summary>Page-lifetime cancellation token source.</summary>
+    private readonly CancellationTokenSource _cts = new();
+
+    /// <summary>Resumable non-sensitive setup wizard progress.</summary>
+    private SetupWizardProgress _progress = new();
+
+    /// <summary>User-editable server address bound to Step 1.</summary>
+    private string _serverAddressInput = string.Empty;
+
+    /// <summary>In-memory write-only secret inputs (never persisted in preferences).</summary>
+    private string _adminKey = string.Empty;
+    private string _runPodKey = string.Empty;
+    private string _vastAiKey = string.Empty;
+    private string _lambdaKey = string.Empty;
+    private string _hfToken = string.Empty;
+    private string _inferenceApiKey = string.Empty;
+    private string _cfToken = string.Empty;
+
+    /// <summary>UI state flags and diagnostics.</summary>
+    private bool _isBusy;
+    private bool _serverConnected;
+    private bool _confirmBillableProvision;
+    private string? _stepError;
+    private AdminConfigurationStatusResponse? _adminStatus;
+    private ProvisionedInstanceResponse? _provisionedInstance;
+    private AggregateInferenceHealthReport? _aggregateHealth;
+    private string _testPrompt = "Reply with OK if you can hear me.";
+    private string? _testReply;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        _progress = await SetupProgressStore.LoadAsync(_cts.Token);
+        _serverAddressInput = _progress.ServerBaseAddress ?? ApiOptions.BaseAddress ?? string.Empty;
+
+        if (SecretStore.IsSupported)
+        {
+            _adminKey = await SecretStore.GetAsync(AdminKeySecretName, _cts.Token) ?? string.Empty;
+        }
+    }
+
+    /// <summary>Validates URL syntax and probes server connectivity.</summary>
+    private async Task ValidateServerConnectionAsync()
+    {
+        _stepError = null;
+        var candidate = new ServerApiOptions { BaseAddress = _serverAddressInput };
+        if (!candidate.TryGetValidatedBaseUri(out var uri, out var validationError))
+        {
+            _stepError = validationError;
+            _serverConnected = false;
+            return;
+        }
+
+        ApiOptions.BaseAddress = uri!.AbsoluteUri;
+        _progress.ServerBaseAddress = uri.AbsoluteUri;
+        await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+
+        _isBusy = true;
+        try
+        {
+            var snapshot = await ConnectivityService.CheckConnectivityAsync(_cts.Token);
+            _serverConnected = snapshot.State == ServerConnectivityState.Connected;
+            if (!_serverConnected)
+            {
+                _stepError = snapshot.StatusSummary;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <summary>Loads secret-free backend configuration status metadata.</summary>
+    private async Task LoadAdminStatusAsync()
+    {
+        _stepError = null;
+        if (string.IsNullOrWhiteSpace(_adminKey))
+        {
+            _stepError = "Enter the Server bootstrap administrative key first.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await ProvisioningApiClient.GetAdminConfigurationStatusAsync(_adminKey, _cts.Token);
+            if (result.IsSuccess)
+            {
+                _adminStatus = result.Value;
+                if (!string.IsNullOrWhiteSpace(_adminStatus!.DefaultDockerImage))
+                {
+                    _progress.DockerImage = _adminStatus.DefaultDockerImage;
+                }
+            }
+            else
+            {
+                _stepError = result.Error!.UserMessage;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <summary>Submits write-only provider secrets to the opt-in Server administrative endpoint.</summary>
+    private async Task SaveAdminSecretsAsync()
+    {
+        _stepError = null;
+        if (string.IsNullOrWhiteSpace(_adminKey))
+        {
+            _stepError = "Enter the Server bootstrap administrative key before saving secrets.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            if (SecretStore.IsSupported)
+            {
+                await SecretStore.SetAsync(AdminKeySecretName, _adminKey.Trim(), _cts.Token);
+            }
+
+            var request = new UpdateAdminConfigurationRequest
+            {
+                RunPodApiKey = string.IsNullOrWhiteSpace(_runPodKey) ? null : _runPodKey,
+                VastAiApiKey = string.IsNullOrWhiteSpace(_vastAiKey) ? null : _vastAiKey,
+                LambdaCloudApiKey = string.IsNullOrWhiteSpace(_lambdaKey) ? null : _lambdaKey,
+                HuggingFaceToken = string.IsNullOrWhiteSpace(_hfToken) ? null : _hfToken,
+                InferenceApiKey = string.IsNullOrWhiteSpace(_inferenceApiKey) ? null : _inferenceApiKey,
+                CloudflareTunnelToken = string.IsNullOrWhiteSpace(_cfToken) ? null : _cfToken,
+                CloudflareTunnelHostname = string.IsNullOrWhiteSpace(_progress.CloudflareTunnelHostname) ? null : _progress.CloudflareTunnelHostname,
+                DefaultDockerImage = _progress.DockerImage
+            };
+
+            var result = await ProvisioningApiClient.UpdateAdminConfigurationAsync(_adminKey, request, _cts.Token);
+            if (result.IsSuccess)
+            {
+                _adminStatus = result.Value;
+                _runPodKey = _vastAiKey = _lambdaKey = _hfToken = _inferenceApiKey = _cfToken = string.Empty;
+                Snackbar.Add("Backend configuration updated securely.", Severity.Success);
+            }
+            else
+            {
+                _stepError = result.Error!.UserMessage;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <summary>Initiates GPU provisioning via <c>POST /api/v1/provision</c>.</summary>
+    private async Task ProvisionInstanceAsync()
+    {
+        _stepError = null;
+        if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab)
+        {
+            _stepError = "Google Colab is skipped for current GPU provisioning tests due to exhausted GPU quota.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await ProvisioningApiClient.ProvisionAsync(new ProvisionInferenceRequest
+            {
+                Provider = _progress.SelectedProvider,
+                ModelRepoId = _progress.ModelRepoId,
+                ModelFilename = _progress.ModelFilename,
+                ModelRevision = _progress.ModelRevision,
+                GpuType = _progress.GpuType,
+                GpuCount = _progress.GpuCount,
+                MinVramGb = _progress.MinVramGb,
+                MaxHourlyPriceUsd = _progress.SelectedProvider == ComputeProviderKind.VastAi ? _progress.MaxHourlyPriceUsd : null,
+                ContextSize = _progress.ContextSize,
+                GpuLayers = _progress.GpuLayers,
+                TunnelMode = _progress.TunnelMode,
+                DockerImage = _progress.DockerImage
+            }, _cts.Token);
+
+            if (result.IsSuccess)
+            {
+                _provisionedInstance = result.Value;
+                _progress.LastProvisionedInstanceId = _provisionedInstance!.Id;
+                await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+                Snackbar.Add("Provisioning request submitted.", Severity.Success);
+            }
+            else
+            {
+                _stepError = result.Error!.UserMessage;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <summary>Runs aggregate readiness validation via <c>GET /api/v1/provision/health</c>.</summary>
+    private async Task RunReadinessValidationAsync()
+    {
+        _stepError = null;
+        _isBusy = true;
+        try
+        {
+            var result = await ProvisioningApiClient.CheckHealthAsync(_cts.Token);
+            if (result.IsSuccess)
+            {
+                _aggregateHealth = result.Value;
+            }
+            else
+            {
+                _stepError = result.Error!.UserMessage;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <summary>Runs a quick chat verification prompt via <c>POST /api/inference/chat</c>.</summary>
+    private async Task RunChatTestAsync()
+    {
+        _stepError = null;
+        _testReply = null;
+        _isBusy = true;
+        try
+        {
+            var result = await InferenceApiClient.ChatAsync(new InferenceChatRequest { Prompt = _testPrompt }, _cts.Token);
+            if (result.IsSuccess)
+            {
+                _testReply = $"{result.Value!.Reply} ({result.Value.LatencyMilliseconds:0.#} ms)";
+            }
+            else
+            {
+                _stepError = result.Error!.UserMessage;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <summary>Validates the current step and advances to the next step while persisting non-sensitive progress.</summary>
+    private async Task NextStepAsync()
+    {
+        _stepError = null;
+        if (!ValidateCurrentStep(out var error))
+        {
+            _stepError = error;
+            return;
+        }
+
+        _progress.HighestCompletedStepIndex = Math.Max(_progress.HighestCompletedStepIndex, _progress.CurrentStepIndex);
+        _progress.CurrentStepIndex = Math.Min(StepTitles.Length - 1, _progress.CurrentStepIndex + 1);
+        await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+    }
+
+    /// <summary>Moves to the previous step.</summary>
+    private async Task PreviousStepAsync()
+    {
+        _stepError = null;
+        _progress.CurrentStepIndex = Math.Max(0, _progress.CurrentStepIndex - 1);
+        await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+    }
+
+    /// <summary>Jumps directly to a previously completed or accessible step.</summary>
+    private async Task NavigateToStepAsync(int stepIndex)
+    {
+        _stepError = null;
+        _progress.CurrentStepIndex = Math.Clamp(stepIndex, 0, StepTitles.Length - 1);
+        await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+    }
+
+    /// <summary>Marks initial setup complete in <see cref="ISetupProgressStore"/>.</summary>
+    private async Task CompleteSetupAsync()
+    {
+        _progress.IsCompleted = true;
+        _progress.HighestCompletedStepIndex = StepTitles.Length - 1;
+        await SetupProgressStore.SaveAsync(_progress, _cts.Token);
+        Snackbar.Add("Initial setup marked complete.", Severity.Success);
+    }
+
+    /// <summary>Resets non-sensitive setup progress back to Step 1.</summary>
+    private async Task ResetProgressAsync()
+    {
+        await SetupProgressStore.ResetAsync(_cts.Token);
+        _progress = await SetupProgressStore.LoadAsync(_cts.Token);
+        _stepError = null;
+        Snackbar.Add("Setup progress reset.", Severity.Info);
+    }
+
+    /// <summary>Validates required fields for the current step before advancing.</summary>
+    private bool ValidateCurrentStep(out string? error)
+    {
+        error = null;
+        switch (_progress.CurrentStepIndex)
+        {
+            case 0:
+                var candidate = new ServerApiOptions { BaseAddress = _serverAddressInput };
+                if (!candidate.TryGetValidatedBaseUri(out var uri, out var urlError))
+                {
+                    error = urlError;
+                    return false;
+                }
+
+                _progress.ServerBaseAddress = uri!.AbsoluteUri;
+                ApiOptions.BaseAddress = uri.AbsoluteUri;
+                return true;
+
+            case 2:
+                if (_progress.SelectedProvider == ComputeProviderKind.GoogleColab)
+                {
+                    error = "Select RunPod, Vast.ai, or Lambda Cloud for GPU provisioning.";
+                    return false;
+                }
+
+                return true;
+
+            case 3:
+                if (string.IsNullOrWhiteSpace(_progress.ModelRepoId) || string.IsNullOrWhiteSpace(_progress.ModelFilename))
+                {
+                    error = "Hugging Face repository ID and GGUF filename are required.";
+                    return false;
+                }
+
+                return true;
+
+            case 4:
+                if (!DockerImageReference.TryParse(_progress.DockerImage, out _, out var imageError))
+                {
+                    error = imageError;
+                    return false;
+                }
+
+                return true;
+
+            default:
+                return true;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

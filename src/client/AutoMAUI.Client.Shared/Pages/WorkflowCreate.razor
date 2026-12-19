@@ -1,14 +1,14 @@
 @page "/workflows/new"
 @implements IDisposable
 @inject ClientAppOptions AppOptions
-@inject IWorkflowsApiClient WorkflowsApiClient
+@inject IWorkflowAuthoringApiClient AuthoringApiClient
 @inject NavigationManager NavigationManager
 @inject ISnackbar Snackbar
 
 <PageTitle>@AppOptions.ApplicationName — Create Workflow</PageTitle>
 
 <PageHeader Title="Create Workflow"
-            Subtitle="Define a new workflow and validate it against AutoMAUI Server rules before saving">
+            Subtitle="Author an Elsa-aligned workflow definition using the live Server activity catalog">
     <Actions>
         <MudButton Variant="Variant.Text"
                    Color="Color.Default"
@@ -20,6 +20,7 @@
 </PageHeader>
 
 <WorkflowEditorForm Model="_model"
+                    Catalog="_catalog"
                     IsEditMode="false"
                     IsSubmitting="_isSubmitting"
                     IsValidating="_isValidating"
@@ -43,6 +44,29 @@
     /// Mutable workflow editor form state.
     /// </summary>
     private readonly WorkflowEditorModel _model = WorkflowEditorModel.CreateNew();
+
+    /// <summary>
+    /// Live Elsa authoring catalog fetched from the Server.
+    /// </summary>
+    private WorkflowAuthoringCatalogResponse? _catalog;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        var catalogResult = await AuthoringApiClient.GetCatalogAsync(_pageLifetimeCts.Token);
+        if (!_pageLifetimeCts.IsCancellationRequested && catalogResult.IsSuccess)
+        {
+            _catalog = catalogResult.Value;
+            var firstActivity = _catalog!.BuiltInActivities.FirstOrDefault() ?? _catalog.CustomActions.FirstOrDefault();
+            if (firstActivity is not null &&
+                _model.Steps.Count == 1 &&
+                string.IsNullOrWhiteSpace(_model.Steps[0].ActivityType))
+            {
+                _model.Steps[0].ActivityType = firstActivity.ActivityType;
+                _model.Steps[0].Name = firstActivity.DisplayName;
+            }
+        }
+    }
 
     /// <summary>
     /// Guards against concurrent duplicate create submissions.
@@ -90,7 +114,7 @@
 
         try
         {
-            var result = await WorkflowsApiClient.ValidateAsync(_model.ToValidateRequest(), _pageLifetimeCts.Token);
+            var result = await AuthoringApiClient.ValidateAsync(_model.ToValidateRequest(), _pageLifetimeCts.Token);
             if (_pageLifetimeCts.IsCancellationRequested)
             {
                 return;
@@ -136,7 +160,7 @@
 
         try
         {
-            var result = await WorkflowsApiClient.CreateAsync(_model.ToCreateRequest(), _pageLifetimeCts.Token);
+            var result = await AuthoringApiClient.CreateAsync(_model.ToCreateRequest(), _pageLifetimeCts.Token);
             if (_pageLifetimeCts.IsCancellationRequested)
             {
                 return;
