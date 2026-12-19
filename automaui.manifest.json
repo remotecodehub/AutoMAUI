@@ -1,11 +1,11 @@
 {
   "format": "automaui.root.manifest",
   "schemaVersion": "1.0.0",
-  "manifestVersion": "0.2.0",
+  "manifestVersion": "0.3.0",
   "canonicalUrl": "https://manifest.automaui.tech/automaui.manifest.json",
   "versionedUrlTemplate": "https://manifest.automaui.tech/versions/{manifestVersion}/automaui.manifest.json",
   "publication": {
-    "publishedAtUtc": "2026-12-19T14:30:00Z",
+    "publishedAtUtc": "2026-12-19T14:45:00Z",
     "publisher": "RemoteCodeHub",
     "repositoryOwner": "remotecodehub",
     "repository": "https://github.com/remotecodehub/AutoMAUI",
@@ -45,7 +45,7 @@
     "packageKind": "built-in",
     "publisher": "RemoteCodeHub",
     "displayName": "AutoMAUI Core Platform",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "distinguishesFromCustomPackages": true,
     "components": [
       {
@@ -60,7 +60,7 @@
           "Optional local embedded LLamaSharp or remote OpenAI-compatible HTTP/Colab GGUF inference lifecycle and warm-up",
           "Liveness/readiness health endpoints and RFC 7807 Problem Details HTTP error responses"
         ],
-        "version": "0.2.0",
+        "version": "0.3.0",
         "apiVersion": "v1",
         "supportedPlatforms": [
           "linux-x64",
@@ -452,6 +452,242 @@
             "securityRestrictions": [
               "Execution is rejected by DefaultActivityCatalog with error code 'workflow.activity.not_implemented'."
             ]
+          },
+          {
+            "id": "mcp.http",
+            "displayName": "MCP Server (HTTP Transport)",
+            "description": "Declarative built-in action contract for connecting to a Model Context Protocol (MCP) server over Streamable HTTP to discover and invoke MCP tools under Server network and authorization policies. Declared in the manifest only; not yet implemented in AutoMAUI Server.",
+            "category": "mcp",
+            "integrationFamily": "mcp",
+            "transport": "http",
+            "executionStatus": "NotImplemented",
+            "executable": false,
+            "elsaActivity": null,
+            "hostRequirements": {
+              "executionTarget": "server-hosted",
+              "minServerVersion": "0.3.0",
+              "requiresEndpointAuthorization": true
+            },
+            "packageRelationship": {
+              "requiresInstalledExecutable": false,
+              "requiresAuthorizedAdapter": true,
+              "remoteServerGovernedByNetworkPolicy": true
+            },
+            "toolDiscovery": {
+              "supportsDynamicToolDiscovery": true,
+              "discoveryMethod": "tools/list",
+              "discoveredToolsRequirePolicyValidation": true
+            },
+            "inputs": [
+              {
+                "name": "serverUrl",
+                "type": "uri",
+                "required": true,
+                "description": "Absolute HTTPS URL of an explicitly authorized Streamable HTTP MCP server endpoint."
+              },
+              {
+                "name": "operation",
+                "type": "string",
+                "required": true,
+                "allowedValues": [
+                  "tools.list",
+                  "tools.call"
+                ],
+                "description": "MCP operation to execute: discover exposed tools (tools.list) or invoke a named tool (tools.call)."
+              },
+              {
+                "name": "toolName",
+                "type": "string",
+                "required": false,
+                "description": "Name of a discovered MCP tool to invoke when operation is tools.call."
+              },
+              {
+                "name": "toolArguments",
+                "type": "object",
+                "required": false,
+                "description": "Optional structured JSON arguments passed to the MCP tool when operation is tools.call."
+              },
+              {
+                "name": "headers",
+                "type": "object",
+                "required": false,
+                "description": "Optional allowlisted HTTP headers (credentials must be injected via Server secret configuration, never embedded in the URL)."
+              },
+              {
+                "name": "timeoutSeconds",
+                "type": "integer",
+                "required": false,
+                "defaultValue": 30,
+                "numericConstraints": {
+                  "minimum": 1,
+                  "maximum": 120
+                },
+                "description": "Bounded request timeout in seconds."
+              },
+              {
+                "name": "outputKey",
+                "type": "string",
+                "required": false,
+                "stringConstraints": {
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+                },
+                "description": "Optional key prefix for downstream step output consumption."
+              }
+            ],
+            "outputs": [
+              {
+                "name": "tools",
+                "type": "array",
+                "description": "Discovered MCP tool descriptors returned by tools.list."
+              },
+              {
+                "name": "content",
+                "type": "object",
+                "description": "Bounded structured tool response payload returned by tools.call."
+              },
+              {
+                "name": "isError",
+                "type": "boolean",
+                "description": "Indicates whether the MCP server reported a tool execution error."
+              }
+            ],
+            "securityRestrictions": [
+              "Not yet implemented in AutoMAUI Server; execution is rejected until an authorized Elsa MCP HTTP adapter exists.",
+              "Endpoint must pass Server host allowlist, HTTPS policy, and IP/SSRF protections.",
+              "Dynamic tool discovery never authorizes unrestricted capabilities or bypasses Server approval policies."
+            ]
+          },
+          {
+            "id": "mcp.stdio",
+            "displayName": "MCP Server (STDIO Transport)",
+            "description": "Declarative built-in action contract for invoking an explicitly installed and approved local Model Context Protocol (MCP) server over STDIO to discover and invoke MCP tools. Declared in the manifest only; not yet implemented in AutoMAUI Server or Client runtime.",
+            "category": "mcp",
+            "integrationFamily": "mcp",
+            "transport": "stdio",
+            "executionStatus": "NotImplemented",
+            "executable": false,
+            "elsaActivity": null,
+            "hostRequirements": {
+              "executionTarget": "client-hosted",
+              "minServerVersion": "0.3.0",
+              "supportedPlatforms": [
+                "windows-x64",
+                "linux-x64",
+                "linux-arm64",
+                "macos-arm64"
+              ],
+              "unsupportedPlatforms": [
+                "android",
+                "ios",
+                "browser-wasm"
+              ],
+              "requiresInstalledApprovedExecutable": true
+            },
+            "packageRelationship": {
+              "requiresInstalledExecutable": true,
+              "supportedDistributionTypes": [
+                "dotnet-tool",
+                "dnx-tool",
+                "cli-tool",
+                "python-package"
+              ],
+              "requiresAuthorizedAdapter": true,
+              "requiresUserApprovalToInstall": true
+            },
+            "toolDiscovery": {
+              "supportsDynamicToolDiscovery": true,
+              "discoveryMethod": "tools/list",
+              "discoveredToolsRequirePolicyValidation": true
+            },
+            "inputs": [
+              {
+                "name": "packageId",
+                "type": "string",
+                "required": true,
+                "description": "Installed and approved package identifier providing the local STDIO MCP server."
+              },
+              {
+                "name": "executableId",
+                "type": "string",
+                "required": true,
+                "description": "Allowlisted executable or tool command identifier declared by the installed package (never an arbitrary shell command)."
+              },
+              {
+                "name": "operation",
+                "type": "string",
+                "required": true,
+                "allowedValues": [
+                  "tools.list",
+                  "tools.call"
+                ],
+                "description": "MCP operation to execute: discover exposed tools (tools.list) or invoke a named tool (tools.call)."
+              },
+              {
+                "name": "serverArguments",
+                "type": "array",
+                "required": false,
+                "description": "Optional allowlisted startup arguments passed directly to the approved executable without shell interpolation."
+              },
+              {
+                "name": "toolName",
+                "type": "string",
+                "required": false,
+                "description": "Name of a discovered MCP tool to invoke when operation is tools.call."
+              },
+              {
+                "name": "toolArguments",
+                "type": "object",
+                "required": false,
+                "description": "Optional structured JSON arguments passed to the MCP tool when operation is tools.call."
+              },
+              {
+                "name": "timeoutSeconds",
+                "type": "integer",
+                "required": false,
+                "defaultValue": 30,
+                "numericConstraints": {
+                  "minimum": 1,
+                  "maximum": 120
+                },
+                "description": "Bounded process and tool invocation timeout in seconds."
+              },
+              {
+                "name": "outputKey",
+                "type": "string",
+                "required": false,
+                "stringConstraints": {
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+                },
+                "description": "Optional key prefix for downstream step output consumption."
+              }
+            ],
+            "outputs": [
+              {
+                "name": "tools",
+                "type": "array",
+                "description": "Discovered MCP tool descriptors returned by tools.list."
+              },
+              {
+                "name": "content",
+                "type": "object",
+                "description": "Bounded structured tool response payload returned by tools.call."
+              },
+              {
+                "name": "isError",
+                "type": "boolean",
+                "description": "Indicates whether the MCP server reported a tool execution error."
+              }
+            ],
+            "securityRestrictions": [
+              "Not yet implemented in AutoMAUI Server or Client runtime; execution is rejected until an authorized adapter exists.",
+              "Must reference an explicitly installed, SHA-256 verified, user-approved executable; arbitrary shell/process spawning is prohibited.",
+              "Unavailable on browser-wasm, android, and ios hosts.",
+              "Dynamic tool discovery never bypasses Server authorization or execution policies."
+            ]
           }
         ]
       },
@@ -732,6 +968,24 @@
         "hostConsiderations": "Requires Bash on a supported Linux/macOS/WSL host; unavailable on browser-wasm and restricted mobile sandboxes."
       },
       {
+        "id": "mcp",
+        "displayName": "Model Context Protocol (MCP)",
+        "description": "Integrations with Model Context Protocol (MCP) servers over Streamable HTTP or local STDIO transports exposing discoverable structured tools.",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "supportedTransports": [
+          "http",
+          "stdio"
+        ],
+        "typicalExecutionTargets": [
+          "server-hosted",
+          "client-hosted",
+          "externally-hosted"
+        ],
+        "hostConsiderations": "HTTP transport requires an explicitly allowlisted HTTPS endpoint governed by Server network policy. STDIO transport requires an installed, approved local executable on a desktop/server host and is unavailable on browser-wasm, android, and ios."
+      },
+      {
         "id": "cli-generic",
         "displayName": "CLI Tooling (Generic)",
         "description": "Language-neutral, explicitly allowlisted command-line executables invoked with validated structured arguments only.",
@@ -746,11 +1000,78 @@
     ],
     "packageDistributionTypes": [
       "dotnet-nuget",
+      "dotnet-tool",
+      "dnx-tool",
       "cli-tool",
       "python-package",
       "container-tool",
       "external-adapter"
     ],
+    "packageDistributionModels": {
+      "dotnet-nuget": {
+        "description": "Standard .NET library/extension NuGet package loaded into a compatible .NET host.",
+        "installationMechanism": "NuGet package restore/reference",
+        "invocationMechanism": "Managed .NET assembly type binding",
+        "allowedRuntimes": [
+          "dotnet-11",
+          "dotnet-8+"
+        ],
+        "allowedEntrypointKinds": [
+          "dotnet-assembly-type"
+        ],
+        "disallowedPlatforms": []
+      },
+      "dotnet-tool": {
+        "description": "Pre-installed .NET CLI tool managed via 'dotnet tool install' and invoked through its registered tool command.",
+        "installationMechanism": "dotnet tool install (explicit user approval and integrity verification required)",
+        "invocationMechanism": "Installed .NET tool command without shell interpolation",
+        "allowedRuntimes": [
+          "dotnet-11",
+          "dotnet-8+"
+        ],
+        "allowedEntrypointKinds": [
+          "dotnet-tool-command"
+        ],
+        "disallowedPlatforms": [
+          "android",
+          "ios",
+          "browser-wasm"
+        ]
+      },
+      "dnx-tool": {
+        "description": "On-demand .NET tool package executed via the .NET 10+/11 'dnx' runner with an exact pinned package version.",
+        "installationMechanism": "dnx ephemeral package acquisition with pinned version and SHA-256 verification",
+        "invocationMechanism": "dnx <packageId>@<version> without shell interpolation",
+        "allowedRuntimes": [
+          "dotnet-11",
+          "dotnet-8+"
+        ],
+        "allowedEntrypointKinds": [
+          "dnx-package-command"
+        ],
+        "disallowedPlatforms": [
+          "android",
+          "ios",
+          "browser-wasm"
+        ]
+      },
+      "cli-tool": {
+        "description": "Standalone native or language-neutral CLI executable installed on a supported desktop/server host.",
+        "installationMechanism": "Explicitly approved host binary installation",
+        "invocationMechanism": "Direct process invocation with validated structured arguments",
+        "allowedRuntimes": [
+          "native-binary"
+        ],
+        "allowedEntrypointKinds": [
+          "cli-executable"
+        ],
+        "disallowedPlatforms": [
+          "android",
+          "ios",
+          "browser-wasm"
+        ]
+      }
+    },
     "implementationRuntimes": [
       "dotnet-11",
       "dotnet-8+",
@@ -808,6 +1129,8 @@
       "requireExplicitExecutionAdapter": true,
       "allowedDeclaredCapabilities": [
         "network.http.allowlisted",
+        "mcp.http.allowlisted",
+        "mcp.stdio.approved-executable",
         "browser.webdriver.managed",
         "mobile.appium.managed",
         "test-runner.robot.managed",
@@ -1016,6 +1339,8 @@
               "type": "string",
               "enum": [
                 "dotnet-nuget",
+                "dotnet-tool",
+                "dnx-tool",
                 "cli-tool",
                 "python-package",
                 "container-tool",
@@ -1104,6 +1429,8 @@
                   "type": "string",
                   "enum": [
                     "dotnet-assembly-type",
+                    "dotnet-tool-command",
+                    "dnx-package-command",
                     "cli-executable",
                     "python-module",
                     "container-image",
@@ -1114,6 +1441,11 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 256
+                },
+                "toolCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
                 },
                 "requiresUserApprovalToInstall": {
                   "type": "boolean"
@@ -1232,6 +1564,7 @@
                 "appium",
                 "robot-framework",
                 "http-rest",
+                "mcp",
                 "cli-powershell",
                 "cli-bash",
                 "cli-generic"
@@ -1288,6 +1621,8 @@
                 "type": "string",
                 "enum": [
                   "network.http.allowlisted",
+                  "mcp.http.allowlisted",
+                  "mcp.stdio.approved-executable",
                   "browser.webdriver.managed",
                   "mobile.appium.managed",
                   "test-runner.robot.managed",
