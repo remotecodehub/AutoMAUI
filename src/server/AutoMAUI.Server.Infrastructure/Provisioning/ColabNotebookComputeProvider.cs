@@ -81,11 +81,14 @@ internal sealed class ColabNotebookComputeProvider(
                 SafeErrorMessage: notebookError);
         }
 
-        // 3. Validate Google ADC authentication (base64 env or existing ADC file).
+        // 3. Validate Google ADC authentication (profile-scoped secret override, base64 env, or existing ADC file).
+        var effectiveAuthBase64 = !string.IsNullOrWhiteSpace(request.ResolvedProfileSecret)
+            ? request.ResolvedProfileSecret
+            : colab.AuthBase64;
         string? tempAdcPath = null;
         try
         {
-            if (!TryPrepareAdcFile(colab.AuthBase64, out var adcPath, out tempAdcPath, out var authError))
+            if (!TryPrepareAdcFile(effectiveAuthBase64, out var adcPath, out tempAdcPath, out var authError))
             {
                 return new ComputeProvisionResult(
                     IsSuccess: false,

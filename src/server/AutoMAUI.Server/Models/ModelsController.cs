@@ -1,4 +1,6 @@
 using AutoMAUI.Server.Application.Models;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AutoMAUI.Server.Models;
@@ -18,6 +20,7 @@ public sealed class ModelsController(IModelManagementService modelManagementServ
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The secret-free <see cref="ModelStatusSnapshot"/>.</returns>
     [HttpGet("status")]
+    [Authorize(Policy = AutoMauiPermissions.ModelsRead)]
     [ProducesResponseType<ModelStatusSnapshot>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ModelStatusSnapshot>> GetStatus(CancellationToken cancellationToken)
     {
@@ -31,6 +34,7 @@ public sealed class ModelsController(IModelManagementService modelManagementServ
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>A list of discovered <see cref="LocalModelFileInfo"/> entries.</returns>
     [HttpGet("local")]
+    [Authorize(Policy = AutoMauiPermissions.ModelsRead)]
     [ProducesResponseType<IReadOnlyList<LocalModelFileInfo>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<LocalModelFileInfo>>> DiscoverLocal(CancellationToken cancellationToken)
     {
@@ -45,6 +49,7 @@ public sealed class ModelsController(IModelManagementService modelManagementServ
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with the updated status, HTTP 400 on validation errors, or HTTP 409 if a download is active.</returns>
     [HttpPut("config")]
+    [Authorize(Policy = AutoMauiPermissions.ModelsConfigure)]
     [ProducesResponseType<ModelStatusSnapshot>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -63,6 +68,7 @@ public sealed class ModelsController(IModelManagementService modelManagementServ
     /// <param name="cancellationToken">A token that cancels waiting for synchronous downloads.</param>
     /// <returns>HTTP 200 OK when already available or completed, HTTP 202 Accepted when downloading asynchronously, HTTP 400 on validation errors, or HTTP 409 on concurrent download conflict.</returns>
     [HttpPost("download")]
+    [Authorize(Policy = AutoMauiPermissions.ModelsDownload)]
     [ProducesResponseType<ModelStatusSnapshot>(StatusCodes.Status200OK)]
     [ProducesResponseType<ModelStatusSnapshot>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -88,6 +94,7 @@ public sealed class ModelsController(IModelManagementService modelManagementServ
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with the resulting <see cref="ModelStatusSnapshot"/>.</returns>
     [HttpPost("download/cancel")]
+    [Authorize(Policy = AutoMauiPermissions.ModelsConfigure)]
     [ProducesResponseType<ModelStatusSnapshot>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ModelStatusSnapshot>> CancelDownload(CancellationToken cancellationToken)
     {

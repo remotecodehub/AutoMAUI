@@ -51,7 +51,9 @@ public static class InfrastructureProvisioningExtensions
             sp.GetRequiredService<IComputeProviderRegistry>(),
             sp.GetRequiredService<IInferenceEndpointHealthChecker>(),
             sp.GetRequiredService<IOptions<ProvisioningOptions>>().Value,
-            sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<AutoMAUI.Server.Application.Provisioning.Ports.IProviderProfileRepository>(),
+            sp.GetService<AutoMAUI.Server.Application.Security.ISecretReferenceResolver>()));
 
         return services;
     }

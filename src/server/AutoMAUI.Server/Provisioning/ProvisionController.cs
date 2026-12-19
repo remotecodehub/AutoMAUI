@@ -6,6 +6,8 @@ using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Provisioning;
 using AutoMAUI.Server.Application.Provisioning.Contracts;
 using AutoMAUI.Server.Domain.Provisioning;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
@@ -41,6 +43,7 @@ public sealed class ProvisionController(
     /// Initiates provisioning of an inference instance on the selected compute provider.
     /// </summary>
     [HttpPost]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesCreate)]
     [ProducesResponseType<ProvisionedInstanceResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -65,7 +68,8 @@ public sealed class ProvisionController(
             request.ColabSessionName,
             request.AllowDuplicateActive,
             request.KaggleExecutionMode,
-            request.KaggleKernelSlug);
+            request.KaggleKernelSlug,
+            request.ProviderProfileId);
 
         var result = await provisioningService.ProvisionAsync(command, cancellationToken);
         if (!result.IsSuccess)
@@ -81,6 +85,7 @@ public sealed class ProvisionController(
     /// Lists all registered compute providers along with their billing tier, execution model, and operational limitations.
     /// </summary>
     [HttpGet("providers")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<IReadOnlyList<ComputeProviderCapabilityMetadata>>(StatusCodes.Status200OK)]
     public ActionResult<IReadOnlyList<ComputeProviderCapabilityMetadata>> ListProviders()
     {
@@ -91,6 +96,7 @@ public sealed class ProvisionController(
     /// Lists all tracked inference instances across all compute providers.
     /// </summary>
     [HttpGet("instances")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<IReadOnlyList<ProvisionedInstanceResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListInstances(CancellationToken cancellationToken)
     {
@@ -102,6 +108,7 @@ public sealed class ProvisionController(
     /// Lists currently active (non-failed, non-terminated) inference instances.
     /// </summary>
     [HttpGet("instances/active")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<IReadOnlyList<ProvisionedInstanceResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListActiveInstances(CancellationToken cancellationToken)
     {
@@ -113,6 +120,7 @@ public sealed class ProvisionController(
     /// Retrieves detailed state for a specific inference provisioning operation / instance.
     /// </summary>
     [HttpGet("instances/{instanceId:guid}")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<ProvisionedInstanceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetInstance(Guid instanceId, CancellationToken cancellationToken)
@@ -125,6 +133,7 @@ public sealed class ProvisionController(
     /// Retrieves Google Colab notebook execution and session status without triggering re-provisioning.
     /// </summary>
     [HttpGet("instances/{instanceId:guid}/colab")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<ColabNotebookStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -151,6 +160,7 @@ public sealed class ProvisionController(
     /// Retrieves the currently active, ready inference endpoint metadata.
     /// </summary>
     [HttpGet("endpoint")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<CurrentInferenceEndpointResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetCurrentEndpoint(CancellationToken cancellationToken)
@@ -177,6 +187,7 @@ public sealed class ProvisionController(
     /// across all configured and active inference instances.
     /// </summary>
     [HttpGet("health")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<AggregateInferenceHealthReport>(StatusCodes.Status200OK)]
     public async Task<ActionResult<AggregateInferenceHealthReport>> CheckHealth(CancellationToken cancellationToken)
     {
@@ -188,6 +199,7 @@ public sealed class ProvisionController(
     /// Returns the most recently cached aggregate inference health check report without triggering new HTTP probes.
     /// </summary>
     [HttpGet("health/latest")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<AggregateInferenceHealthReport>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public IActionResult GetLatestHealth()
@@ -205,6 +217,7 @@ public sealed class ProvisionController(
     /// Executes a comprehensive readiness check for a single inference instance.
     /// </summary>
     [HttpGet("instances/{instanceId:guid}/health")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<InferenceInstanceHealthReport>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> CheckInstanceHealth(Guid instanceId, CancellationToken cancellationToken)
@@ -217,6 +230,7 @@ public sealed class ProvisionController(
     /// Explicitly terminates an external GPU instance or Google Colab notebook session.
     /// </summary>
     [HttpPost("instances/{instanceId:guid}/terminate")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesTerminate)]
     [ProducesResponseType<ProvisionedInstanceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -230,6 +244,7 @@ public sealed class ProvisionController(
     /// Safely retries a failed or unhealthy provisioning operation.
     /// </summary>
     [HttpPost("instances/{instanceId:guid}/retry")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesCreate)]
     [ProducesResponseType<ProvisionedInstanceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -243,6 +258,7 @@ public sealed class ProvisionController(
     /// Refreshes provider-side status and endpoint metadata for an active instance.
     /// </summary>
     [HttpPost("instances/{instanceId:guid}/refresh-endpoint")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRefresh)]
     [ProducesResponseType<ProvisionedInstanceResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -505,6 +521,7 @@ public sealed class ProvisionController(
             op.ExecutionMode,
             op.DetectedAccelerator,
             op.OutputArtifactsSummary,
-            op.CompletedAtUtc);
+            op.CompletedAtUtc,
+            op.ProviderProfileId);
     }
 }

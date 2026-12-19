@@ -1,6 +1,8 @@
 using AutoMAUI.Server.Application.Common;
 using AutoMAUI.Server.Application.Workflows.Executions;
 using AutoMAUI.Server.Domain.Workflows;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AutoMAUI.Server.Workflows;
@@ -19,6 +21,7 @@ public sealed class WorkflowExecutionsController(IWorkflowExecutionService execu
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The persisted execution response or Problem Details on failure.</returns>
     [HttpPost("api/workflows/{id:guid}/executions")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsExecute)]
     [ProducesResponseType<WorkflowExecutionResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -44,6 +47,7 @@ public sealed class WorkflowExecutionsController(IWorkflowExecutionService execu
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The persisted execution response or Problem Details on failure.</returns>
     [HttpPost("api/workflows/{id:guid}/revisions/{revisionId:guid}/executions")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsExecute)]
     [ProducesResponseType<WorkflowExecutionResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -68,6 +72,7 @@ public sealed class WorkflowExecutionsController(IWorkflowExecutionService execu
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The list of workflow executions or HTTP 404 Problem Details.</returns>
     [HttpGet("api/workflows/{id:guid}/executions")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<IReadOnlyList<WorkflowExecutionResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ListByWorkflow(Guid id, CancellationToken cancellationToken)
@@ -89,6 +94,7 @@ public sealed class WorkflowExecutionsController(IWorkflowExecutionService execu
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The execution response or HTTP 404 Problem Details.</returns>
     [HttpGet("api/executions/{executionId:guid}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<WorkflowExecutionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid executionId, CancellationToken cancellationToken)
@@ -106,6 +112,7 @@ public sealed class WorkflowExecutionsController(IWorkflowExecutionService execu
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The reconciled execution response or Problem Details on error.</returns>
     [HttpPost("api/executions/{executionId:guid}/cancel")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsExecute)]
     [ProducesResponseType<WorkflowExecutionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using AutoMAUI.Server.Application.Inference;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AutoMAUI.Server.Inference;
@@ -34,6 +36,7 @@ public sealed class InferenceController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The current <see cref="InferenceStatusResponse"/>.</returns>
     [HttpGet("status")]
+    [Authorize(Policy = AutoMauiPermissions.InferenceRead)]
     [ProducesResponseType<InferenceStatusResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<InferenceStatusResponse>> GetStatus(CancellationToken cancellationToken)
     {
@@ -49,6 +52,7 @@ public sealed class InferenceController(
     /// <param name="cancellationToken">A token that cancels waiting for warm-up.</param>
     /// <returns>HTTP 202 when warm-up is still in progress, or HTTP 200 with the resulting status snapshot.</returns>
     [HttpPost("warmup")]
+    [Authorize(Policy = AutoMauiPermissions.InferenceChat)]
     [ProducesResponseType<InferenceStatusResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<InferenceStatusResponse>(StatusCodes.Status202Accepted)]
     public async Task<IActionResult> WarmUp(
@@ -73,6 +77,7 @@ public sealed class InferenceController(
     /// <param name="cancellationToken">A token that cancels generation.</param>
     /// <returns>HTTP 200 OK with the assistant reply and latency, or Problem Details on error.</returns>
     [HttpPost("chat")]
+    [Authorize(Policy = AutoMauiPermissions.InferenceChat)]
     [ProducesResponseType<InferenceChatResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status502BadGateway)]

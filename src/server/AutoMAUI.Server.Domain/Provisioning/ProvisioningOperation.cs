@@ -39,7 +39,8 @@ public sealed class ProvisioningOperation
         string? executionMode = null,
         string? detectedAccelerator = null,
         string? outputArtifactsSummary = null,
-        DateTimeOffset? completedAtUtc = null)
+        DateTimeOffset? completedAtUtc = null,
+        Guid? providerProfileId = null)
     {
         Id = id;
         Provider = provider;
@@ -71,6 +72,7 @@ public sealed class ProvisioningOperation
         DetectedAccelerator = detectedAccelerator;
         OutputArtifactsSummary = outputArtifactsSummary;
         CompletedAtUtc = completedAtUtc;
+        ProviderProfileId = providerProfileId;
     }
 
     /// <summary>
@@ -225,6 +227,12 @@ public sealed class ProvisioningOperation
     public DateTimeOffset? CompletedAtUtc { get; private set; }
 
     /// <summary>
+    /// Gets the optional <see cref="ProviderAccountProfile.Id"/> explicitly bound to this operation for its entire lifecycle.
+    /// Preserved even if the profile is later deleted.
+    /// </summary>
+    public Guid? ProviderProfileId { get; }
+
+    /// <summary>
     /// Gets a value indicating whether this provider supports exposing a live HTTP inference endpoint.
     /// </summary>
     public bool SupportsLiveInferenceEndpoint => Provider != ComputeProviderKind.Kaggle;
@@ -253,7 +261,8 @@ public sealed class ProvisioningOperation
         TunnelMode tunnelMode,
         string? notebookSessionName,
         DateTimeOffset utcNow,
-        string? executionMode = null)
+        string? executionMode = null,
+        Guid? providerProfileId = null)
     {
         if (string.IsNullOrWhiteSpace(modelRepoId))
         {
@@ -307,7 +316,8 @@ public sealed class ProvisioningOperation
             executionMode: string.IsNullOrWhiteSpace(executionMode) ? null : executionMode.Trim(),
             detectedAccelerator: null,
             outputArtifactsSummary: null,
-            completedAtUtc: null);
+            completedAtUtc: null,
+            providerProfileId: providerProfileId);
     }
 
     /// <summary>
@@ -343,7 +353,8 @@ public sealed class ProvisioningOperation
         string? executionMode = null,
         string? detectedAccelerator = null,
         string? outputArtifactsSummary = null,
-        DateTimeOffset? completedAtUtc = null)
+        DateTimeOffset? completedAtUtc = null,
+        Guid? providerProfileId = null)
     {
         return new ProvisioningOperation(
             id,
@@ -375,7 +386,8 @@ public sealed class ProvisioningOperation
             executionMode,
             detectedAccelerator,
             outputArtifactsSummary,
-            completedAtUtc);
+            completedAtUtc,
+            providerProfileId);
     }
 
     /// <summary>

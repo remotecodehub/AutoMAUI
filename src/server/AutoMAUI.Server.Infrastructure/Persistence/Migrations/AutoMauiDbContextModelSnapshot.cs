@@ -322,6 +322,7 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.Property<string>("NotebookUrl").HasMaxLength(512).HasColumnType("TEXT");
             b.Property<string>("OutputArtifactsSummary").HasMaxLength(1024).HasColumnType("TEXT");
             b.Property<int>("Provider").HasColumnType("INTEGER");
+            b.Property<Guid?>("ProviderProfileId").HasColumnType("TEXT");
             b.Property<string>("ProviderResourceId").HasMaxLength(256).HasColumnType("TEXT");
             b.Property<int>("RequestedGpuCount").HasColumnType("INTEGER");
             b.Property<string>("RequestedGpuType").HasMaxLength(128).HasColumnType("TEXT");
@@ -334,7 +335,183 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("TEXT");
             b.HasKey("Id");
             b.HasIndex("Provider", "State").HasDatabaseName("IX_ProvisionedInferenceInstances_Provider_State");
+            b.HasIndex("ProviderProfileId").HasDatabaseName("IX_ProvisionedInferenceInstances_ProviderProfileId");
             b.ToTable("ProvisionedInferenceInstances", (string?)null);
+        });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.ApiKeyEntity", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("ExpiresAtUtc").HasColumnType("TEXT");
+            b.Property<string>("KeyHash").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("KeyPrefix").IsRequired().HasMaxLength(32).HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("LastUsedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("Name").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("OwnerUserId").IsRequired().HasMaxLength(450).HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("RevokedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("ScopesJson").IsRequired().HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("KeyHash").IsUnique().HasDatabaseName("IX_ApiKeys_KeyHash");
+            b.HasIndex("OwnerUserId").HasDatabaseName("IX_ApiKeys_OwnerUserId");
+            b.ToTable("ApiKeys", (string?)null);
+        });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.ProviderAccountProfileEntity", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+            b.Property<string>("AccountLabel").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
+            b.Property<bool>("IsDefault").HasColumnType("INTEGER");
+            b.Property<bool>("IsEnabled").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset?>("LastUsedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("Name").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<int>("Provider").HasColumnType("INTEGER");
+            b.Property<string>("ProviderMetadataJson").HasMaxLength(4096).HasColumnType("TEXT");
+            b.Property<string>("SecretReference").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("Provider", "Name").IsUnique().HasDatabaseName("IX_ProviderAccountProfiles_Provider_Name");
+            b.ToTable("ProviderAccountProfiles", (string?)null);
+        });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.SecurityAuditEntity", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+            b.Property<string>("ActorUserId").HasMaxLength(450).HasColumnType("TEXT");
+            b.Property<string>("Details").IsRequired().HasMaxLength(1024).HasColumnType("TEXT");
+            b.Property<string>("EventType").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("IpAddress").HasMaxLength(64).HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("OccurredAtUtc").HasColumnType("TEXT");
+            b.Property<bool>("Succeeded").HasColumnType("INTEGER");
+            b.Property<string>("TargetId").HasMaxLength(256).HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("OccurredAtUtc").HasDatabaseName("IX_SecurityAuditEntries_OccurredAtUtc");
+            b.ToTable("SecurityAuditEntries", (string?)null);
+        });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Identity.ApplicationUser", b =>
+        {
+            b.Property<string>("Id").HasColumnType("TEXT");
+            b.Property<int>("AccessFailedCount").HasColumnType("INTEGER");
+            b.Property<string>("ConcurrencyStamp").IsConcurrencyToken().HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("DisplayName").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("Email").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<bool>("EmailConfirmed").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset?>("EmailVerifiedAtUtc").HasColumnType("TEXT");
+            b.Property<bool>("IsEnabled").HasColumnType("INTEGER");
+            b.Property<bool>("IsSystemAccount").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset?>("LastLoginAtUtc").HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("LastPasswordChangeAtUtc").HasColumnType("TEXT");
+            b.Property<bool>("LockoutEnabled").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset?>("LockoutEnd").HasColumnType("TEXT");
+            b.Property<bool>("MustChangePassword").HasColumnType("INTEGER");
+            b.Property<string>("NormalizedEmail").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<string>("NormalizedUserName").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<string>("PasswordHash").HasColumnType("TEXT");
+            b.Property<string>("PhoneNumber").HasColumnType("TEXT");
+            b.Property<bool>("PhoneNumberConfirmed").HasColumnType("INTEGER");
+            b.Property<string>("SecurityStamp").HasColumnType("TEXT");
+            b.Property<bool>("TwoFactorEnabled").HasColumnType("INTEGER");
+            b.Property<string>("UserName").HasMaxLength(256).HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("NormalizedEmail").HasDatabaseName("EmailIndex");
+            b.HasIndex("NormalizedUserName").IsUnique().HasDatabaseName("UserNameIndex");
+            b.ToTable("AspNetUsers", (string?)null);
+        });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
+        {
+            b.Property<string>("Id").HasColumnType("TEXT");
+            b.Property<string>("ConcurrencyStamp").IsConcurrencyToken().HasColumnType("TEXT");
+            b.Property<string>("Name").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<string>("NormalizedName").HasMaxLength(256).HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("NormalizedName").IsUnique().HasDatabaseName("RoleNameIndex");
+            b.ToTable("AspNetRoles", (string?)null);
+        });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
+        {
+            b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("INTEGER");
+            b.Property<string>("ClaimType").HasColumnType("TEXT");
+            b.Property<string>("ClaimValue").HasColumnType("TEXT");
+            b.Property<string>("RoleId").IsRequired().HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("RoleId");
+            b.ToTable("AspNetRoleClaims", (string?)null);
+            b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
+                .WithMany()
+                .HasForeignKey("RoleId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<string>", b =>
+        {
+            b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("INTEGER");
+            b.Property<string>("ClaimType").HasColumnType("TEXT");
+            b.Property<string>("ClaimValue").HasColumnType("TEXT");
+            b.Property<string>("UserId").IsRequired().HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("UserId");
+            b.ToTable("AspNetUserClaims", (string?)null);
+            b.HasOne("AutoMAUI.Server.Infrastructure.Identity.ApplicationUser", null)
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<string>", b =>
+        {
+            b.Property<string>("LoginProvider").HasColumnType("TEXT");
+            b.Property<string>("ProviderKey").HasColumnType("TEXT");
+            b.Property<string>("ProviderDisplayName").HasColumnType("TEXT");
+            b.Property<string>("UserId").IsRequired().HasColumnType("TEXT");
+            b.HasKey("LoginProvider", "ProviderKey");
+            b.HasIndex("UserId");
+            b.ToTable("AspNetUserLogins", (string?)null);
+            b.HasOne("AutoMAUI.Server.Infrastructure.Identity.ApplicationUser", null)
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<string>", b =>
+        {
+            b.Property<string>("UserId").HasColumnType("TEXT");
+            b.Property<string>("RoleId").HasColumnType("TEXT");
+            b.HasKey("UserId", "RoleId");
+            b.HasIndex("RoleId");
+            b.ToTable("AspNetUserRoles", (string?)null);
+            b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole", null)
+                .WithMany()
+                .HasForeignKey("RoleId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+            b.HasOne("AutoMAUI.Server.Infrastructure.Identity.ApplicationUser", null)
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
+        });
+
+        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<string>", b =>
+        {
+            b.Property<string>("UserId").HasColumnType("TEXT");
+            b.Property<string>("LoginProvider").HasColumnType("TEXT");
+            b.Property<string>("Name").HasColumnType("TEXT");
+            b.Property<string>("Value").HasColumnType("TEXT");
+            b.HasKey("UserId", "LoginProvider", "Name");
+            b.ToTable("AspNetUserTokens", (string?)null);
+            b.HasOne("AutoMAUI.Server.Infrastructure.Identity.ApplicationUser", null)
+                .WithMany()
+                .HasForeignKey("UserId")
+                .OnDelete(DeleteBehavior.Cascade)
+                .IsRequired();
         });
     }
 }

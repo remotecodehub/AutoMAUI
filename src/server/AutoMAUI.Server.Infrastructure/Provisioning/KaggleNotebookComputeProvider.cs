@@ -80,8 +80,20 @@ internal sealed partial class KaggleNotebookComputeProvider(
                 "Kaggle Notebooks does not support Cloudflare Tunnel or persistent inbound HTTP endpoints.");
         }
 
-        // 2. Validate Kaggle authentication availability (KAGGLE_API_TOKEN or official credential file).
-        if (!TryBuildAuthEnvironment(kaggle, out var cliEnv, out var authErrorCode, out var authError))
+        // 2. Validate Kaggle authentication availability (profile-scoped secret override, KAGGLE_API_TOKEN, or official credential file).
+        Dictionary<string, string> cliEnv;
+        if (!string.IsNullOrWhiteSpace(request.ResolvedProfileSecret))
+        {
+            cliEnv = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["KAGGLE_API_TOKEN"] = request.ResolvedProfileSecret.Trim()
+            };
+            if (!string.IsNullOrWhiteSpace(kaggle.Username))
+            {
+                cliEnv["KAGGLE_USERNAME"] = kaggle.Username.Trim();
+            }
+        }
+        else if (!TryBuildAuthEnvironment(kaggle, out cliEnv, out var authErrorCode, out var authError))
         {
             return Fail(authErrorCode!, authError!);
         }

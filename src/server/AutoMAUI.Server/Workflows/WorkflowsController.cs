@@ -2,6 +2,8 @@ using AutoMAUI.Server.Application.Common;
 using AutoMAUI.Server.Application.Workflows;
 using AutoMAUI.Server.Application.Workflows.Contracts;
 using AutoMAUI.Server.Domain.Workflows;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AutoMAUI.Server.Workflows;
@@ -21,6 +23,7 @@ public sealed class WorkflowsController(IWorkflowService workflowService) : Cont
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The created workflow detail response or Problem Details on error.</returns>
     [HttpPost]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsCreate)]
     [ProducesResponseType<WorkflowDetailResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -49,6 +52,7 @@ public sealed class WorkflowsController(IWorkflowService workflowService) : Cont
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The list of workflow summaries.</returns>
     [HttpGet]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<IReadOnlyList<WorkflowSummaryResponse>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<WorkflowSummaryResponse>>> List(CancellationToken cancellationToken)
     {
@@ -64,6 +68,7 @@ public sealed class WorkflowsController(IWorkflowService workflowService) : Cont
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The workflow detail response or HTTP 404 Problem Details.</returns>
     [HttpGet("{id:guid}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<WorkflowDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
@@ -82,6 +87,7 @@ public sealed class WorkflowsController(IWorkflowService workflowService) : Cont
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The updated workflow detail response or Problem Details on error.</returns>
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsUpdate)]
     [ProducesResponseType<WorkflowDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -112,6 +118,7 @@ public sealed class WorkflowsController(IWorkflowService workflowService) : Cont
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The ordered list of revisions or HTTP 404 Problem Details.</returns>
     [HttpGet("{id:guid}/revisions")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<IReadOnlyList<WorkflowRevisionResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetRevisions(Guid id, CancellationToken cancellationToken)
@@ -132,6 +139,7 @@ public sealed class WorkflowsController(IWorkflowService workflowService) : Cont
     /// <param name="request">The candidate workflow definition payload.</param>
     /// <returns>The validation outcome and any structured errors.</returns>
     [HttpPost("validate")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<ValidateWorkflowResponse>(StatusCodes.Status200OK)]
     public ActionResult<ValidateWorkflowResponse> Validate([FromBody] ValidateWorkflowRequest request)
     {

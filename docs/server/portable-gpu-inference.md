@@ -165,3 +165,12 @@ Template: `docs/server/kaggle/automaui_gguf_inference.ipynb` (PyTorch-free, ligh
 - **Free-tier quota & availability:** GPU quotas and accelerator allocation are subject to Kaggle platform policies and capacity. AutoMAUI never assumes a guaranteed number of free GPU hours and never generates keep-alive or heartbeat traffic.
 - Provider characteristics are exposed programmatically via `GET /api/v1/provision/providers`.
 
+
+
+## 7. Provider Profiles, Cloudflare Named Tunnel, and Authentication
+
+All `/api/v1/provision` endpoints now require authentication (JWT Bearer or `X-Api-Key`) and the matching RBAC permission. See [identity-rbac-setup.md](identity-rbac-setup.md).
+
+- **Provider profiles:** `POST /api/v1/provider-profiles` stores multiple accounts per provider (non-secret metadata plus an external secret reference such as `env:RUNPOD_API_KEY_ALT`). Pass `providerProfileId` to `POST /api/v1/provision` to select one explicitly. If no id is given, an enabled default profile for the provider is used when one exists. There is no automatic fallback, account rotation, or quota aggregation: a disabled, mismatched, or unresolved profile fails the request. Deleting a profile keeps historical operations and does not terminate cloud resources.
+- **Cloudflare Named Tunnel:** set `TUNNEL_TOKEN` (or `CLOUDFLARE_TUNNEL_TOKEN`) and `CLOUDFLARE_TUNNEL_HOSTNAME`. `GET`/`PUT /api/v1/configuration/tunnel` exposes and updates only non-secret settings; the token is never returned. Quick Tunnel fallback is not permitted in Production.
+- **Kaggle** remains batch/notebook only: no live inference endpoint and no tunnel, with or without a profile.

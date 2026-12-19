@@ -1,13 +1,16 @@
 using System.Diagnostics;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Manifests.Ports;
 using AutoMAUI.Server.Application.Persistence;
+using AutoMAUI.Server.Application.Security;
 using AutoMAUI.Server.Composition;
 using AutoMAUI.Server.Errors;
 using AutoMAUI.Server.Health;
 using AutoMAUI.Server.Manifests;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
@@ -28,6 +31,11 @@ internal static class ServerHostExtensions
     /// The tag applied to readiness health checks.
     /// </summary>
     internal const string ReadyHealthTag = "ready";
+
+    /// <summary>
+    /// Rate limiter policy name protecting public authentication endpoints.
+    /// </summary>
+    internal const string AuthRateLimitPolicyName = "AutoMauiAuthRateLimit";
 
     /// <summary>
     /// The development-only CORS policy name permitting the standalone Blazor WebAssembly dev host.
@@ -90,19 +98,49 @@ internal static class ServerHostExtensions
                 static () => HealthCheckResult.Healthy(
                     "Process is running.",
                     new Dictionary<string, object> { [HealthCheckStateNames.StateKey] = HealthCheckStateNames.Ready }),
-                tags: [LiveHealthTag])
+                tags: [LiveHealthTag, "core"])
             .AddCheck<ApplicationReadinessHealthCheck>(
                 "readiness",
-                tags: [ReadyHealthTag])
+                tags: [ReadyHealthTag, "core"])
             .AddCheck<ServerConfigurationHealthCheck>(
                 "server_configuration",
-                tags: [ReadyHealthTag])
+                tags: [ReadyHealthTag, "core"])
+            .AddCheck<DatabaseHealthCheck>(
+                "database",
+                tags: [ReadyHealthTag, "core"])
+            .AddCheck<IdentityPersistenceHealthCheck>(
+                "identity_persistence",
+                tags: [ReadyHealthTag, "core"])
+            .AddCheck<SecurityConfigurationHealthCheck>(
+                "security_configuration",
+                tags: ["core"])
             .AddCheck<InferenceProviderHealthCheck>(
                 "inference_provider",
-                tags: [ReadyHealthTag])
+                tags: [ReadyHealthTag, "inference"])
             .AddCheck<ModelAvailabilityHealthCheck>(
                 "model_availability",
-                tags: [ReadyHealthTag]);
+                tags: [ReadyHealthTag, "inference"])
+            .AddCheck<ProviderProfilesHealthCheck>(
+                "provider_profiles",
+                tags: ["providers"])
+            .AddCheck<CloudflareTunnelHealthCheck>(
+                "cloudflare_tunnel",
+                tags: ["providers", "orchestration"])
+            .AddCheck<ProvisioningSubsystemHealthCheck>(
+                "provisioning_subsystem",
+                tags: ["orchestration", "inference"]);
+
+        builder.Services.AddRateLimiter(static options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddFixedWindowLimiter(AuthRateLimitPolicyName, static limiter =>
+            {
+                limiter.PermitLimit = 30;
+                limiter.Window = TimeSpan.FromMinutes(1);
+                limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+                limiter.QueueLimit = 0;
+            });
+        });
 
         builder.Services.AddControllers()
             .AddJsonOptions(static options =>
@@ -122,7 +160,7 @@ internal static class ServerHostExtensions
                         policy
                             .WithOrigins(DevelopmentWasmOrigins)
                             .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                            .WithHeaders("Accept", "Content-Type", HttpManifestOwnerContext.OwnerScopeHeaderName, HttpManifestOwnerContext.ActorHeaderName);
+                            .WithHeaders("Accept", "Content-Type", "Authorization", "X-Api-Key", HttpManifestOwnerContext.OwnerScopeHeaderName, HttpManifestOwnerContext.ActorHeaderName);
                     });
             });
         }
@@ -142,6 +180,15 @@ internal static class ServerHostExtensions
         app.UseExceptionHandler();
         app.UseStatusCodePages();
 
+        // Defensive security headers for all HTTP responses.
+        app.Use(static async (context, next) =>
+        {
+            context.Response.Headers.TryAdd("X-Content-Type-Options", "nosniff");
+            context.Response.Headers.TryAdd("X-Frame-Options", "DENY");
+            context.Response.Headers.TryAdd("Referrer-Policy", "no-referrer");
+            await next();
+        });
+
         var serverOptions = app.Services.GetRequiredService<IOptions<ServerOptions>>().Value;
         if (serverOptions.EnableHttpsRedirection)
         {
@@ -152,6 +199,10 @@ internal static class ServerHostExtensions
         {
             app.UseCors(DevelopmentCorsPolicyName);
         }
+
+        app.UseRateLimiter();
+        app.UseAuthentication();
+        app.UseAuthorization();
 
         if (ScalarConfigurationResolver.IsScalarEnabled(app.Configuration, app.Environment))
         {
@@ -166,13 +217,19 @@ internal static class ServerHostExtensions
         {
             Predicate = static registration => registration.Tags.Contains(LiveHealthTag),
             ResponseWriter = HealthCheckResponseWriter.WriteResponseAsync
-        });
+        }).AllowAnonymous();
 
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
             Predicate = static registration => registration.Tags.Contains(ReadyHealthTag),
             ResponseWriter = HealthCheckResponseWriter.WriteResponseAsync
-        });
+        }).AllowAnonymous();
+
+        app.MapHealthChecks("/health", new HealthCheckOptions
+        {
+            Predicate = static _ => true,
+            ResponseWriter = HealthCheckResponseWriter.WriteResponseAsync
+        }).AllowAnonymous();
 
         app.MapControllers();
 
@@ -200,5 +257,8 @@ internal static class ServerHostExtensions
         await using var scope = app.Services.CreateAsyncScope();
         var initializer = scope.ServiceProvider.GetRequiredService<IWorkflowDatabaseInitializer>();
         await initializer.InitializeAsync(cancellationToken);
+
+        var bootstrapService = scope.ServiceProvider.GetRequiredService<IIdentityBootstrapService>();
+        await bootstrapService.BootstrapAsync(cancellationToken);
     }
 }

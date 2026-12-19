@@ -1,14 +1,16 @@
 using AutoMAUI.Server.Domain.Workflows;
+using AutoMAUI.Server.Infrastructure.Identity;
 using AutoMAUI.Server.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace AutoMAUI.Server.Infrastructure.Persistence;
 
 /// <summary>
-/// Entity Framework Core database context for AutoMAUI workflow persistence.
+/// Entity Framework Core database context for AutoMAUI workflow, provisioning, Identity, RBAC, and audit persistence.
 /// </summary>
 /// <param name="options">The configured database context options.</param>
-internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> options) : DbContext(options)
+internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> options) : IdentityDbContext<ApplicationUser>(options)
 {
     /// <summary>
     /// Gets the workflow definitions table.
@@ -51,12 +53,34 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
     public DbSet<ProvisionedInferenceInstanceEntity> ProvisionedInferenceInstances => Set<ProvisionedInferenceInstanceEntity>();
 
     /// <summary>
-    /// Configures relational tables, constraints, and indexes for workflow persistence.
+    /// Gets the scoped API keys table.
+    /// </summary>
+    public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
+
+    /// <summary>
+    /// Gets the multi-account provider profiles table.
+    /// </summary>
+    public DbSet<ProviderAccountProfileEntity> ProviderAccountProfiles => Set<ProviderAccountProfileEntity>();
+
+    /// <summary>
+    /// Gets the append-only security audit log table.
+    /// </summary>
+    public DbSet<SecurityAuditEntity> SecurityAuditEntries => Set<SecurityAuditEntity>();
+
+    /// <summary>
+    /// Configures relational tables, constraints, and indexes for workflow, Identity, and operational persistence.
     /// </summary>
     /// <param name="modelBuilder">The EF Core model builder.</param>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<ApplicationUser>(static entity =>
+        {
+            entity.Property(static u => u.DisplayName).HasMaxLength(128);
+            entity.Property(static u => u.CreatedAtUtc).IsRequired();
+        });
 
         modelBuilder.Entity<WorkflowDefinitionEntity>(static entity =>
         {
@@ -297,6 +321,65 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
 
             entity.HasIndex(static item => new { item.Provider, item.State })
                 .HasDatabaseName("IX_ProvisionedInferenceInstances_Provider_State");
+
+            entity.HasIndex(static item => item.ProviderProfileId)
+                .HasDatabaseName("IX_ProvisionedInferenceInstances_ProviderProfileId");
+        });
+
+        modelBuilder.Entity<ApiKeyEntity>(static entity =>
+        {
+            entity.ToTable("ApiKeys");
+            entity.HasKey(static item => item.Id);
+
+            entity.Property(static item => item.Name).HasMaxLength(128).IsRequired();
+            entity.Property(static item => item.KeyPrefix).HasMaxLength(32).IsRequired();
+            entity.Property(static item => item.KeyHash).HasMaxLength(128).IsRequired();
+            entity.Property(static item => item.OwnerUserId).HasMaxLength(450).IsRequired();
+            entity.Property(static item => item.ScopesJson).IsRequired();
+            entity.Property(static item => item.CreatedAtUtc).IsRequired();
+
+            entity.HasIndex(static item => item.KeyHash)
+                .IsUnique()
+                .HasDatabaseName("IX_ApiKeys_KeyHash");
+
+            entity.HasIndex(static item => item.OwnerUserId)
+                .HasDatabaseName("IX_ApiKeys_OwnerUserId");
+        });
+
+        modelBuilder.Entity<ProviderAccountProfileEntity>(static entity =>
+        {
+            entity.ToTable("ProviderAccountProfiles");
+            entity.HasKey(static item => item.Id);
+
+            entity.Property(static item => item.Provider).IsRequired();
+            entity.Property(static item => item.Name).HasMaxLength(128).IsRequired();
+            entity.Property(static item => item.AccountLabel).HasMaxLength(256);
+            entity.Property(static item => item.SecretReference).HasMaxLength(256);
+            entity.Property(static item => item.ProviderMetadataJson).HasMaxLength(4096);
+            entity.Property(static item => item.IsDefault).IsRequired();
+            entity.Property(static item => item.IsEnabled).IsRequired();
+            entity.Property(static item => item.CreatedAtUtc).IsRequired();
+            entity.Property(static item => item.UpdatedAtUtc).IsRequired();
+
+            entity.HasIndex(static item => new { item.Provider, item.Name })
+                .IsUnique()
+                .HasDatabaseName("IX_ProviderAccountProfiles_Provider_Name");
+        });
+
+        modelBuilder.Entity<SecurityAuditEntity>(static entity =>
+        {
+            entity.ToTable("SecurityAuditEntries");
+            entity.HasKey(static item => item.Id);
+
+            entity.Property(static item => item.EventType).HasMaxLength(128).IsRequired();
+            entity.Property(static item => item.ActorUserId).HasMaxLength(450);
+            entity.Property(static item => item.TargetId).HasMaxLength(256);
+            entity.Property(static item => item.Details).HasMaxLength(1024).IsRequired();
+            entity.Property(static item => item.IpAddress).HasMaxLength(64);
+            entity.Property(static item => item.OccurredAtUtc).IsRequired();
+
+            entity.HasIndex(static item => item.OccurredAtUtc)
+                .HasDatabaseName("IX_SecurityAuditEntries_OccurredAtUtc");
         });
     }
 }

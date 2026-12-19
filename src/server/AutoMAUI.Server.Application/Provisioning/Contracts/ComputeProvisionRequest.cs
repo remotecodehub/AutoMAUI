@@ -21,6 +21,9 @@ namespace AutoMAUI.Server.Application.Provisioning.Contracts;
 /// <param name="ColabSessionName">Optional Colab session name.</param>
 /// <param name="KaggleExecutionMode">Optional explicit Kaggle execution mode.</param>
 /// <param name="KaggleKernelSlug">Optional Kaggle kernel slug override.</param>
+/// <param name="ProviderProfileId">Optional bound multi-account provider profile identifier.</param>
+/// <param name="ResolvedProfileSecret">Optional ephemeral runtime secret resolved from the bound profile's secret reference. Never logged or persisted.</param>
+/// <param name="ProfileMetadataJson">Optional non-secret provider metadata JSON from the bound profile.</param>
 public sealed record ComputeProvisionRequest(
     Guid OperationId,
     ComputeProviderKind Provider,
@@ -37,4 +40,7 @@ public sealed record ComputeProvisionRequest(
     string DockerImage,
     string? ColabSessionName,
     KaggleExecutionMode? KaggleExecutionMode = null,
-    string? KaggleKernelSlug = null);
+    string? KaggleKernelSlug = null,
+    Guid? ProviderProfileId = null,
+    string? ResolvedProfileSecret = null,
+    string? ProfileMetadataJson = null);

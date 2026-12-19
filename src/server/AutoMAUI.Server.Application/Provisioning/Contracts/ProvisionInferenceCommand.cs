@@ -21,6 +21,7 @@ namespace AutoMAUI.Server.Application.Provisioning.Contracts;
 /// <param name="AllowDuplicateActive">When <see langword="false"/> (default), prevents duplicate active provisioning for the same provider and model.</param>
 /// <param name="KaggleExecutionMode">Optional explicit Kaggle execution mode (<see cref="KaggleExecutionMode.Interactive"/> or <see cref="KaggleExecutionMode.Programmatic"/>).</param>
 /// <param name="KaggleKernelSlug">Optional Kaggle kernel slug override (<c>slug</c> or <c>owner/slug</c>).</param>
+/// <param name="ProviderProfileId">Optional explicit multi-account provider profile identifier to bind to this operation.</param>
 public sealed record ProvisionInferenceCommand(
     ComputeProviderKind Provider,
     string? ModelRepoId = null,
@@ -37,4 +38,5 @@ public sealed record ProvisionInferenceCommand(
     string? ColabSessionName = null,
     bool AllowDuplicateActive = false,
     KaggleExecutionMode? KaggleExecutionMode = null,
-    string? KaggleKernelSlug = null);
+    string? KaggleKernelSlug = null,
+    Guid? ProviderProfileId = null);

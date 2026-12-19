@@ -155,4 +155,9 @@ internal sealed class ProvisionedInferenceInstanceEntity
     /// Gets or sets the UTC timestamp when a batch or notebook execution completed.
     /// </summary>
     public DateTimeOffset? CompletedAtUtc { get; set; }
+
+    /// <summary>
+    /// Gets or sets the optional multi-account provider profile identifier bound to this operation.
+    /// </summary>
+    public Guid? ProviderProfileId { get; set; }
 }

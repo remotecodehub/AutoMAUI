@@ -4,6 +4,8 @@ using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Manifests;
 using AutoMAUI.Server.Application.Manifests.Contracts;
 using AutoMAUI.Server.Domain.Manifests;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
@@ -28,6 +30,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The structured validation diagnostics and schema provenance.</returns>
     [HttpPost("validate")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [Consumes("application/json")]
     [ProducesResponseType<ValidateManifestResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ValidateManifestResponse>> Validate(CancellationToken cancellationToken)
@@ -69,6 +72,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 201 Created with the manifest details, or Problem Details on error.</returns>
     [HttpPost]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsCreate)]
     [Consumes("application/json")]
     [ProducesResponseType<ManifestDetailResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -105,6 +109,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>A paginated list of manifest summaries.</returns>
     [HttpGet]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<PagedManifestListResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedManifestListResponse>> List(
         [FromQuery] int page = 1,
@@ -136,6 +141,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The manifest detail response or HTTP 404 Problem Details.</returns>
     [HttpGet("{manifestId}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<ManifestDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(
@@ -157,6 +163,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The ordered version summaries or HTTP 404 Problem Details.</returns>
     [HttpGet("{manifestId}/versions")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<IReadOnlyList<ManifestVersionSummaryResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetVersions(
@@ -183,6 +190,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The version detail response or HTTP 404 Problem Details.</returns>
     [HttpGet("{manifestId}/versions/{version}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<ManifestVersionDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetVersion(
@@ -204,6 +212,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The package availability response or HTTP 404 Problem Details.</returns>
     [HttpGet("{manifestId}/availability")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<ManifestPackageAvailabilityResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetAvailability(
@@ -241,6 +250,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with the updated manifest details, or Problem Details on error.</returns>
     [HttpPut("{manifestId}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsCreate)]
     [Consumes("application/json")]
     [ProducesResponseType<ManifestDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -275,6 +285,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with the deactivated manifest details, or Problem Details on error.</returns>
     [HttpPost("{manifestId}/deactivate")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsUpdate)]
     [ProducesResponseType<ManifestDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -297,6 +308,7 @@ public sealed class ManifestsController(
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with the removed manifest details, or Problem Details on error.</returns>
     [HttpDelete("{manifestId}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsUpdate)]
     [ProducesResponseType<ManifestDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]

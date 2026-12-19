@@ -41,7 +41,10 @@ internal sealed class RunPodComputeProvider(
 
         var settings = options.CurrentValue;
         var runpod = settings.RunPod;
-        if (string.IsNullOrWhiteSpace(runpod.ApiKey))
+        var effectiveApiKey = !string.IsNullOrWhiteSpace(request.ResolvedProfileSecret)
+            ? request.ResolvedProfileSecret
+            : runpod.ApiKey;
+        if (string.IsNullOrWhiteSpace(effectiveApiKey))
         {
             return new ComputeProvisionResult(false, ProvisioningLifecycleState.Failed,
                 ErrorCode: "PROVIDER_AUTH_MISSING",
@@ -76,7 +79,7 @@ internal sealed class RunPodComputeProvider(
         {
             Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
         };
-        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", runpod.ApiKey.Trim());
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", effectiveApiKey.Trim());
 
         try
         {

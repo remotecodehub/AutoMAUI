@@ -87,4 +87,9 @@ public sealed class ProvisionInferenceRequest
     /// Gets or sets an optional Kaggle kernel slug override (<c>slug</c> or <c>owner/slug</c>).
     /// </summary>
     public string? KaggleKernelSlug { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional explicit multi-account provider profile identifier to bind to this operation.
+    /// </summary>
+    public Guid? ProviderProfileId { get; set; }
 }

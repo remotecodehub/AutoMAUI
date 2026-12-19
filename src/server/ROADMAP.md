@@ -286,3 +286,20 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [ ] Record deployment and operational limitations accurately.
 
 **MVP exit criteria:** The Client can discover the public built-in manifest, retrieve registered custom action manifests, determine package compatibility, create and validate a manifest-backed workflow, persist it, obtain a structured AI proposal when an inference provider is available, require explicit approval, start a supported Elsa execution, and retrieve its status/result. Manifest registration does not execute code. Server startup and non-AI features remain functional without a GGUF model or active Colab runtime. Colab warm-up is best-effort and never represented as a way to revive a terminated personal runtime.
+
+
+## Identity, RBAC, Provider Profiles and Operational Setup
+
+**Goal:** Secure the orchestration API and manage provider accounts, tunnel configuration, and first-run setup.
+
+- [x] **ASP.NET Core Identity:** `ApplicationUser` persisted in the existing SQLite database via additive migration `20261219060000_AddIdentityRbacProfilesAndAudit`; registration with email verification, JWT login, lockout, email-based 2FA, password recovery/change, rate limiting. Validated by `IdentityRbacAndBootstrapTests`.
+- [x] **RBAC:** 8 roles and granular permission policies on all controllers; Root cannot be demoted or disabled through ordinary endpoints.
+- [x] **API keys:** `X-Api-Key` scheme, SHA-256 hashed storage, one-time disclosure, scopes, expiry, revocation.
+- [x] **Root bootstrap:** idempotent seeding via `SEED_USER_EMAIL` with CSPRNG temporary password delivered over SMTP; rolled back if delivery fails.
+- [x] **Provider profiles:** multi-account CRUD/validate/set-default, explicit selection bound to `ProvisioningOperation.ProviderProfileId`, no fallback or rotation.
+- [x] **Cloudflare Named Tunnel:** `TUNNEL_TOKEN` + `CLOUDFLARE_TUNNEL_HOSTNAME`, non-secret configuration endpoint.
+- [x] **Health checks and setup status:** native checks (`/health/live`, `/health/ready`, `/health`) with anonymous redaction in Production; 15-stage `/api/v1/setup/status`.
+- [x] **Local startup:** root `start.ps1`, `.env.example`, `docs/server/identity-rbac-setup.md`.
+- [~] **Not yet verified:** real SMTP delivery and real provider credentials (tests use fakes); the `TestRootAuthenticationHandler` test stub applies only to legacy tests.
+
+**Validation:** server suite 226 passed, 5 skipped (opt-in GGUF), 0 failed; Client suite 81 passed.

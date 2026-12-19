@@ -393,6 +393,7 @@ public sealed class KaggleNotebookProviderTests
             {
                 services.RemoveAll<ICliProcessRunner>();
                 services.AddSingleton(fakeCli);
+                TestServerFactory.AddTestRootAuthAndFakeEmail(services);
             });
         }
 

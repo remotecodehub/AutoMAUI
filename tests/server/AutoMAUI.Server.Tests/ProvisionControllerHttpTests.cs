@@ -247,6 +247,7 @@ public sealed class ProvisionControllerHttpTests
 
                 services.RemoveAll<IInferenceEndpointHealthChecker>();
                 services.AddSingleton(healthChecker);
+                TestServerFactory.AddTestRootAuthAndFakeEmail(services);
             });
         }
 

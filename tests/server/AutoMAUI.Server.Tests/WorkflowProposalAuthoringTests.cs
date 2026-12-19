@@ -377,6 +377,7 @@ public sealed class WorkflowProposalAuthoringTests
             {
                 services.RemoveAll<IInferenceProvider>();
                 services.AddSingleton<IInferenceProvider>(fakeProvider);
+                TestServerFactory.AddTestRootAuthAndFakeEmail(services);
             });
         }
 

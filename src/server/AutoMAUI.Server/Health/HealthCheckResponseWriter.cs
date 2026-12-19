@@ -27,7 +27,9 @@ internal static class HealthCheckResponseWriter
         ArgumentNullException.ThrowIfNull(report);
 
         var serverOptions = httpContext.RequestServices.GetService<IOptions<ServerOptions>>()?.Value;
+        var environment = httpContext.RequestServices.GetService<IHostEnvironment>();
         var serviceName = serverOptions?.ServiceName ?? "AutoMAUI.Server";
+        var includeDetails = !(environment?.IsProduction() ?? false) || (httpContext.User?.Identity?.IsAuthenticated ?? false);
 
         httpContext.Response.ContentType = "application/json; charset=utf-8";
         httpContext.Response.Headers.CacheControl = "no-store";
@@ -39,7 +41,7 @@ internal static class HealthCheckResponseWriter
             totalDurationMs = Math.Round(report.TotalDuration.TotalMilliseconds, 2),
             checks = report.Entries.ToDictionary(
                 static entry => entry.Key,
-                static entry => new
+                entry => new
                 {
                     status = entry.Value.Status.ToString(),
                     state = entry.Value.Data.TryGetValue(HealthCheckStateNames.StateKey, out var stateValue)
@@ -50,11 +52,13 @@ internal static class HealthCheckResponseWriter
                             HealthStatus.Degraded => HealthCheckStateNames.Unavailable,
                             _ => HealthCheckStateNames.Unhealthy
                         },
-                    description = entry.Value.Description,
+                    description = includeDetails ? entry.Value.Description : null,
                     durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 2),
-                    data = entry.Value.Data
-                        .Where(static kv => !string.Equals(kv.Key, HealthCheckStateNames.StateKey, StringComparison.Ordinal))
-                        .ToDictionary(static kv => kv.Key, static kv => kv.Value)
+                    data = includeDetails
+                        ? entry.Value.Data
+                            .Where(static kv => !string.Equals(kv.Key, HealthCheckStateNames.StateKey, StringComparison.Ordinal))
+                            .ToDictionary(static kv => kv.Key, static kv => kv.Value)
+                        : new Dictionary<string, object>()
                 })
         };
 

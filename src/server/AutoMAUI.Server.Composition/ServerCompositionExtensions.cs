@@ -3,6 +3,8 @@ using AutoMAUI.Server.Application.Manifests;
 using AutoMAUI.Server.Application.Workflows;
 using AutoMAUI.Server.Application.Workflows.Authoring;
 using AutoMAUI.Server.Application.Workflows.Executions;
+using AutoMAUI.Server.Domain.Security;
+using AutoMAUI.Server.Infrastructure.Identity;
 using AutoMAUI.Server.Infrastructure.Inference;
 using AutoMAUI.Server.Infrastructure.Manifests;
 using AutoMAUI.Server.Infrastructure.Models;
@@ -85,17 +87,49 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<JwtOptions>()
+            .Bind(configuration.GetSection(JwtOptions.SectionName))
+            .PostConfigure(opts => ApplyJwtEnvironmentFallbacks(opts, configuration))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<SmtpOptions>()
+            .Bind(configuration.GetSection(SmtpOptions.SectionName))
+            .PostConfigure(opts => ApplySmtpEnvironmentFallbacks(opts, configuration))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddOptions<BootstrapAdminOptions>()
+            .Bind(configuration.GetSection(BootstrapAdminOptions.SectionName))
+            .PostConfigure(opts => opts.SeedUserEmail ??= configuration["SEED_USER_EMAIL"])
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
         services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();
         services.AddScoped<IWorkflowAuthoringService, WorkflowAuthoringService>();
         services.AddScoped<IManifestRegistryService, ManifestRegistryService>();
         services.AddAutoMauiPersistence();
+        services.AddAutoMauiIdentityAndSecurity();
         services.AddAutoMauiElsaExecution();
         services.AddAutoMauiInference();
         services.AddAutoMauiManifestRegistry();
         services.AddAutoMauiProvisioning();
         services.AddAutoMauiModelManagement();
+
+        services.AddAuthorization(static options =>
+        {
+            foreach (var permission in AutoMauiPermissions.All)
+            {
+                options.AddPolicy(permission, policy =>
+                {
+                    policy.RequireAuthenticatedUser();
+                    policy.RequireAssertion(context =>
+                        context.User.IsInRole(AutoMauiRoles.Root) ||
+                        context.User.HasClaim(AutoMauiPermissions.ClaimType, permission));
+                });
+            }
+        });
 
         return services;
     }
@@ -112,7 +146,7 @@ public static class ServerCompositionExtensions
         if (!string.IsNullOrWhiteSpace(config["HF_FILENAME"])) opts.DefaultModelFilename = config["HF_FILENAME"]!;
         if (!string.IsNullOrWhiteSpace(config["HF_REVISION"])) opts.DefaultModelRevision = config["HF_REVISION"];
 
-        opts.Cloudflare.TunnelToken ??= config["CLOUDFLARE_TUNNEL_TOKEN"];
+        opts.Cloudflare.TunnelToken ??= config["TUNNEL_TOKEN"] ?? config["CLOUDFLARE_TUNNEL_TOKEN"];
         opts.Cloudflare.TunnelName ??= config["CLOUDFLARE_TUNNEL_NAME"];
         opts.Cloudflare.TunnelHostname ??= config["CLOUDFLARE_TUNNEL_HOSTNAME"];
 
@@ -152,6 +186,41 @@ public static class ServerCompositionExtensions
         if (!string.IsNullOrWhiteSpace(config["HF_REVISION"]))
         {
             opts.Revision = config["HF_REVISION"]!;
+        }
+    }
+
+    /// <summary>
+    /// Applies flat environment variable fallbacks (<c>JWT_KEY</c>, <c>JWT_ISSUER</c>, <c>JWT_AUDIENCE</c>) into <see cref="JwtOptions"/>.
+    /// </summary>
+    private static void ApplyJwtEnvironmentFallbacks(JwtOptions opts, IConfiguration config)
+    {
+        opts.SigningKey ??= config["JWT_KEY"];
+        if (!string.IsNullOrWhiteSpace(config["JWT_ISSUER"])) opts.Issuer = config["JWT_ISSUER"]!;
+        if (!string.IsNullOrWhiteSpace(config["JWT_AUDIENCE"])) opts.Audience = config["JWT_AUDIENCE"]!;
+        if (int.TryParse(config["JWT_EXPIRATION_MINUTES"], out var minutes) && minutes is >= 5 and <= 1440)
+        {
+            opts.AccessTokenExpirationMinutes = minutes;
+        }
+    }
+
+    /// <summary>
+    /// Applies flat environment variable fallbacks (<c>SMTP_HOST</c>, <c>SMTP_PORT</c>, <c>SMTP_USER</c>, <c>SMTP_PASS</c>) into <see cref="SmtpOptions"/>.
+    /// </summary>
+    private static void ApplySmtpEnvironmentFallbacks(SmtpOptions opts, IConfiguration config)
+    {
+        opts.Host ??= config["SMTP_HOST"];
+        if (int.TryParse(config["SMTP_PORT"], out var port) && port is >= 1 and <= 65535)
+        {
+            opts.Port = port;
+        }
+
+        opts.User ??= config["SMTP_USER"];
+        opts.Password ??= config["SMTP_PASS"];
+        opts.FromEmail ??= config["SMTP_FROM_EMAIL"];
+        if (!string.IsNullOrWhiteSpace(config["SMTP_FROM_NAME"])) opts.FromName = config["SMTP_FROM_NAME"]!;
+        if (bool.TryParse(config["SMTP_USE_STARTTLS"], out var startTls))
+        {
+            opts.UseStartTls = startTls;
         }
     }
 }

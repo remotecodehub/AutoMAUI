@@ -170,7 +170,8 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             e.ExecutionMode,
             e.DetectedAccelerator,
             e.OutputArtifactsSummary,
-            e.CompletedAtUtc);
+            e.CompletedAtUtc,
+            e.ProviderProfileId);
     }
 
     /// <summary>
@@ -209,7 +210,8 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             ExecutionMode = op.ExecutionMode,
             DetectedAccelerator = op.DetectedAccelerator,
             OutputArtifactsSummary = op.OutputArtifactsSummary,
-            CompletedAtUtc = op.CompletedAtUtc
+            CompletedAtUtc = op.CompletedAtUtc,
+            ProviderProfileId = op.ProviderProfileId
         };
     }
 }

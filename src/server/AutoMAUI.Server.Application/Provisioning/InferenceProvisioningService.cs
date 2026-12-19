@@ -2,6 +2,7 @@ using AutoMAUI.Server.Application.Common;
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Provisioning.Contracts;
 using AutoMAUI.Server.Application.Provisioning.Ports;
+using AutoMAUI.Server.Application.Security;
 using AutoMAUI.Server.Domain.Provisioning;
 using AutoMAUI.Server.Domain.Workflows;
 
@@ -9,19 +10,23 @@ namespace AutoMAUI.Server.Application.Provisioning;
 
 /// <summary>
 /// Coordinates inference compute provisioning, duplicate-provisioning prevention, multi-provider health checks,
-/// endpoint refresh, explicit termination, and safe retry across Google Colab, RunPod, Vast.ai, and Lambda Cloud.
+/// endpoint refresh, explicit termination, and safe retry across Google Colab, RunPod, Vast.ai, Lambda Cloud, and Kaggle.
 /// </summary>
 /// <param name="repository">Persistence port for provisioning operations.</param>
 /// <param name="providerRegistry">Registry resolving compute provider adapters.</param>
 /// <param name="healthChecker">Authenticated inference endpoint readiness checker.</param>
 /// <param name="options">Configured provisioning options.</param>
 /// <param name="timeProvider">UTC time provider.</param>
+/// <param name="profileRepository">Optional persistence port for multi-account provider profiles.</param>
+/// <param name="secretResolver">Optional secret reference resolver for bound provider profiles.</param>
 public sealed class InferenceProvisioningService(
     IProvisioningRepository repository,
     IComputeProviderRegistry providerRegistry,
     IInferenceEndpointHealthChecker healthChecker,
     ProvisioningOptions options,
-    TimeProvider timeProvider) : IInferenceProvisioningService
+    TimeProvider timeProvider,
+    IProviderProfileRepository? profileRepository = null,
+    ISecretReferenceResolver? secretResolver = null) : IInferenceProvisioningService
 {
     /// <summary>
     /// Most recently computed aggregate health report cached in memory for fast status queries.
@@ -95,6 +100,62 @@ public sealed class InferenceProvisioningService(
             }
         }
 
+        ProviderAccountProfile? boundProfile = null;
+        string? resolvedProfileSecret = null;
+
+        if (profileRepository is not null)
+        {
+            if (command.ProviderProfileId.HasValue)
+            {
+                boundProfile = await profileRepository.GetByIdAsync(command.ProviderProfileId.Value, cancellationToken);
+                if (boundProfile is null)
+                {
+                    return ApplicationResult<ProvisioningOperation>.NotFound(
+                        $"Provider account profile '{command.ProviderProfileId.Value}' was not found.");
+                }
+
+                if (boundProfile.Provider != command.Provider)
+                {
+                    return ApplicationResult<ProvisioningOperation>.ValidationFailed(
+                        "Provider account profile does not match the requested compute provider.",
+                        [
+                            new WorkflowValidationError(
+                                "PROVIDER_PROFILE_MISMATCH",
+                                "providerProfileId",
+                                $"Profile '{boundProfile.DisplayName}' belongs to '{boundProfile.Provider}', not '{command.Provider}'.")
+                        ]);
+                }
+
+                if (!boundProfile.IsEnabled)
+                {
+                    return ApplicationResult<ProvisioningOperation>.Conflict(
+                        $"Provider account profile '{boundProfile.DisplayName}' is disabled and cannot be used for provisioning. No automatic fallback to another account is performed.");
+                }
+            }
+            else
+            {
+                // Use an explicitly configured default enabled profile for this provider if one exists.
+                // Never rotate between multiple profiles or fall back across accounts.
+                boundProfile = await profileRepository.GetDefaultForProviderAsync(command.Provider, cancellationToken);
+            }
+
+            if (boundProfile is not null && !string.IsNullOrWhiteSpace(boundProfile.SecretReference))
+            {
+                resolvedProfileSecret = secretResolver?.Resolve(boundProfile.SecretReference);
+                if (string.IsNullOrWhiteSpace(resolvedProfileSecret))
+                {
+                    return ApplicationResult<ProvisioningOperation>.ValidationFailed(
+                        $"Secret reference '{boundProfile.SecretReference}' for provider profile '{boundProfile.DisplayName}' could not be resolved.",
+                        [
+                            new WorkflowValidationError(
+                                "PROVIDER_PROFILE_SECRET_UNAVAILABLE",
+                                "providerProfileId",
+                                $"The external secret reference configured for profile '{boundProfile.DisplayName}' is not present in the runtime environment. No automatic fallback to another account is performed.")
+                        ]);
+                }
+            }
+        }
+
         var operation = ProvisioningOperation.Create(
             command.Provider,
             modelRepo,
@@ -108,7 +169,14 @@ public sealed class InferenceProvisioningService(
             effectiveTunnelMode,
             colabSession,
             timeProvider.GetUtcNow(),
-            kaggleExecutionMode?.ToString());
+            kaggleExecutionMode?.ToString(),
+            boundProfile?.Id);
+
+        if (boundProfile is not null && profileRepository is not null)
+        {
+            boundProfile.MarkUsed(timeProvider.GetUtcNow());
+            await profileRepository.UpdateAsync(boundProfile, cancellationToken);
+        }
 
         await repository.AddAsync(operation, cancellationToken);
 
@@ -119,6 +187,8 @@ public sealed class InferenceProvisioningService(
             command.MaxHourlyPriceUsd,
             kaggleExecutionMode,
             command.KaggleKernelSlug,
+            resolvedProfileSecret,
+            boundProfile?.NonSecretConfigJson,
             cancellationToken);
     }
 
@@ -358,7 +428,32 @@ public sealed class InferenceProvisioningService(
         var retryKaggleMode = op.Provider == ComputeProviderKind.Kaggle
             ? ResolveKaggleExecutionMode(Enum.TryParse<KaggleExecutionMode>(op.ExecutionMode, true, out var parsed) ? parsed : null)
             : (KaggleExecutionMode?)null;
-        return await ExecuteProvisioningAsync(op, provider, options.DefaultDockerImage, maxHourlyPriceUsd: null, retryKaggleMode, op.ProviderResourceId, cancellationToken);
+
+        string? retryResolvedSecret = null;
+        string? retryMetadataJson = null;
+        if (op.ProviderProfileId.HasValue && profileRepository is not null)
+        {
+            var boundProfile = await profileRepository.GetByIdAsync(op.ProviderProfileId.Value, cancellationToken);
+            if (boundProfile is not null && boundProfile.IsEnabled)
+            {
+                retryMetadataJson = boundProfile.NonSecretConfigJson;
+                if (!string.IsNullOrWhiteSpace(boundProfile.SecretReference))
+                {
+                    retryResolvedSecret = secretResolver?.Resolve(boundProfile.SecretReference);
+                }
+            }
+        }
+
+        return await ExecuteProvisioningAsync(
+            op,
+            provider,
+            options.DefaultDockerImage,
+            maxHourlyPriceUsd: null,
+            retryKaggleMode,
+            op.ProviderResourceId,
+            retryResolvedSecret,
+            retryMetadataJson,
+            cancellationToken);
     }
 
     /// <summary>
@@ -520,6 +615,8 @@ public sealed class InferenceProvisioningService(
         decimal? maxHourlyPriceUsd,
         KaggleExecutionMode? kaggleExecutionMode,
         string? kaggleKernelSlug,
+        string? resolvedProfileSecret,
+        string? profileMetadataJson,
         CancellationToken cancellationToken)
     {
         operation.TransitionTo(ProvisioningLifecycleState.Provisioning, timeProvider.GetUtcNow());
@@ -541,7 +638,10 @@ public sealed class InferenceProvisioningService(
             dockerImage,
             operation.NotebookSessionName,
             kaggleExecutionMode,
-            kaggleKernelSlug);
+            kaggleKernelSlug,
+            operation.ProviderProfileId,
+            resolvedProfileSecret,
+            profileMetadataJson);
 
         ComputeProvisionResult result;
         try

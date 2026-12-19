@@ -2,6 +2,8 @@ using AutoMAUI.Server.Application.Common;
 using AutoMAUI.Server.Application.Workflows.Authoring;
 using AutoMAUI.Server.Application.Workflows.Contracts;
 using AutoMAUI.Server.Domain.Workflows;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AutoMAUI.Server.Workflows;
@@ -23,6 +25,7 @@ public sealed class WorkflowAuthoringController(IWorkflowAuthoringService author
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>The live authoring catalog snapshot.</returns>
     [HttpGet("catalog")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<WorkflowAuthoringCatalogResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<WorkflowAuthoringCatalogResponse>> GetCatalog(CancellationToken cancellationToken)
     {
@@ -42,6 +45,7 @@ public sealed class WorkflowAuthoringController(IWorkflowAuthoringService author
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>Structured validation outcome and diagnostics.</returns>
     [HttpPost("validate")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<ValidateWorkflowResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ValidateWorkflowResponse>> Validate(
         [FromBody] ValidateWorkflowRequest request,
@@ -66,6 +70,7 @@ public sealed class WorkflowAuthoringController(IWorkflowAuthoringService author
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 201 Created with workflow details, or Problem Details on validation/conflict failure.</returns>
     [HttpPost]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsCreate)]
     [ProducesResponseType<WorkflowDetailResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -95,6 +100,7 @@ public sealed class WorkflowAuthoringController(IWorkflowAuthoringService author
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with updated workflow details, or Problem Details on error.</returns>
     [HttpPut("{workflowId:guid}")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsUpdate)]
     [ProducesResponseType<WorkflowDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

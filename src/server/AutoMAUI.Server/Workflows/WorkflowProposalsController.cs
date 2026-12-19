@@ -2,6 +2,8 @@ using AutoMAUI.Server.Application.Common;
 using AutoMAUI.Server.Application.Inference;
 using AutoMAUI.Server.Application.Workflows.Authoring;
 using AutoMAUI.Server.Application.Workflows.Contracts;
+using AutoMAUI.Server.Domain.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AutoMAUI.Server.Workflows;
@@ -24,6 +26,7 @@ public sealed class WorkflowProposalsController(IWorkflowAuthoringService author
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with the proposal draft and validation diagnostics, or Problem Details on failure.</returns>
     [HttpPost("generate")]
+    [Authorize(Policy = AutoMauiPermissions.InferenceChat)]
     [ProducesResponseType<WorkflowProposalResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status502BadGateway)]
@@ -86,6 +89,7 @@ public sealed class WorkflowProposalsController(IWorkflowAuthoringService author
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 200 OK with structured validation diagnostics.</returns>
     [HttpPost("validate")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsRead)]
     [ProducesResponseType<ValidateWorkflowResponse>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ValidateWorkflowResponse>> Validate(
         [FromBody] ValidateWorkflowRequest request,
@@ -110,6 +114,7 @@ public sealed class WorkflowProposalsController(IWorkflowAuthoringService author
     /// <param name="cancellationToken">A token that cancels the request.</param>
     /// <returns>HTTP 201 Created (new workflow) or HTTP 200 OK (updated revision), or Problem Details on rejection.</returns>
     [HttpPost("approve")]
+    [Authorize(Policy = AutoMauiPermissions.WorkflowsApprove)]
     [ProducesResponseType<WorkflowDetailResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<WorkflowDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
