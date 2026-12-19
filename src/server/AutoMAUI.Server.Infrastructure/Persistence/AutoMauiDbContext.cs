@@ -46,6 +46,11 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
     public DbSet<CustomManifestAuditEntity> CustomActionManifestAuditEntries => Set<CustomManifestAuditEntity>();
 
     /// <summary>
+    /// Gets the provisioned inference instances table.
+    /// </summary>
+    public DbSet<ProvisionedInferenceInstanceEntity> ProvisionedInferenceInstances => Set<ProvisionedInferenceInstanceEntity>();
+
+    /// <summary>
     /// Configures relational tables, constraints, and indexes for workflow persistence.
     /// </summary>
     /// <param name="modelBuilder">The EF Core model builder.</param>
@@ -265,6 +270,29 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
 
             entity.HasIndex(static item => new { item.OwnerScope, item.ManifestId, item.OccurredAtUtc })
                 .HasDatabaseName("IX_CustomActionManifestAuditEntries_OwnerScope_ManifestId_OccurredAtUtc");
+        });
+
+        modelBuilder.Entity<ProvisionedInferenceInstanceEntity>(static entity =>
+        {
+            entity.ToTable("ProvisionedInferenceInstances");
+            entity.HasKey(static item => item.Id);
+
+            entity.Property(static item => item.Provider).IsRequired();
+            entity.Property(static item => item.ProviderResourceId).HasMaxLength(256);
+            entity.Property(static item => item.RuntimeRole).HasMaxLength(32).IsRequired();
+            entity.Property(static item => item.ModelRepoId).HasMaxLength(256).IsRequired();
+            entity.Property(static item => item.ModelFilename).HasMaxLength(256).IsRequired();
+            entity.Property(static item => item.ModelRevision).HasMaxLength(128);
+            entity.Property(static item => item.RequestedGpuType).HasMaxLength(128);
+            entity.Property(static item => item.InferenceEndpoint).HasMaxLength(512);
+            entity.Property(static item => item.TunnelEndpoint).HasMaxLength(512);
+            entity.Property(static item => item.NotebookSessionName).HasMaxLength(128);
+            entity.Property(static item => item.NotebookExecutionStatus).HasMaxLength(128);
+            entity.Property(static item => item.LastErrorCode).HasMaxLength(64);
+            entity.Property(static item => item.LastErrorMessage).HasMaxLength(1024);
+
+            entity.HasIndex(static item => new { item.Provider, item.State })
+                .HasDatabaseName("IX_ProvisionedInferenceInstances_Provider_State");
         });
     }
 }

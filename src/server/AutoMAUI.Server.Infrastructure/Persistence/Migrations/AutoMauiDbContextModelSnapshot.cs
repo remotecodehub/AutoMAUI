@@ -299,5 +299,37 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.Navigation("Versions");
             b.Navigation("IndexedActions");
         });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.ProvisionedInferenceInstanceEntity", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+            b.Property<int>("ContextSize").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
+            b.Property<int>("GpuLayers").HasColumnType("INTEGER");
+            b.Property<string>("InferenceEndpoint").HasMaxLength(512).HasColumnType("TEXT");
+            b.Property<bool>("IsStaleEndpoint").HasColumnType("INTEGER");
+            b.Property<string>("LastErrorCode").HasMaxLength(64).HasColumnType("TEXT");
+            b.Property<string>("LastErrorMessage").HasMaxLength(1024).HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("LastHealthCheckAtUtc").HasColumnType("TEXT");
+            b.Property<string>("ModelFilename").IsRequired().HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<string>("ModelRepoId").IsRequired().HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<string>("ModelRevision").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("NotebookExecutionStatus").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("NotebookSessionName").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<int>("Provider").HasColumnType("INTEGER");
+            b.Property<string>("ProviderResourceId").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<int>("RequestedGpuCount").HasColumnType("INTEGER");
+            b.Property<string>("RequestedGpuType").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<int?>("RequestedVramGb").HasColumnType("INTEGER");
+            b.Property<string>("RuntimeRole").IsRequired().HasMaxLength(32).HasColumnType("TEXT");
+            b.Property<int>("State").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset?>("TerminatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("TunnelEndpoint").HasMaxLength(512).HasColumnType("TEXT");
+            b.Property<int>("TunnelMode").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("Provider", "State").HasDatabaseName("IX_ProvisionedInferenceInstances_Provider_State");
+            b.ToTable("ProvisionedInferenceInstances", (string?)null);
+        });
     }
 }

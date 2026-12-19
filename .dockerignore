@@ -1,0 +1,13 @@
+**/.git
+**/.vs
+**/.vscode
+**/bin
+**/obj
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.gguf
+**/.env
+**/.env.*
+**/TestResults
+**/node_modules

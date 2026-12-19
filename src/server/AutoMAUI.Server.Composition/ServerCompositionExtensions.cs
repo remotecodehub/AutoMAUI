@@ -1,10 +1,12 @@
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Manifests;
 using AutoMAUI.Server.Application.Workflows;
+using AutoMAUI.Server.Application.Workflows.Authoring;
 using AutoMAUI.Server.Application.Workflows.Executions;
 using AutoMAUI.Server.Infrastructure.Inference;
 using AutoMAUI.Server.Infrastructure.Manifests;
 using AutoMAUI.Server.Infrastructure.Persistence;
+using AutoMAUI.Server.Infrastructure.Provisioning;
 using AutoMAUI.Server.Infrastructure.Workflows.Elsa;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,15 +72,48 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<ProvisioningOptions>()
+            .Bind(configuration.GetSection(ProvisioningOptions.SectionName))
+            .PostConfigure(opts => ApplyProvisioningEnvironmentFallbacks(opts, configuration))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
         services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();
+        services.AddScoped<IWorkflowAuthoringService, WorkflowAuthoringService>();
         services.AddScoped<IManifestRegistryService, ManifestRegistryService>();
         services.AddAutoMauiPersistence();
         services.AddAutoMauiElsaExecution();
         services.AddAutoMauiInference();
         services.AddAutoMauiManifestRegistry();
+        services.AddAutoMauiProvisioning();
 
         return services;
+    }
+
+    /// <summary>
+    /// Applies standard Stage 09.01 flat environment variable fallbacks into <see cref="ProvisioningOptions"/>
+    /// without overwriting explicit hierarchical configuration values.
+    /// </summary>
+    private static void ApplyProvisioningEnvironmentFallbacks(ProvisioningOptions opts, IConfiguration config)
+    {
+        opts.HuggingFaceToken ??= config["HF_TOKEN"];
+        opts.InferenceApiKey ??= config["AUTOMAI_INFERENCE_API_KEY"];
+        if (!string.IsNullOrWhiteSpace(config["HF_REPO_ID"])) opts.DefaultModelRepoId = config["HF_REPO_ID"]!;
+        if (!string.IsNullOrWhiteSpace(config["HF_FILENAME"])) opts.DefaultModelFilename = config["HF_FILENAME"]!;
+        if (!string.IsNullOrWhiteSpace(config["HF_REVISION"])) opts.DefaultModelRevision = config["HF_REVISION"];
+
+        opts.Cloudflare.TunnelToken ??= config["CLOUDFLARE_TUNNEL_TOKEN"];
+        opts.Cloudflare.TunnelName ??= config["CLOUDFLARE_TUNNEL_NAME"];
+        opts.Cloudflare.TunnelHostname ??= config["CLOUDFLARE_TUNNEL_HOSTNAME"];
+
+        opts.Colab.ApiKey ??= config["AUTOMAI_COLAB_API_KEY"];
+        opts.Colab.AuthBase64 ??= config["AUTOMAI_COLAB_AUTH_B64"];
+        opts.Colab.Endpoint ??= config["AUTOMAI_COLAB_ENDPOINT"];
+
+        opts.RunPod.ApiKey ??= config["RUNPOD_API_KEY"];
+        opts.VastAi.ApiKey ??= config["VASTAI_API_KEY"];
+        opts.LambdaCloud.ApiKey ??= config["LAMBDA_API_KEY"];
     }
 }

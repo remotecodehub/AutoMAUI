@@ -209,15 +209,37 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Goal:** Convert user intent into validated structured workflow proposals.
 
-- [ ] Build prompts and schemas from registered, enabled, compatible action manifests and the supported Elsa activity catalog.
-- [ ] Generate structured proposals through the Application inference port.
-- [ ] Include stable action identifiers, manifest versions, and parameter contracts in the proposal context.
-- [ ] Strictly validate schema, action identifiers, manifest versions, arguments, compatibility, and policy constraints.
-- [ ] Reject proposals that reference unknown, disabled, deprecated, incompatible, or unsupported actions.
-- [ ] Return actionable validation diagnostics for invalid proposals.
-- [ ] Require explicit user approval before saving or executing a proposal.
-- [ ] Add tests for malformed, unsupported, stale, incompatible, and malicious model output.
-- [ ] Ensure proposal generation cannot invent executable capabilities beyond registered manifests and supported Elsa activities.
+- [x] Build prompts and schemas from registered, enabled, compatible action manifests and the supported Elsa activity catalog.
+- [x] Generate structured proposals through the Application inference port.
+- [x] Include stable action identifiers, manifest versions, and parameter contracts in the proposal context.
+- [x] Strictly validate schema, action identifiers, manifest versions, arguments, compatibility, and policy constraints.
+- [x] Reject proposals that reference unknown, disabled, deprecated, incompatible, or unsupported actions.
+- [x] Return actionable validation diagnostics for invalid proposals.
+- [x] Require explicit user approval before saving or executing a proposal.
+- [x] Add tests for malformed, unsupported, stale, incompatible, and malicious model output.
+- [x] Ensure proposal generation cannot invent executable capabilities beyond registered manifests and supported Elsa activities.
+
+## Stage 09.01 — Portable GPU Inference Infrastructure and Compute Provisioning
+
+**Goal:** Enable portable Docker-based GPU inference across external compute providers (RunPod, Vast.ai, Lambda Cloud) while preserving Google Colab as a first-class notebook provider, managed centrally through `ProvisionController` and comprehensive inference health checks.
+
+- [~] **Portable Docker inference runtime:** Multi-stage `docker/Dockerfile` (`api` and `inference` roles via `AUTOMAI_CONTAINER_ROLE`), runtime scripts (`entrypoint.sh`, `download-model.sh`, `healthcheck.sh`), `.dockerignore`, and `docker-compose.yml` implemented and structurally validated. *(Live `docker build` / container startup validation pending until Docker Desktop Linux daemon is started on the host.)*
+- [x] **llama.cpp integration:** `llama-server` built into the portable inference runtime with NVIDIA CUDA support, configurable context/GPU layers/batch/parallel settings, `/v1/models` and `/v1/chat/completions`, and `LLAMA_API_KEY` environment-based Bearer auth.
+- [x] **Hugging Face model provisioning:** Authenticated `HF_TOKEN` download (stdin curl config, zero CLI/log exposure), local cache reuse, atomic `.part` transfer verification, and configurable `HF_REPO_ID` / `HF_FILENAME` / `HF_REVISION` / `AUTOMAI_MODEL_PATH` / `AUTOMAI_MODELS_DIR`.
+- [x] **Cloudflare Tunnel integration:** Mode A (ephemeral Quick Tunnel URL extraction) and Mode B (Named Tunnel via `CLOUDFLARE_TUNNEL_TOKEN` / `TUNNEL_TOKEN` env var) plus direct-endpoint (`none`) support.
+- [x] **Compute provider abstraction:** Domain `ProvisioningOperation` aggregate, unified lifecycle states, `IComputeProvider`, `IComputeProviderRegistry`, `IProvisioningRepository`, and `IInferenceProvisioningService` keeping provider details strictly in Infrastructure.
+- [x] **Google Colab notebook provisioning:** First-class `ColabNotebookComputeProvider` reusing `docs/server/colab/automaui_gguf_inference.ipynb` and `scripts/start.sh` (`--status`/`-s`, `--reset`), validating ADC credentials, required secrets, and all 6 notebook cell IDs, handling quota/timeout/disconnection, and extracting Quick Tunnel endpoints.
+- [x] **RunPod integration:** `RunPodComputeProvider` integrating RunPod REST API v1 for pod creation, GPU/volume config, portable inference image deployment, status/endpoint polling, termination, and error classification.
+- [x] **Vast.ai integration:** `VastAiComputeProvider` integrating Vast.ai REST API v0 for GPU/VRAM/price offer discovery, container creation with the same portable image, status/endpoint discovery, and termination.
+- [x] **Lambda Cloud integration:** `LambdaCloudComputeProvider` integrating Lambda Cloud REST API v1 for VM launch (with documented SSH key requirement), status/IP discovery, and termination.
+- [x] **ProvisionController:** Versioned `/api/v1/provision` REST endpoints for provisioning, instance/active/detail listing, Colab status, current ready endpoint, health checks, refresh, retry, and explicit termination with secret redaction and OpenAPI docs.
+- [x] **Inference lifecycle management:** EF Core SQLite persistence (`ProvisionedInferenceInstances` migration `20261219040000_AddInferenceProvisioning`), duplicate active provisioning prevention, stale endpoint tracking, and optional lifetime/idle policies disabled by default.
+- [x] **Inference health checks:** `HttpInferenceEndpointHealthChecker` performing independent bounded `/v1/models` and real `/v1/chat/completions` generation smoke tests across all active instances with `Healthy`/`Degraded`/`Unhealthy`/`NotConfigured` aggregation.
+- [x] **Security and secrets:** Zero credentials persisted in SQLite, baked into Docker layers, passed via CLI arguments, or exposed in API/health responses.
+- [x] **Automated testing:** Offline unit and HTTP integration tests covering domain lifecycle, Cloudflare modes, Docker/script invariants, Colab CLI/notebook provider, RunPod, Vast.ai, Lambda Cloud, multi-provider health checks, and `ProvisionController` secret redaction.
+- [x] **Operational documentation:** Documented in `docs/server/portable-gpu-inference.md` covering Docker roles, env vars, Colab/RunPod/Vast.ai/Lambda setup, `ProvisionController`, health checks, long-running sessions, and cost control.
+
+**Scope boundary:** Real external GPU provisioning and live Docker daemon build tests remain opt-in/host-dependent and never run automatically in ordinary CI.
 
 ## Stage 10 — Execution visibility and operational behavior
 

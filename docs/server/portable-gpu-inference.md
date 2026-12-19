@@ -1,0 +1,121 @@
+# AutoMAUI Server — Portable GPU Inference Infrastructure (Stage 09.01)
+
+This guide documents AutoMAUI's portable Docker-based GPU inference runtime, multi-provider compute provisioning (Google Colab, RunPod, Vast.ai, Lambda Cloud), Hugging Face GGUF provisioning, Cloudflare Tunnel modes, `ProvisionController` REST API, and comprehensive inference health checks.
+
+## 1. Architecture Overview
+
+AutoMAUI separates four distinct concerns across the existing five-project Server architecture:
+
+1. **Compute Provider (`IComputeProvider`)**: Provisions, monitors, refreshes endpoints, and terminates compute resources (`GoogleColab`, `RunPod`, `VastAi`, `LambdaCloud`).
+2. **Inference Provider (`IInferenceProvider`)**: Communicates with an already available OpenAI-compatible inference endpoint (existing Stage 05/06 contract).
+3. **Inference Runtime (`docker/Dockerfile` + `llama-server`)**: Executes GGUF models on NVIDIA GPUs and exposes `/v1/models` and `/v1/chat/completions` with Bearer authentication.
+4. **Notebook Provider (`ColabNotebookComputeProvider`)**: Preserves Google Colab as a first-class notebook-based provider reusing `docs/server/colab/automaui_gguf_inference.ipynb` and `scripts/start.sh`.
+
+## 2. Portable Multi-Role Docker Image
+
+Location: `docker/Dockerfile` (with `.dockerignore`, `docker/entrypoint.sh`, `docker/download-model.sh`, `docker/healthcheck.sh`, `docker/docker-compose.yml`).
+
+- **Multi-stage build**:
+  - `server-build`: Publishes `AutoMAUI.Server` (.NET 11).
+  - `llama-build`: Compiles `llama.cpp` (`llama-server`, CUDA-enabled via `ENABLE_CUDA=1`) and downloads official `cloudflared`.
+  - `runtime`: Combines .NET 11 ASP.NET Core runtime, `AutoMAUI.Server`, `llama-server`, `cloudflared`, and runtime scripts.
+- **No weights or secrets in layers**: `.dockerignore` excludes `*.gguf`, `.env`, and `*.db`.
+- **Two roles via `AUTOMAI_CONTAINER_ROLE`**:
+  - `api`: Runs `AutoMAUI.Server` without requiring a GPU (`HEALTHCHECK` -> `/health/ready`).
+  - `inference`: Validates NVIDIA GPU (`nvidia-smi`; explicit opt-in CPU fallback via `AUTOMAI_ALLOW_CPU_FALLBACK=true`), downloads/verifies GGUF via `download-model.sh`, starts `llama-server` with `LLAMA_API_KEY` env auth, optionally starts `cloudflared`, and exposes `/v1/models` + `/v1/chat/completions`.
+
+### Build & Run Examples
+
+```bash
+# Build portable image (NVIDIA CUDA enabled)
+docker build -f docker/Dockerfile -t automaui-inference:latest .
+
+# Run API role (CPU-only)
+docker run -d --name automaui-api -p 5055:8080 \
+  -e AUTOMAI_CONTAINER_ROLE=api \
+  -e RUNPOD_API_KEY="<your-runpod-key>" \
+  -e HF_TOKEN="<your-hf-token>" \
+  -e AUTOMAI_INFERENCE_API_KEY="<your-inference-key>" \
+  automaui-inference:latest
+
+# Run Inference role (NVIDIA GPU + Quick Tunnel)
+docker run -d --gpus all --name automaui-gpu -p 8080:8080 \
+  -v automaui-models:/models \
+  -e AUTOMAI_CONTAINER_ROLE=inference \
+  -e HF_REPO_ID="Qwen/Qwen2.5-1.5B-Instruct-GGUF" \
+  -e HF_FILENAME="qwen2.5-1.5b-instruct-q4_k_m.gguf" \
+  -e HF_TOKEN="<your-hf-token>" \
+  -e AUTOMAI_INFERENCE_API_KEY="<your-inference-key>" \
+  -e AUTOMAI_TUNNEL_MODE=quick \
+  automaui-inference:latest
+```
+
+## 3. Environment Variables & Secrets
+
+All secrets are injected via environment variables or provider secret managers — never via CLI arguments, Dockerfile `ARG`/`ENV`, logs, or SQLite records:
+
+- **Runtime**: `AUTOMAI_CONTAINER_ROLE` (`api|inference`), `AUTOMAI_SERVER_HOST`, `AUTOMAI_SERVER_PORT`, `AUTOMAI_STARTUP_TIMEOUT`, `AUTOMAI_LOG_LEVEL`, `AUTOMAI_ALLOW_CPU_FALLBACK`.
+- **Inference**: `AUTOMAI_INFERENCE_API_KEY`, `AUTOMAI_MODEL_PATH`, `AUTOMAI_MODELS_DIR`, `AUTOMAI_CONTEXT_SIZE`, `AUTOMAI_GPU_LAYERS`.
+- **Hugging Face**: `HF_TOKEN`, `HF_REPO_ID`, `HF_FILENAME`, `HF_REVISION`. (`download-model.sh` passes `HF_TOKEN` via `curl --config -` stdin, reuses valid cached GGUF files, and uses atomic `.part` rename.)
+- **Cloudflare Tunnel**: `AUTOMAI_TUNNEL_MODE` (`none|quick|named`), `CLOUDFLARE_TUNNEL_TOKEN` (passed via `TUNNEL_TOKEN` env var), `CLOUDFLARE_TUNNEL_NAME`, `CLOUDFLARE_TUNNEL_HOSTNAME`.
+- **Google Colab**: `AUTOMAI_COLAB_API_KEY`, `AUTOMAI_COLAB_AUTH_B64`, `AUTOMAI_COLAB_ENDPOINT`, `AUTOMAI_COLAB_SESSION`, `AUTOMAI_COLAB_GPU`.
+- **External Providers**: `RUNPOD_API_KEY`, `VASTAI_API_KEY`, `LAMBDA_API_KEY`, `Provisioning__LambdaCloud__SshKeyName`.
+
+## 4. Provider Workflows & Limitations
+
+- **Google Colab (`GoogleColab`)**: First-class notebook provider reusing `docs/server/colab/automaui_gguf_inference.ipynb` and `scripts/start.sh` (`--status`/`-s`, `--reset`, preserving `HF_TOKEN` & `AUTOMAI_COLAB_API_KEY`). Validates ADC credentials and all 6 required notebook cell IDs before calling `colab --auth=adc`. Sessions are ephemeral and subject to Colab GPU quotas (returns `COLAB_GPU_QUOTA_EXHAUSTED` rather than looping indefinitely).
+- **RunPod (`RunPod`)**: Container-native GPU pods via RunPod REST API v1 (`POST /pods`, `GET /pods/{id}`, `DELETE /pods/{id}`) deploying the portable inference image with persistent `/models` volume and direct proxy or Cloudflare Tunnel exposure.
+- **Vast.ai (`VastAi`)**: Marketplace offer discovery (`POST /bundles/` filtered by GPU, VRAM, and `MaxHourlyPriceUsd`) + container creation (`PUT /asks/{offerId}/`) reusing the same portable Docker image.
+- **Lambda Cloud (`LambdaCloud`)**: VM-based GPU provisioning via Lambda Cloud REST API v1 (`POST /instance-operations/launch`, `GET /instances/{id}`, `POST /instance-operations/terminate`). Requires a pre-registered SSH key (`Provisioning:LambdaCloud:SshKeyName`); because Lambda provisions VMs rather than container pods directly, the portable Docker image runs on the launched VM.
+
+### Long-Running Manual Sessions & Cost Control
+
+AutoMAUI does **not** automatically terminate intentionally long-running manual GPU sessions (`MaxLifetimeMinutes` and `IdleTimeoutMinutes` are `null`/disabled by default). No provider guarantees a permanent free GPU tier — always call `POST /api/v1/provision/instances/{id}/terminate` when finished to avoid orphaned billable GPU resources.
+
+## 5. `ProvisionController` REST API (`/api/v1/provision`)
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/v1/provision` | Provision an inference instance (`GoogleColab`, `RunPod`, `VastAi`, `LambdaCloud`) |
+| `GET` | `/api/v1/provision/instances` | List all tracked inference instances |
+| `GET` | `/api/v1/provision/instances/active` | List active (non-failed, non-terminated) instances |
+| `GET` | `/api/v1/provision/instances/{instanceId}` | Retrieve detailed operation/instance metadata |
+| `GET` | `/api/v1/provision/instances/{instanceId}/colab` | Retrieve Colab session/notebook status without re-provisioning |
+| `GET` | `/api/v1/provision/endpoint` | Retrieve the currently active, ready inference endpoint |
+| `GET` | `/api/v1/provision/health` | Execute comprehensive `/v1/models` + generation smoke-test sweep across all active instances |
+| `GET` | `/api/v1/provision/health/latest` | Retrieve the latest cached aggregate health report |
+| `GET` | `/api/v1/provision/instances/{instanceId}/health` | Execute comprehensive health check for one instance |
+| `POST` | `/api/v1/provision/instances/{instanceId}/terminate` | Explicitly terminate an instance or Colab session |
+| `POST` | `/api/v1/provision/instances/{instanceId}/retry` | Safely retry a failed/unhealthy provisioning operation |
+| `POST` | `/api/v1/provision/instances/{instanceId}/refresh-endpoint` | Refresh endpoint metadata from the provider |
+
+### Sample Health Check Response (`GET /api/v1/provision/health`)
+
+```json
+{
+  "aggregateStatus": "Degraded",
+  "checkedAtUtc": "2026-12-19T17:30:00Z",
+  "healthyCount": 1,
+  "totalCheckedCount": 2,
+  "instances": [
+    {
+      "instanceId": "00000000-0000-0000-0000-000000000001",
+      "provider": "RunPod",
+      "providerResourceId": "pod-rp-99",
+      "gpuType": "NVIDIA GeForce RTX 4090",
+      "modelRepoId": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+      "modelFilename": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "modelAvailable": true,
+      "runtimeStatus": "Ready",
+      "endpointAvailable": true,
+      "tunnelStatus": "Connected",
+      "authenticationStatus": "Valid",
+      "modelsEndpointSucceeded": true,
+      "identifiedModelId": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "smokeTestSucceeded": true,
+      "latencyMilliseconds": 42.5,
+      "operationalState": "Ready"
+    }
+  ]
+}
+```

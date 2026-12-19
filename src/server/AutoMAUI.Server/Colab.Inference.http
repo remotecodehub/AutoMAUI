@@ -1,6 +1,6 @@
-@ColabEndpoint = https://breed-scored-licence-earliest.trycloudflare.com
+@ColabEndpoint = https://echo-march-nursery-medium.trycloudflare.com
 @ColabModel = qwen2.5-1.5b-instruct-q4_k_m.gguf
-@ColabApiKey = {{COLAB_API_KEY}}
+@ColabApiKey = {{$dotenv COLAB_API_KEY}}
 
 ### Verify model availability
 

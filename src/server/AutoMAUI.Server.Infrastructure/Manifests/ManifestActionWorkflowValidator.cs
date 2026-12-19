@@ -49,6 +49,7 @@ internal sealed class ManifestActionWorkflowValidator(
     /// </summary>
     private static readonly HashSet<string> ReservedMetaParameters = new(StringComparer.Ordinal)
     {
+        "manifestId",
         "manifestVersion",
         "outputKey"
     };
@@ -122,6 +123,20 @@ internal sealed class ManifestActionWorkflowValidator(
                     $"{prefix}.activityType",
                     $"Action '{step.ActivityType}' is neither a built-in activity nor registered in any custom action manifest."));
                 continue;
+            }
+
+            if (step.Parameters.TryGetValue("manifestId", out var requestedManifestId) &&
+                !string.IsNullOrWhiteSpace(requestedManifestId))
+            {
+                var normalizedRequested = CustomActionManifestRegistration.NormalizeManifestId(requestedManifestId);
+                if (!string.Equals(normalizedRequested, lookup.Registration.ManifestId, StringComparison.Ordinal))
+                {
+                    errors.Add(new WorkflowValidationError(
+                        "workflow.manifest.mismatch",
+                        $"{prefix}.parameters.manifestId",
+                        $"Action '{step.ActivityType}' belongs to manifest '{lookup.Registration.ManifestId}', not '{normalizedRequested}'."));
+                    continue;
+                }
             }
 
             if (lookup.Registration.Status != ManifestLifecycleStatus.Active)

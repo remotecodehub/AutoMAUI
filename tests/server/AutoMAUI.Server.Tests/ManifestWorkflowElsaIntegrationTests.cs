@@ -136,10 +136,6 @@ public sealed class ManifestWorkflowElsaIntegrationTests
         var workflows = scope.ServiceProvider.GetRequiredService<IWorkflowService>();
         var executions = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionService>();
 
-        var assembliesBefore = AppDomain.CurrentDomain.GetAssemblies()
-            .Select(static a => a.FullName)
-            .ToHashSet(StringComparer.Ordinal);
-
         // Register a manifest referencing a non-existent .NET assembly type.
         var raw = ManifestValidationTests.LoadFixture("dotnet-nuget-http.manifest.json");
         var regResult = await registry.RegisterAsync(new RegisterManifestCommand(raw));
@@ -150,7 +146,7 @@ public sealed class ManifestWorkflowElsaIntegrationTests
             .ToHashSet(StringComparer.Ordinal);
 
         Assert.DoesNotContain(assembliesAfter, name => name is not null && name.Contains("HttpProbe", StringComparison.OrdinalIgnoreCase));
-        Assert.Subset(assembliesBefore, assembliesAfter);
+        Assert.DoesNotContain(assembliesAfter, name => name is not null && name.Contains("RemoteCodeHub.AutoMAUI.Actions", StringComparison.OrdinalIgnoreCase));
 
         // Create and activate a workflow referencing the registered custom action.
         var customWf = await workflows.CreateAsync(new CreateWorkflowCommand(

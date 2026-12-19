@@ -1,0 +1,55 @@
+services:
+  automaui-api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    environment:
+      AUTOMAI_CONTAINER_ROLE: api
+      AUTOMAI_SERVER_HOST: 0.0.0.0
+      AUTOMAI_SERVER_PORT: 8080
+      Database__ConnectionString: Data Source=/data/automaui.db
+      HF_TOKEN: ${HF_TOKEN:-}
+      AUTOMAI_INFERENCE_API_KEY: ${AUTOMAI_INFERENCE_API_KEY:-}
+      RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
+      VASTAI_API_KEY: ${VASTAI_API_KEY:-}
+      LAMBDA_API_KEY: ${LAMBDA_API_KEY:-}
+    ports:
+      - "5055:8080"
+    volumes:
+      - automaui-data:/data
+
+  automaui-inference:
+    profiles: ["gpu"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    environment:
+      AUTOMAI_CONTAINER_ROLE: inference
+      AUTOMAI_SERVER_HOST: 0.0.0.0
+      AUTOMAI_SERVER_PORT: 8080
+      AUTOMAI_MODELS_DIR: /models
+      HF_REPO_ID: ${HF_REPO_ID:-Qwen/Qwen2.5-1.5B-Instruct-GGUF}
+      HF_FILENAME: ${HF_FILENAME:-qwen2.5-1.5b-instruct-q4_k_m.gguf}
+      HF_REVISION: ${HF_REVISION:-main}
+      HF_TOKEN: ${HF_TOKEN:-}
+      AUTOMAI_INFERENCE_API_KEY: ${AUTOMAI_INFERENCE_API_KEY:-}
+      AUTOMAI_CONTEXT_SIZE: ${AUTOMAI_CONTEXT_SIZE:-4096}
+      AUTOMAI_GPU_LAYERS: ${AUTOMAI_GPU_LAYERS:--1}
+      AUTOMAI_TUNNEL_MODE: ${AUTOMAI_TUNNEL_MODE:-quick}
+      CLOUDFLARE_TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      CLOUDFLARE_TUNNEL_HOSTNAME: ${CLOUDFLARE_TUNNEL_HOSTNAME:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - automaui-models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  automaui-data:
+  automaui-models:
