@@ -1,0 +1,1463 @@
+{
+  "format": "automaui.root.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestVersion": "0.2.0",
+  "canonicalUrl": "https://manifest.automaui.tech/automaui.manifest.json",
+  "versionedUrlTemplate": "https://manifest.automaui.tech/versions/{manifestVersion}/automaui.manifest.json",
+  "publication": {
+    "publishedAtUtc": "2026-12-19T14:30:00Z",
+    "publisher": "RemoteCodeHub",
+    "repositoryOwner": "remotecodehub",
+    "repository": "https://github.com/remotecodehub/AutoMAUI",
+    "sourceBranch": "main",
+    "sourcePath": "manifest/automaui.manifest.json",
+    "publicationBranch": "gh-pages",
+    "customDomain": "manifest.automaui.tech"
+  },
+  "versioningPolicy": {
+    "scheme": "semver-2.0.0",
+    "major": "Breaking root schema or custom-action contract changes requiring coordinated Server or Client upgrades.",
+    "minor": "Backward-compatible additions such as built-in action metadata, integration families, optional schema fields, or component updates.",
+    "patch": "Non-breaking metadata clarifications, constraint corrections, or component patch updates.",
+    "latestUrlStable": true,
+    "immutableVersionedArtifacts": true,
+    "clientDiscovery": {
+      "latestManifestUrl": "https://manifest.automaui.tech/automaui.manifest.json",
+      "compatibilityCheck": "Clients compare their local version against builtInPackage.components['maui-client'] or ['web-client'] and verify Server compatibility against builtInPackage.components['server-api'].compatibility.compatibleClientRange.",
+      "offlineFallback": "Clients and Server must remain operational when the public manifest URL is temporarily unreachable by falling back to a known compatible embedded contract version."
+    }
+  },
+  "trustModel": {
+    "manifestIsDeclarativeOnly": true,
+    "registeredManifest": "Declarative metadata submitted to and persisted by AutoMAUI Server. Registration alone never installs, loads, or executes code.",
+    "installedPackage": "An executable extension, NuGet package, or external CLI tool explicitly installed and verified on a Client or execution host.",
+    "authorizedImplementation": "An installed and compatible implementation bound to an explicitly supported Elsa activity or execution adapter permitted by Server policy.",
+    "prohibitedCapabilities": [
+      "arbitrary-code-execution",
+      "unrestricted-shell",
+      "unrestricted-filesystem",
+      "unrestricted-network",
+      "direct-database-access"
+    ]
+  },
+  "builtInPackage": {
+    "packageId": "automaui.core",
+    "packageKind": "built-in",
+    "publisher": "RemoteCodeHub",
+    "displayName": "AutoMAUI Core Platform",
+    "version": "0.2.0",
+    "distinguishesFromCustomPackages": true,
+    "components": [
+      {
+        "id": "server-api",
+        "displayName": "AutoMAUI Server API",
+        "componentKind": "built-in-server",
+        "purpose": "ASP.NET Core REST API host providing SQLite workflow persistence, immutable revisions, deterministic Elsa Workflows execution, bounded built-in automation activities, and optional local or remote GGUF inference lifecycle management.",
+        "responsibilities": [
+          "Workflow definition CRUD, validation, and immutable revision history",
+          "Deterministic workflow translation, execution, and cancellation via Elsa Workflows",
+          "Policy-bounded built-in automation activities without arbitrary code or shell execution",
+          "Optional local embedded LLamaSharp or remote OpenAI-compatible HTTP/Colab GGUF inference lifecycle and warm-up",
+          "Liveness/readiness health endpoints and RFC 7807 Problem Details HTTP error responses"
+        ],
+        "version": "0.2.0",
+        "apiVersion": "v1",
+        "supportedPlatforms": [
+          "linux-x64",
+          "linux-arm64",
+          "win-x64",
+          "osx-arm64"
+        ],
+        "compatibility": {
+          "targetFramework": "net11.0",
+          "minDotNetSdk": "11.0.100",
+          "minClientVersion": "0.1.0",
+          "compatibleClientRange": ">=0.1.0 <1.0.0",
+          "supportedCustomManifestSchemaVersions": [
+            "1.0.0"
+          ]
+        },
+        "capabilities": [
+          "workflows.crud",
+          "workflows.revisions.immutable",
+          "workflows.execution.elsa",
+          "inference.optional.disabled",
+          "inference.optional.embedded-gguf",
+          "inference.optional.openai-http",
+          "inference.optional.colab-warmup",
+          "health.liveness",
+          "health.readiness"
+        ],
+        "dependencies": [
+          {
+            "id": "Elsa.Workflows.Core",
+            "version": "3.11.3",
+            "versionRange": ">=3.11.3 <4.0.0",
+            "required": true
+          },
+          {
+            "id": "Microsoft.EntityFrameworkCore.Sqlite",
+            "version": "11.0.1",
+            "versionRange": ">=11.0.1 <12.0.0",
+            "required": true
+          },
+          {
+            "id": "Microsoft.AspNetCore.OpenApi",
+            "version": "11.0.1",
+            "versionRange": ">=11.0.1 <12.0.0",
+            "required": true
+          },
+          {
+            "id": "LLamaSharp",
+            "version": "0.27.0",
+            "versionRange": "0.27.0",
+            "required": false
+          }
+        ],
+        "distribution": {
+          "deploymentIdentity": "AutoMAUI.Server",
+          "deploymentModel": "self-hosted-aspnetcore",
+          "lifecycleBoundary": "server-deployment",
+          "projectPath": "src/server/AutoMAUI.Server/AutoMAUI.Server.csproj"
+        },
+        "builtInActions": [
+          {
+            "id": "core.noop",
+            "displayName": "No-Operation",
+            "description": "Completes immediately without side effects. Useful for workflow structure verification and placeholder steps.",
+            "category": "core",
+            "integrationFamily": null,
+            "executionStatus": "Executable",
+            "executable": true,
+            "elsaActivity": "AutoMAUI.Server.Infrastructure.Workflows.Elsa.CoreNoopActivity",
+            "hostRequirements": {
+              "executionTarget": "server-hosted",
+              "minServerVersion": "0.1.0"
+            },
+            "inputs": [
+              {
+                "name": "label",
+                "type": "string",
+                "required": false,
+                "description": "Optional human-readable label recorded with the no-operation step."
+              }
+            ],
+            "outputs": [],
+            "securityRestrictions": [
+              "No external I/O, network access, filesystem access, or process execution."
+            ]
+          },
+          {
+            "id": "core.log",
+            "displayName": "Structured Log",
+            "description": "Emits a safe structured log entry correlated with the workflow step and execution instance. Supports explicit {{key}} output placeholders.",
+            "category": "core",
+            "integrationFamily": null,
+            "executionStatus": "Executable",
+            "executable": true,
+            "elsaActivity": "AutoMAUI.Server.Infrastructure.Workflows.Elsa.CoreLogActivity",
+            "hostRequirements": {
+              "executionTarget": "server-hosted",
+              "minServerVersion": "0.1.0"
+            },
+            "inputs": [
+              {
+                "name": "message",
+                "type": "string",
+                "required": true,
+                "description": "Log message text. Supports {{key}} placeholders resolved from prior step outputs."
+              },
+              {
+                "name": "level",
+                "type": "string",
+                "required": false,
+                "defaultValue": "Information",
+                "allowedValues": [
+                  "Debug",
+                  "Information",
+                  "Warning"
+                ],
+                "description": "Structured log severity level."
+              }
+            ],
+            "outputs": [],
+            "securityRestrictions": [
+              "Must not log secrets or credentials; cancellation-aware."
+            ]
+          },
+          {
+            "id": "http.request",
+            "displayName": "HTTP Request",
+            "description": "Executes a bounded, policy-governed outbound HTTP request against explicitly allowlisted destinations.",
+            "category": "network",
+            "integrationFamily": "http-rest",
+            "executionStatus": "Executable",
+            "executable": true,
+            "elsaActivity": "AutoMAUI.Server.Infrastructure.Workflows.Elsa.HttpRequestActivity",
+            "hostRequirements": {
+              "executionTarget": "server-hosted",
+              "minServerVersion": "0.1.0"
+            },
+            "inputs": [
+              {
+                "name": "url",
+                "type": "uri",
+                "required": true,
+                "description": "Absolute target URL permitted by the Server host allowlist and HTTPS policy."
+              },
+              {
+                "name": "method",
+                "type": "string",
+                "required": true,
+                "allowedValues": [
+                  "GET",
+                  "POST",
+                  "PUT",
+                  "PATCH",
+                  "DELETE",
+                  "HEAD"
+                ],
+                "description": "HTTP method to issue."
+              },
+              {
+                "name": "headers",
+                "type": "object",
+                "required": false,
+                "description": "Optional JSON object mapping allowlisted HTTP header names to string values (maximum 20 headers)."
+              },
+              {
+                "name": "body",
+                "type": "string",
+                "required": false,
+                "description": "Optional UTF-8 request body supporting {{key}} placeholders. Disallowed on GET and HEAD; bounded by Server MaxRequestBodyBytes (default 65536 bytes)."
+              },
+              {
+                "name": "timeoutSeconds",
+                "type": "integer",
+                "required": false,
+                "defaultValue": 10,
+                "numericConstraints": {
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "description": "Per-step HTTP timeout in seconds, bounded by Server MaxTimeoutSeconds (default 30)."
+              },
+              {
+                "name": "outputKey",
+                "type": "string",
+                "required": false,
+                "stringConstraints": {
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+                },
+                "description": "Optional key prefix under which response metadata and body outputs are published."
+              }
+            ],
+            "outputs": [
+              {
+                "name": "statusCode",
+                "type": "integer",
+                "description": "Numeric HTTP response status code (persisted)."
+              },
+              {
+                "name": "isSuccess",
+                "type": "boolean",
+                "description": "Whether the response status code is 2xx (persisted)."
+              },
+              {
+                "name": "contentType",
+                "type": "string",
+                "description": "Response media type header value (persisted)."
+              },
+              {
+                "name": "bodyLength",
+                "type": "integer",
+                "description": "Exact UTF-8 response body byte length (persisted)."
+              },
+              {
+                "name": "body",
+                "type": "string",
+                "description": "Bounded response body text kept in-memory for downstream step placeholders (not persisted)."
+              }
+            ],
+            "securityRestrictions": [
+              "Deny-by-default destination policy; explicit Server host allowlist required.",
+              "HTTPS required by default; loopback, private, link-local, multicast, and reserved IPs rejected.",
+              "DNS resolution is pinned per request and every redirect hop (default max 3) is revalidated.",
+              "Only allowlisted headers permitted (default: Accept, Content-Type, User-Agent, X-Correlation-Id).",
+              "Request body capped at 65536 bytes and response body capped at 262144 bytes by default."
+            ]
+          },
+          {
+            "id": "delay",
+            "displayName": "Delay",
+            "description": "Waits asynchronously for a bounded duration using TimeProvider while honoring workflow cancellation and execution timeouts.",
+            "category": "timing",
+            "integrationFamily": null,
+            "executionStatus": "Executable",
+            "executable": true,
+            "elsaActivity": "AutoMAUI.Server.Infrastructure.Workflows.Elsa.DelayActivity",
+            "hostRequirements": {
+              "executionTarget": "server-hosted",
+              "minServerVersion": "0.1.0"
+            },
+            "inputs": [
+              {
+                "name": "durationMs",
+                "type": "integer",
+                "required": true,
+                "numericConstraints": {
+                  "minimum": 0,
+                  "maximum": 30000
+                },
+                "description": "Delay duration in milliseconds, bounded by Server DelayActivityOptions (default 0..30000 ms)."
+              }
+            ],
+            "outputs": [],
+            "securityRestrictions": [
+              "Non-blocking asynchronous wait only; bounded by Server minimum and maximum duration limits."
+            ]
+          },
+          {
+            "id": "data.transform",
+            "displayName": "Data Transform",
+            "description": "Executes a closed set of deterministic, declarative string, arithmetic, and JSON property-selection transformations without scripting or dynamic code evaluation.",
+            "category": "data",
+            "integrationFamily": null,
+            "executionStatus": "Executable",
+            "executable": true,
+            "elsaActivity": "AutoMAUI.Server.Infrastructure.Workflows.Elsa.DataTransformActivity",
+            "hostRequirements": {
+              "executionTarget": "server-hosted",
+              "minServerVersion": "0.1.0"
+            },
+            "inputs": [
+              {
+                "name": "operation",
+                "type": "string",
+                "required": true,
+                "allowedValues": [
+                  "concat",
+                  "format",
+                  "uppercase",
+                  "lowercase",
+                  "trim",
+                  "add",
+                  "subtract",
+                  "multiply",
+                  "divide",
+                  "json.select"
+                ],
+                "description": "Declarative transformation operation to execute."
+              },
+              {
+                "name": "input",
+                "type": "string",
+                "required": false,
+                "description": "Input text or JSON string (required for uppercase, lowercase, trim, and json.select)."
+              },
+              {
+                "name": "left",
+                "type": "string",
+                "required": false,
+                "description": "Left operand string or invariant decimal (required for concat, add, subtract, multiply, divide)."
+              },
+              {
+                "name": "right",
+                "type": "string",
+                "required": false,
+                "description": "Right operand string or invariant decimal (required for concat, add, subtract, multiply, divide)."
+              },
+              {
+                "name": "separator",
+                "type": "string",
+                "required": false,
+                "defaultValue": "",
+                "description": "Optional separator inserted between left and right during concat."
+              },
+              {
+                "name": "template",
+                "type": "string",
+                "required": false,
+                "description": "Explicit template containing {key} placeholders (required for format)."
+              },
+              {
+                "name": "values",
+                "type": "object",
+                "required": false,
+                "description": "Optional JSON object mapping template placeholder names to string values for format."
+              },
+              {
+                "name": "propertyPath",
+                "type": "string",
+                "required": false,
+                "stringConstraints": {
+                  "pattern": "^[a-zA-Z0-9_-]+(\\.[a-zA-Z0-9_-]+){0,7}$"
+                },
+                "description": "Dot-separated JSON property path of 1 to 8 segments (required for json.select)."
+              },
+              {
+                "name": "outputKey",
+                "type": "string",
+                "required": false,
+                "stringConstraints": {
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+                },
+                "description": "Optional output key under which the computed result is published in addition to <stepId>.result."
+              }
+            ],
+            "operationContracts": {
+              "concat": { "requiredParameters": ["left", "right"], "optionalParameters": ["separator", "outputKey"] },
+              "format": { "requiredParameters": ["template"], "optionalParameters": ["values", "outputKey"] },
+              "uppercase": { "requiredParameters": ["input"], "optionalParameters": ["outputKey"] },
+              "lowercase": { "requiredParameters": ["input"], "optionalParameters": ["outputKey"] },
+              "trim": { "requiredParameters": ["input"], "optionalParameters": ["outputKey"] },
+              "add": { "requiredParameters": ["left", "right"], "optionalParameters": ["outputKey"] },
+              "subtract": { "requiredParameters": ["left", "right"], "optionalParameters": ["outputKey"] },
+              "multiply": { "requiredParameters": ["left", "right"], "optionalParameters": ["outputKey"] },
+              "divide": { "requiredParameters": ["left", "right"], "optionalParameters": ["outputKey"] },
+              "json.select": { "requiredParameters": ["input", "propertyPath"], "optionalParameters": ["outputKey"] }
+            },
+            "outputs": [
+              {
+                "name": "result",
+                "type": "string",
+                "description": "Deterministic string result persisted under <stepId>.result and optional outputKey."
+              }
+            ],
+            "securityRestrictions": [
+              "Closed operation set only; no C#/JavaScript scripting, dynamic expression evaluation, or reflection.",
+              "Output bounded by Server MaxOutputLength (default 4096 characters); division by zero and numeric overflow rejected.",
+              "json.select property path depth capped at 8 segments."
+            ]
+          },
+          {
+            "id": "workflow.subflow",
+            "displayName": "Sub-Workflow Invocation",
+            "description": "Reserved catalog identifier for future sub-workflow composition. Recognized by the Server catalog but not yet implemented for execution.",
+            "category": "workflow",
+            "integrationFamily": null,
+            "executionStatus": "NotImplemented",
+            "executable": false,
+            "elsaActivity": null,
+            "hostRequirements": {
+              "executionTarget": "server-hosted",
+              "minServerVersion": "0.1.0"
+            },
+            "inputs": [],
+            "outputs": [],
+            "securityRestrictions": [
+              "Execution is rejected by DefaultActivityCatalog with error code 'workflow.activity.not_implemented'."
+            ]
+          }
+        ]
+      },
+      {
+        "id": "maui-client",
+        "displayName": "AutoMAUI Native MAUI Client",
+        "componentKind": "built-in-native-client",
+        "purpose": "Cross-platform native .NET MAUI Blazor Hybrid desktop and mobile application hosting shared Razor UI to manage workflows, inspect server readiness, and trigger best-effort inference warm-up.",
+        "responsibilities": [
+          "Host AutoMAUI.Client.Shared Razor UI inside native MAUI BlazorWebView",
+          "Communicate with server-api exclusively over HTTP",
+          "Provide platform-appropriate centralized application data storage (desktop .../RemoteCodeHub/AutoMAUI.Client/, sandboxed on Android/iOS)",
+          "Trigger non-blocking, best-effort startup inference warm-up"
+        ],
+        "version": "0.2.0",
+        "supportedPlatforms": [
+          "android-24+",
+          "windows-10.0.17763.0+",
+          "ios-15.0+",
+          "maccatalyst-17.0+"
+        ],
+        "compatibility": {
+          "targetFramework": "net11.0",
+          "requiredServerApiVersion": "v1",
+          "compatibleServerRange": ">=0.1.0 <1.0.0",
+          "communicatesWithComponentId": "server-api",
+          "sharedUiComponentId": "client-shared-ui",
+          "manifestDiscoveryUrl": "https://manifest.automaui.tech/automaui.manifest.json"
+        },
+        "capabilities": [
+          "ui.maui-blazor-hybrid",
+          "storage.centralized-app-data",
+          "storage.mobile-sandbox",
+          "inference.warmup.best-effort"
+        ],
+        "dependencies": [
+          {
+            "id": "Microsoft.Maui.Controls",
+            "versionRange": ">=11.0.0 <12.0.0",
+            "required": true
+          },
+          {
+            "id": "Microsoft.AspNetCore.Components.WebView.Maui",
+            "versionRange": ">=11.0.0 <12.0.0",
+            "required": true
+          },
+          {
+            "id": "MudBlazor",
+            "version": "9.16.0",
+            "versionRange": ">=9.16.0 <10.0.0",
+            "required": true
+          },
+          {
+            "id": "AutoMAUI.Client.Shared",
+            "version": "0.2.0",
+            "versionRange": "0.2.0",
+            "required": true
+          }
+        ],
+        "distribution": {
+          "deploymentModel": "native-maui-application",
+          "lifecycleBoundary": "client-installation",
+          "applicationId": "tech.remotecodehub.automaui",
+          "company": "RemoteCodeHub",
+          "product": "AutoMAUI.Client",
+          "desktopAppDataRelativePath": "RemoteCodeHub/AutoMAUI.Client",
+          "supportsLocalFileSystem": true,
+          "projectPath": "src/client/AutoMAUI.Client/AutoMAUI.Client.csproj"
+        }
+      },
+      {
+        "id": "client-shared-ui",
+        "displayName": "AutoMAUI Shared Razor UI",
+        "componentKind": "built-in-shared-library",
+        "purpose": "Shared Razor Class Library providing MudBlazor layouts, pages, typed Server HTTP API clients, inference readiness services, and host-agnostic abstractions consumed by both maui-client and web-client.",
+        "responsibilities": [
+          "Provide responsive MudBlazor UI components, navigation, and theming",
+          "Provide typed HTTP API clients and Problem Details error mapping for server-api",
+          "Define host-agnostic storage and form-factor service contracts"
+        ],
+        "version": "0.2.0",
+        "supportedPlatforms": [
+          "net11.0"
+        ],
+        "compatibility": {
+          "targetFramework": "net11.0",
+          "requiredServerApiVersion": "v1",
+          "compatibleServerRange": ">=0.1.0 <1.0.0",
+          "communicatesWithComponentId": "server-api"
+        },
+        "capabilities": [
+          "ui.shared-razor",
+          "ui.mudblazor",
+          "api.typed-http-clients"
+        ],
+        "dependencies": [
+          {
+            "id": "MudBlazor",
+            "version": "9.16.0",
+            "versionRange": ">=9.16.0 <10.0.0",
+            "required": true
+          }
+        ],
+        "distribution": {
+          "deploymentModel": "razor-class-library",
+          "lifecycleBoundary": "shared-library",
+          "projectPath": "src/client/AutoMAUI.Client.Shared/AutoMAUI.Client.Shared.csproj"
+        }
+      },
+      {
+        "id": "web-client",
+        "displayName": "AutoMAUI Blazor WebAssembly Host",
+        "componentKind": "built-in-web-client",
+        "purpose": "Browser-hosted Blazor WebAssembly application serving AutoMAUI.Client.Shared over standard web hosting without native filesystem or CLI execution capabilities.",
+        "responsibilities": [
+          "Host AutoMAUI.Client.Shared Razor UI in modern web browsers",
+          "Communicate with server-api over HTTP subject to browser same-origin and CORS policies",
+          "Explicitly report that native local filesystem storage and native CLI execution are unavailable in browser WebAssembly"
+        ],
+        "version": "0.2.0",
+        "supportedPlatforms": [
+          "browser-wasm"
+        ],
+        "compatibility": {
+          "targetFramework": "net11.0",
+          "requiredServerApiVersion": "v1",
+          "compatibleServerRange": ">=0.1.0 <1.0.0",
+          "communicatesWithComponentId": "server-api",
+          "sharedUiComponentId": "client-shared-ui",
+          "manifestDiscoveryUrl": "https://manifest.automaui.tech/automaui.manifest.json"
+        },
+        "capabilities": [
+          "ui.blazor-webassembly",
+          "inference.warmup.best-effort"
+        ],
+        "dependencies": [
+          {
+            "id": "Microsoft.AspNetCore.Components.WebAssembly",
+            "version": "11.0.1",
+            "versionRange": ">=11.0.1 <12.0.0",
+            "required": true
+          },
+          {
+            "id": "MudBlazor",
+            "version": "9.16.0",
+            "versionRange": ">=9.16.0 <10.0.0",
+            "required": true
+          },
+          {
+            "id": "AutoMAUI.Client.Shared",
+            "version": "0.2.0",
+            "versionRange": "0.2.0",
+            "required": true
+          }
+        ],
+        "distribution": {
+          "deploymentModel": "blazor-webassembly-host",
+          "lifecycleBoundary": "web-deployment",
+          "supportsLocalFileSystem": false,
+          "projectPath": "src/client/AutoMAUI.Client.Web/AutoMAUI.Client.Web.csproj"
+        }
+      }
+    ]
+  },
+  "manifestValidation": {
+    "subManifestId": "automaui.custom-action.validation",
+    "acceptedCustomManifestFormat": "automaui.custom-action.manifest",
+    "currentSchemaVersion": "1.0.0",
+    "supportedSchemaVersions": [
+      "1.0.0"
+    ],
+    "languageNeutral": true,
+    "unknownFieldsPolicy": "reject",
+    "limits": {
+      "maxPayloadBytes": 65536,
+      "maxActionsPerManifest": 50,
+      "maxParametersPerAction": 32,
+      "maxOutputsPerAction": 32,
+      "maxDependenciesPerManifest": 32,
+      "maxCapabilitiesPerAction": 16,
+      "maxAllowedValuesPerParameter": 64,
+      "maxIdentifierLength": 128,
+      "maxNameLength": 128,
+      "maxDescriptionLength": 1024,
+      "maxDefaultValueLength": 2048,
+      "maxRegexPatternLength": 256
+    },
+    "identifierRules": {
+      "manifestIdPattern": "^[a-z][a-z0-9-]{1,62}(\\.[a-z][a-z0-9-]{1,62})+$",
+      "actionIdPattern": "^[a-z][a-z0-9-]{1,31}(\\.[a-z][a-z0-9-]{1,31}){1,4}$",
+      "parameterNamePattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$",
+      "packageIdPattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,126}$",
+      "semverPattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$",
+      "sha256Pattern": "^[a-f0-9]{64}$"
+    },
+    "versioningRules": {
+      "scheme": "semver-2.0.0",
+      "requireStrictSemver": true,
+      "allowPreRelease": true,
+      "monotonicUpdatesRequired": true,
+      "rejectDowngrades": true
+    },
+    "integrationFamilies": [
+      {
+        "id": "selenium",
+        "displayName": "Selenium WebDriver",
+        "description": "Web browser automation actions backed by Selenium WebDriver adapters.",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted",
+          "externally-hosted"
+        ],
+        "hostConsiderations": "Requires a compatible browser binary and WebDriver runtime on the execution host; not executable directly inside browser-wasm."
+      },
+      {
+        "id": "appium",
+        "displayName": "Appium Mobile and Desktop Automation",
+        "description": "Mobile (Android/iOS) and desktop UI automation actions backed by an Appium WebDriver server and platform drivers (such as UiAutomator2, XCUITest, or WinAppDriver).",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted",
+          "externally-hosted"
+        ],
+        "hostConsiderations": "Requires a reachable Appium server, compatible platform drivers, and authorized device/emulator access on the execution host. Declaring Appium in a manifest does not install Appium or authorize device access."
+      },
+      {
+        "id": "robot-framework",
+        "displayName": "Robot Framework",
+        "description": "Keyword-driven automation suites and tasks executed through a bounded Robot Framework adapter.",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted",
+          "externally-hosted"
+        ],
+        "hostConsiderations": "Requires a compatible Python and Robot Framework runtime on a desktop or server-side execution host."
+      },
+      {
+        "id": "http-rest",
+        "displayName": "HTTP / REST",
+        "description": "Structured HTTP and REST API integrations governed by Server destination, header, and payload policies.",
+        "implementedInServer": true,
+        "requiresInstalledImplementation": false,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "server-hosted",
+          "externally-hosted"
+        ],
+        "hostConsiderations": "Built-in http.request is executable on server-api under allowlist policy; custom HTTP action packs remain bound by Server network policies."
+      },
+      {
+        "id": "cli-powershell",
+        "displayName": "CLI Tooling (PowerShell)",
+        "description": "Explicitly allowlisted, parameterized PowerShell tool adapters without arbitrary script execution.",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted"
+        ],
+        "hostConsiderations": "Requires PowerShell 7+ on a supported desktop host; unavailable on browser-wasm and restricted mobile sandboxes."
+      },
+      {
+        "id": "cli-bash",
+        "displayName": "CLI Tooling (Bash)",
+        "description": "Explicitly allowlisted, parameterized Bash tool adapters without arbitrary shell execution.",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted"
+        ],
+        "hostConsiderations": "Requires Bash on a supported Linux/macOS/WSL host; unavailable on browser-wasm and restricted mobile sandboxes."
+      },
+      {
+        "id": "cli-generic",
+        "displayName": "CLI Tooling (Generic)",
+        "description": "Language-neutral, explicitly allowlisted command-line executables invoked with validated structured arguments only.",
+        "implementedInServer": false,
+        "requiresInstalledImplementation": true,
+        "requiresAuthorizedAdapter": true,
+        "typicalExecutionTargets": [
+          "client-hosted"
+        ],
+        "hostConsiderations": "Requires the target native executable on a supported desktop host; unavailable on browser-wasm and restricted mobile sandboxes."
+      }
+    ],
+    "packageDistributionTypes": [
+      "dotnet-nuget",
+      "cli-tool",
+      "python-package",
+      "container-tool",
+      "external-adapter"
+    ],
+    "implementationRuntimes": [
+      "dotnet-11",
+      "dotnet-8+",
+      "python-3.10+",
+      "nodejs-20+",
+      "native-binary",
+      "oci-container",
+      "http-service"
+    ],
+    "executionTargets": [
+      "server-hosted",
+      "client-hosted",
+      "externally-hosted"
+    ],
+    "hostPlatforms": [
+      "windows-x64",
+      "linux-x64",
+      "linux-arm64",
+      "macos-arm64",
+      "android",
+      "ios",
+      "browser-wasm"
+    ],
+    "manifestPackageLifecycle": {
+      "steps": [
+        "1. Package author builds an executable implementation artifact and authors a conforming automaui.custom-action.manifest JSON document.",
+        "2. Custom manifest is submitted to AutoMAUI Server for declarative registration.",
+        "3. Server validates the manifest against manifestValidation.customActionManifestSchema and security policies without installing or executing any code.",
+        "4. Client discovers registered manifests through the Server API.",
+        "5. Client compares the registered manifest's packageId, packageVersion, executionTarget, runtime, and hostPlatforms against locally installed packages to classify status (Installed, Missing, UpdateAvailable, Disabled, Deprecated, or Incompatible).",
+        "6. When compatible and supported on the host, Client may install or update the executable artifact through its declared distributionType only after explicit user approval and SHA-256/publisher integrity verification.",
+        "7. Installed implementation is bound to the registered manifest and stable action identifiers.",
+        "8. Workflow execution remains governed by Server authorization, supported Elsa activities/adapters, and security policies."
+      ],
+      "registrationDoesNotImplyInstallation": true,
+      "registrationDoesNotImplyArtifactTrust": true
+    },
+    "regexSafety": {
+      "preferStructuredConstraints": true,
+      "maxPatternLength": 256,
+      "maxMatchTimeoutMilliseconds": 100,
+      "requireNonBacktrackingEngine": true,
+      "redosProtectionRequired": true,
+      "prohibitedConstructs": [
+        "backreferences",
+        "lookahead",
+        "lookbehind",
+        "atomic-groups",
+        "nested-quantifiers",
+        "recursive-patterns"
+      ]
+    },
+    "capabilityPolicy": {
+      "manifestRegistrationDoesNotAuthorizeExecution": true,
+      "requireExplicitExecutionAdapter": true,
+      "allowedDeclaredCapabilities": [
+        "network.http.allowlisted",
+        "browser.webdriver.managed",
+        "mobile.appium.managed",
+        "test-runner.robot.managed",
+        "cli.allowlisted-tool",
+        "data.transform.pure",
+        "timing.bounded-delay"
+      ],
+      "prohibitedCapabilities": [
+        "arbitrary-code-execution",
+        "unrestricted-shell",
+        "unrestricted-filesystem",
+        "unrestricted-network",
+        "direct-database-access"
+      ]
+    },
+    "errorCodes": [
+      {
+        "code": "MANIFEST_INVALID_JSON",
+        "description": "The submitted document is not valid UTF-8 JSON."
+      },
+      {
+        "code": "MANIFEST_PAYLOAD_TOO_LARGE",
+        "description": "The submitted manifest exceeds the maximum allowed payload size."
+      },
+      {
+        "code": "MANIFEST_UNSUPPORTED_FORMAT",
+        "description": "The manifest format identifier does not match automaui.custom-action.manifest."
+      },
+      {
+        "code": "MANIFEST_UNSUPPORTED_SCHEMA_VERSION",
+        "description": "The declared schemaVersion is not in supportedSchemaVersions."
+      },
+      {
+        "code": "MANIFEST_UNKNOWN_FIELD",
+        "description": "The manifest contains an unrecognized field prohibited by additionalProperties: false."
+      },
+      {
+        "code": "MANIFEST_MISSING_REQUIRED_FIELD",
+        "description": "A required root, package, action, parameter, or output field is missing or empty."
+      },
+      {
+        "code": "MANIFEST_INVALID_IDENTIFIER",
+        "description": "A manifest, action, package, or parameter identifier violates the required pattern or length."
+      },
+      {
+        "code": "MANIFEST_INVALID_VERSION",
+        "description": "A version string does not conform to SemVer 2.0.0 or violates monotonic update rules."
+      },
+      {
+        "code": "MANIFEST_DUPLICATE_ACTION_ID",
+        "description": "Two or more actions in the same manifest declare the same action identifier."
+      },
+      {
+        "code": "MANIFEST_UNSUPPORTED_INTEGRATION_FAMILY",
+        "description": "An action references an integrationFamily not listed in manifestValidation.integrationFamilies."
+      },
+      {
+        "code": "MANIFEST_INVALID_PARAMETER_TYPE",
+        "description": "A parameter or output declares a data type outside the allowed parameter types."
+      },
+      {
+        "code": "MANIFEST_INVALID_CONSTRAINT",
+        "description": "Numeric, string, defaultValue, or allowedValues constraints are contradictory or out of bounds."
+      },
+      {
+        "code": "MANIFEST_UNSAFE_REGEX",
+        "description": "A regular expression exceeds maxPatternLength, uses prohibited constructs, or fails ReDoS safety validation."
+      },
+      {
+        "code": "MANIFEST_PROHIBITED_CAPABILITY",
+        "description": "An action declares a capability prohibited by Server security policy."
+      },
+      {
+        "code": "MANIFEST_INCOMPATIBLE_VERSION",
+        "description": "The manifest compatibility range, runtime, or platform is incompatible with the target host."
+      },
+      {
+        "code": "MANIFEST_INVALID_PACKAGE_BINDING",
+        "description": "An action's implementationBinding or package artifact metadata is missing, inconsistent, or invalid."
+      },
+      {
+        "code": "MANIFEST_LIMIT_EXCEEDED",
+        "description": "A collection count or string length exceeds the limits defined in manifestValidation.limits."
+      }
+    ],
+    "customActionManifestSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "https://manifest.automaui.tech/schemas/custom-action-manifest/1.0.0.schema.json",
+      "title": "AutoMAUI Custom Action Package Manifest",
+      "description": "Complete machine-readable contract for declarative custom action manifests submitted to AutoMAUI Server.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "schemaVersion",
+        "manifestId",
+        "version",
+        "displayName",
+        "description",
+        "publisher",
+        "package",
+        "compatibility",
+        "actions"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "automaui.custom-action.manifest"
+        },
+        "schemaVersion": {
+          "type": "string",
+          "enum": [
+            "1.0.0"
+          ]
+        },
+        "manifestId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9-]{1,62}(\\.[a-z][a-z0-9-]{1,62})+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "publisher": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "homepageUrl": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 512
+        },
+        "package": {
+          "$ref": "#/$defs/packageContract"
+        },
+        "compatibility": {
+          "$ref": "#/$defs/compatibilityContract"
+        },
+        "dependencies": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/dependencyContract"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/actionContract"
+          }
+        },
+        "deprecation": {
+          "$ref": "#/$defs/deprecationContract"
+        }
+      },
+      "$defs": {
+        "packageContract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "packageId",
+            "version",
+            "distributionType",
+            "runtime",
+            "executionTarget",
+            "supportedPlatforms",
+            "integrity",
+            "entrypoint"
+          ],
+          "properties": {
+            "packageId": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,126}$"
+            },
+            "version": {
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 64,
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+            },
+            "distributionType": {
+              "type": "string",
+              "enum": [
+                "dotnet-nuget",
+                "cli-tool",
+                "python-package",
+                "container-tool",
+                "external-adapter"
+              ]
+            },
+            "runtime": {
+              "type": "string",
+              "enum": [
+                "dotnet-11",
+                "dotnet-8+",
+                "python-3.10+",
+                "nodejs-20+",
+                "native-binary",
+                "oci-container",
+                "http-service"
+              ]
+            },
+            "implementationLanguage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "executionTarget": {
+              "type": "string",
+              "enum": [
+                "server-hosted",
+                "client-hosted",
+                "externally-hosted"
+              ]
+            },
+            "supportedPlatforms": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "windows-x64",
+                  "linux-x64",
+                  "linux-arm64",
+                  "macos-arm64",
+                  "android",
+                  "ios",
+                  "browser-wasm"
+                ]
+              }
+            },
+            "requiredRuntimeVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "sourceUrl": {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 512
+            },
+            "integrity": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sha256"
+              ],
+              "properties": {
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "publisherSignature": {
+                  "type": "string",
+                  "maxLength": 512
+                }
+              }
+            },
+            "entrypoint": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "target"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "dotnet-assembly-type",
+                    "cli-executable",
+                    "python-module",
+                    "container-image",
+                    "http-endpoint"
+                  ]
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "requiresUserApprovalToInstall": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "compatibilityContract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minServerVersion",
+            "supportedPlatforms"
+          ],
+          "properties": {
+            "minServerVersion": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+            },
+            "maxServerVersion": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+            },
+            "requiredServerApiVersion": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "supportedPlatforms": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "windows-x64",
+                  "linux-x64",
+                  "linux-arm64",
+                  "macos-arm64",
+                  "android",
+                  "ios",
+                  "browser-wasm"
+                ]
+              }
+            }
+          }
+        },
+        "dependencyContract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "versionRange",
+            "required"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,126}$"
+            },
+            "versionRange": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "required": {
+              "type": "boolean"
+            }
+          }
+        },
+        "actionContract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "displayName",
+            "description",
+            "category",
+            "integrationFamily",
+            "executionTarget",
+            "implementationBinding",
+            "inputs",
+            "outputs",
+            "capabilities"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9-]{1,31}(\\.[a-z][a-z0-9-]{1,31}){1,4}$"
+            },
+            "displayName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "category": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "integrationFamily": {
+              "type": "string",
+              "enum": [
+                "selenium",
+                "appium",
+                "robot-framework",
+                "http-rest",
+                "cli-powershell",
+                "cli-bash",
+                "cli-generic"
+              ]
+            },
+            "executionTarget": {
+              "type": "string",
+              "enum": [
+                "server-hosted",
+                "client-hosted",
+                "externally-hosted"
+              ]
+            },
+            "implementationBinding": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "packageId",
+                "handler"
+              ],
+              "properties": {
+                "packageId": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,126}$"
+                },
+                "handler": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              }
+            },
+            "inputs": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "$ref": "#/$defs/parameterContract"
+              }
+            },
+            "outputs": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "$ref": "#/$defs/outputContract"
+              }
+            },
+            "capabilities": {
+              "type": "array",
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "network.http.allowlisted",
+                  "browser.webdriver.managed",
+                  "mobile.appium.managed",
+                  "test-runner.robot.managed",
+                  "cli.allowlisted-tool",
+                  "data.transform.pure",
+                  "timing.bounded-delay"
+                ]
+              }
+            },
+            "deprecation": {
+              "$ref": "#/$defs/deprecationContract"
+            }
+          }
+        },
+        "parameterContract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "type",
+            "required",
+            "description"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "string",
+                "integer",
+                "number",
+                "boolean",
+                "array",
+                "object",
+                "uri",
+                "duration"
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "defaultValue": {
+              "type": [
+                "string",
+                "number",
+                "integer",
+                "boolean",
+                "array",
+                "object",
+                "null"
+              ]
+            },
+            "allowedValues": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "integer",
+                  "boolean"
+                ]
+              }
+            },
+            "numericConstraints": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "minimum": { "type": "number" },
+                "maximum": { "type": "number" },
+                "exclusiveMinimum": { "type": "number" },
+                "exclusiveMaximum": { "type": "number" },
+                "multipleOf": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            },
+            "stringConstraints": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "minLength": { "type": "integer", "minimum": 0 },
+                "maxLength": { "type": "integer", "minimum": 1, "maximum": 4096 },
+                "format": { "type": "string", "enum": ["uri", "email", "uuid", "date-time", "hostname"] },
+                "prefix": { "type": "string", "maxLength": 128 },
+                "suffix": { "type": "string", "maxLength": 128 },
+                "regex": { "type": "string", "minLength": 1, "maxLength": 256 }
+              }
+            },
+            "sensitive": {
+              "type": "boolean"
+            }
+          }
+        },
+        "outputContract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "type",
+            "description"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "string",
+                "integer",
+                "number",
+                "boolean",
+                "array",
+                "object",
+                "uri",
+                "duration"
+              ]
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "nullable": {
+              "type": "boolean"
+            }
+          }
+        },
+        "deprecationContract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "isDeprecated"
+          ],
+          "properties": {
+            "isDeprecated": {
+              "type": "boolean"
+            },
+            "deprecatedSinceVersion": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+            },
+            "replacementActionId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{1,31}(\\.[a-z][a-z0-9-]{1,31}){1,4}$"
+            },
+            "removalTargetVersion": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        }
+      }
+    }
+  }
+}
