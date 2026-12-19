@@ -63,13 +63,22 @@ jobs:
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Validate Dockerfile and version tag input
+      - name: Validate Dockerfile, global.json SDK alignment, and version tag input
         shell: bash
         run: |
           test -f docker/Dockerfile
           test -f docker/entrypoint.sh
           test -f docker/download-model.sh
           test -f docker/healthcheck.sh
+          test -f global.json
+          test -f manifest/automaui.manifest.json
+
+          SDK_VERSION="$(jq -r '.sdk.version' global.json)"
+          if ! grep -q "mcr.microsoft.com/dotnet/sdk:${SDK_VERSION}" docker/Dockerfile; then
+            echo "Dockerfile DOTNET_SDK_IMAGE does not match global.json sdk.version (${SDK_VERSION})." >&2
+            exit 1
+          fi
+
           VERSION_INPUT="${{ github.event.inputs.version_tag }}"
           if [[ -n "$VERSION_INPUT" && ! "$VERSION_INPUT" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
             echo "Invalid version_tag input: $VERSION_INPUT" >&2
@@ -139,46 +148,63 @@ jobs:
           IMAGE="${{ steps.meta.outputs.primary_ref }}"
           docker image inspect "$IMAGE" >/dev/null
 
-          # Verify required executables and entrypoint scripts exist
-          docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
+          # Verify required executables, shared libraries, and entrypoint scripts exist
+          docker run --rm --entrypoint /usr/bin/env "$IMAGE" bash -c '
+            set -euo pipefail
             test -x /app/scripts/entrypoint.sh
             test -x /app/scripts/download-model.sh
             test -x /app/scripts/healthcheck.sh
             test -x /app/llama/bin/llama-server
             test -x /usr/local/bin/cloudflared
             test -f /app/server/AutoMAUI.Server.dll
+            bash -n /app/scripts/entrypoint.sh
+            bash -n /app/scripts/download-model.sh
+            bash -n /app/scripts/healthcheck.sh
+            dotnet --info >/dev/null
+            cloudflared --version
+            if ldd /app/llama/bin/llama-server | grep -E "not found" | grep -v "libcuda\.so" ; then
+              echo "Missing non-CUDA shared library for llama-server." >&2
+              exit 1
+            fi
           '
 
           # Confirm no GGUF weights or .env secret files were baked into image layers
-          docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
+          docker run --rm --entrypoint /usr/bin/env "$IMAGE" bash -c '
             if find /models /app -maxdepth 3 \( -name "*.gguf" -o -name ".env" \) | grep -q .; then
               echo "Unexpected model weights or .env files embedded in image." >&2
               exit 1
             fi
           '
 
-          # Validate CPU-only API role startup without GPU
-          CONTAINER_ID="$(docker run -d --rm -e AUTOMAI_CONTAINER_ROLE=api -e AUTOMAI_SERVER_PORT=8080 "$IMAGE")"
+          # Validate CPU-only API role startup without GPU (/health/live and /health/ready)
+          CONTAINER_ID="$(docker run -d --rm -e AUTOMAI_CONTAINER_ROLE=api -e AUTOMAI_SERVER_PORT=8080 -e Database__ConnectionString="Data Source=/data/automaui.db" "$IMAGE")"
           trap 'docker stop "$CONTAINER_ID" >/dev/null 2>&1 || true' EXIT
-          for i in $(seq 1 20); do
-            if docker exec "$CONTAINER_ID" curl -fsS http://127.0.0.1:8080/health/live >/dev/null; then
-              echo "API role /health/live succeeded without GPU."
+          for i in $(seq 1 30); do
+            if docker exec "$CONTAINER_ID" curl -fsS http://127.0.0.1:8080/health/live >/dev/null \
+               && docker exec "$CONTAINER_ID" curl -fsS http://127.0.0.1:8080/health/ready >/dev/null; then
+              echo "API role /health/live and /health/ready succeeded without GPU."
               break
             fi
-            if [[ "$i" -eq 20 ]]; then
+            if [[ "$i" -eq 30 ]]; then
               docker logs "$CONTAINER_ID" || true
               echo "API role failed to become healthy." >&2
               exit 1
             fi
             sleep 1
           done
+          docker stop "$CONTAINER_ID" >/dev/null 2>&1 || true
+          trap - EXIT
 
-          # Validate inference role script syntax without requiring a GPU
-          docker run --rm --entrypoint /bin/sh "$IMAGE" -c '
-            sh -n /app/scripts/entrypoint.sh
-            sh -n /app/scripts/download-model.sh
-            sh -n /app/scripts/healthcheck.sh
-          '
+          # Validate inference role fails closed cleanly when no GPU is attached and CPU fallback is disabled
+          set +e
+          INF_OUT="$(docker run --rm -e AUTOMAI_CONTAINER_ROLE=inference -e AUTOMAI_ALLOW_CPU_FALLBACK=false "$IMAGE" 2>&1)"
+          INF_CODE=$?
+          set -e
+          if [[ "$INF_CODE" -eq 0 ]] || ! echo "$INF_OUT" | grep -q "No NVIDIA GPU detected"; then
+            echo "Unexpected inference role behavior without GPU (exit=$INF_CODE): $INF_OUT" >&2
+            exit 1
+          fi
+          echo "Inference role GPU-absence guard validated."
 
       - name: Push validated image to GHCR
         if: steps.publish_guard.outputs.should_publish == 'true'

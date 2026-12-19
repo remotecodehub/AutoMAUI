@@ -4,12 +4,18 @@
 # Never embeds GGUF model weights or credentials into image layers.
 # ==============================================================================
 
-ARG DOTNET_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:11.0-preview
+ARG DOTNET_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:11.0.101
+ARG DOTNET_ASPNET_IMAGE=mcr.microsoft.com/dotnet/aspnet:11.0.1
 ARG LLAMA_BUILD_IMAGE=nvidia/cuda:12.6.3-devel-ubuntu24.04
 ARG RUNTIME_BASE_IMAGE=nvidia/cuda:12.6.3-runtime-ubuntu24.04
 ARG ENABLE_CUDA=1
 ARG LLAMA_CPP_REF=master
 ARG CLOUDFLARED_VERSION=2025.2.1
+
+# ------------------------------------------------------------------------------
+# Stage 0: Official .NET 11 ASP.NET Core runtime image (avoids shipping SDK in final image)
+# ------------------------------------------------------------------------------
+FROM ${DOTNET_ASPNET_IMAGE} AS dotnet-runtime
 
 # ------------------------------------------------------------------------------
 # Stage 1: Build and publish AutoMAUI.Server (.NET 11)
@@ -96,8 +102,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy .NET 11 ASP.NET Core runtime from the SDK stage so the image runs both API and inference roles.
-COPY --from=server-build /usr/share/dotnet /usr/share/dotnet
+# Copy .NET 11 ASP.NET Core runtime (not the full SDK) so the image runs both API and inference roles.
+COPY --from=dotnet-runtime /usr/share/dotnet /usr/share/dotnet
 ENV DOTNET_ROOT=/usr/share/dotnet
 ENV PATH="/usr/share/dotnet:/app/llama/bin:${PATH}"
 ENV LD_LIBRARY_PATH="/app/llama/lib:${LD_LIBRARY_PATH}"
@@ -110,7 +116,8 @@ COPY docker/entrypoint.sh /app/scripts/entrypoint.sh
 COPY docker/download-model.sh /app/scripts/download-model.sh
 COPY docker/healthcheck.sh /app/scripts/healthcheck.sh
 
-RUN chmod +x /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
+RUN sed -i 's/\r$//' /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
+    && chmod +x /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
     && mkdir -p /models /data
 
 # Portable runtime defaults (override via environment variables / provider secret injection)
