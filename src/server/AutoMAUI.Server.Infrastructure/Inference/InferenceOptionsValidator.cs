@@ -85,6 +85,15 @@ internal sealed class InferenceOptionsValidator : IValidateOptions<InferenceOpti
             errors.Add("Inference:Embedded:ModelPath is required when EmbeddedLlamaSharp provider is enabled.");
         }
 
+        var backend = (embedded.Backend ?? string.Empty).Trim();
+        if (!string.Equals(backend, EmbeddedGgufOptions.CpuBackend, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(backend, EmbeddedGgufOptions.Cuda12Backend, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(backend, EmbeddedGgufOptions.VulkanBackend, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add(
+                $"Inference:Embedded:Backend '{embedded.Backend}' is not recognized. Supported values are '{EmbeddedGgufOptions.CpuBackend}', '{EmbeddedGgufOptions.Cuda12Backend}', and '{EmbeddedGgufOptions.VulkanBackend}'.");
+        }
+
         var validationResults = new List<ValidationResult>();
         var context = new ValidationContext(embedded);
         if (!Validator.TryValidateObject(embedded, context, validationResults, validateAllProperties: true))

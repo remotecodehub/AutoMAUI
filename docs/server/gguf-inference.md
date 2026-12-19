@@ -7,21 +7,31 @@ AutoMAUI treats GGUF inference as an optional capability behind Application-owne
 - **Application (`AutoMAUI.Server.Application`):** Owns `IInferenceProvider`, `IInferenceService`, `InferenceOptions`, `EmbeddedGgufOptions`, and structured JSON output validation. Contains no LLamaSharp or HTTP client dependencies.
 - **Infrastructure (`AutoMAUI.Server.Infrastructure`):** Implements:
   - `DisabledInferenceProvider` (default): reports `Unavailable` with zero I/O.
-  - `EmbeddedLlamaSharpInferenceProvider`: loads and runs local GGUF models in-process via LLamaSharp (`StatelessExecutor`, GBNF JSON-object grammar constraint, bounded concurrency, and safe async disposal).
+  - `EmbeddedLlamaSharpInferenceProvider`: loads and runs local GGUF models in-process via LLamaSharp (`StatelessExecutor`, GBNF JSON-object grammar constraint, explicit `Cpu`/`Cuda12`/`Vulkan` backend selection, single-GPU isolation via `GPUSplitMode.None`, bounded concurrency, and safe async disposal).
   - `OpenAiCompatibleHttpInferenceProvider`: connects to an external OpenAI-compatible `llama.cpp` server over HTTP (`IHttpClientFactory`).
 - **Composition (`AutoMAUI.Server.Composition`):** Binds and validates `InferenceOptions` at startup and registers the selected provider.
 - **Server (`AutoMAUI.Server`):** Exposes `GET /api/inference/status` (never loads models) and `POST /api/inference/warmup` (asynchronous, idempotent, single-flight).
 
 ## 2. NuGet Packages and Native Backends
 
-`AutoMAUI.Server.Infrastructure` references:
+`AutoMAUI.Server.Infrastructure` uses a matching `0.27.0` LLamaSharp package baseline:
 
-- `LLamaSharp` `1.1.1`
-- `LLamaSharp.Backend.Cpu` `1.1.1` (cross-platform baseline CPU backend)
+- `LLamaSharp` `0.27.0` (default)
+- `LLamaSharp.Backend.Cpu` `0.27.0` (default cross-platform CPU fallback)
+- `LLamaSharp.Backend.Cuda12` `0.27.0` (opt-in via `-p:EnableLlamaSharpCuda12=true`)
+- `LLamaSharp.Backend.Vulkan` `0.27.0` (opt-in via `-p:EnableLlamaSharpVulkan=true`)
 
-### Optional GPU acceleration
+All backend packages **must exactly match** the `LLamaSharp` core package version. Standard builds and GitHub Actions CI restore only `LLamaSharp` and `LLamaSharp.Backend.Cpu` so CI never requires GPU drivers, CUDA, or Vulkan.
 
-For local GPU offload, install a matching GPU backend package whose version **exactly matches** the `LLamaSharp` package version (for example, `LLamaSharp.Backend.Cuda12` `1.1.1`) and set `Inference:Embedded:GpuLayerCount` to a positive value. Do not mix backend versions across different LLamaSharp releases.
+> **Version note:** `LLamaSharp` `0.30.0` was evaluated and rejected because its P/Invoke `LLamaModelParams` marshaling caused `llama.cpp` to receive `vocab_only = 1` (skipping weight tensors and aborting context creation with `GGML_ASSERT(n_backends > 0)`). `LLamaSharp` `1.1.1` has no matching `LLamaSharp.Backend.Vulkan` package. `0.27.0` provides a complete, working matched set across CPU, CUDA 12, and Vulkan.
+
+### Backend requirements and fallback behavior
+
+- **`Cpu`:** Always available via `LLamaSharp.Backend.Cpu` (`NativeLibraryWithAvx` on x64 hosts).
+- **`Cuda12`:** Requires `-p:EnableLlamaSharpCuda12=true` and NVIDIA CUDA 12 runtime libraries (`cudart64_12.dll`, `cublas64_12.dll`) on the host `PATH` (for example, from CUDA Toolkit 12.x). A host that only has CUDA Toolkit 13.0 installed cannot load `LLamaSharp.Backend.Cuda12` `0.27.0`.
+- **`Vulkan`:** Requires `-p:EnableLlamaSharpVulkan=true` and a Vulkan-capable GPU driver (supports both AMD and NVIDIA GPUs).
+- **No silent fallback:** When `AllowCpuFallback` is `false` (default) and a GPU backend cannot be resolved, warm-up reports `Unavailable` with a clear diagnostic rather than silently running on CPU. When `AllowCpuFallback` is `true`, fallback to CPU is explicitly reported in the status message and logs.
+- **Single-GPU isolation:** The provider sets `SplitMode = GPUSplitMode.None`, ensuring only the GPU identified by `MainGpu` receives offloaded layers rather than splitting tensors across unrelated GPUs.
 
 ## 3. Configuration
 
@@ -37,9 +47,13 @@ Configure inference through `appsettings.json` or environment variables (never c
     "MaxResponseBytes": 65536,
     "MaxConcurrentRequests": 2,
     "Embedded": {
+      "Backend": "Cpu",
+      "AllowCpuFallback": false,
       "ModelPath": "<path-to-local-model.gguf>",
-      "ContextSize": 2048,
+      "ContextSize": 4096,
       "GpuLayerCount": 0,
+      "Threads": 6,
+      "MainGpu": 0,
       "MaxTokens": 512,
       "Temperature": 0.0,
       "TopP": 0.95,
@@ -50,36 +64,75 @@ Configure inference through `appsettings.json` or environment variables (never c
 }
 ```
 
-Equivalent PowerShell environment variables:
+Recommended local model location on Windows (outside the repository):
 
 ```powershell
-$env:Inference__Provider = "EmbeddedLlamaSharp"
-$env:Inference__Embedded__ModelPath = "<path-to-local-model.gguf>"
-$env:Inference__Embedded__ContextSize = "2048"
-$env:Inference__Embedded__GpuLayerCount = "0"
+$modelPath = Join-Path $env:LOCALAPPDATA "AutoMAUI\Models\qwen2.5-1.5b-instruct-q4_k_m.gguf"
 ```
 
 When `Inference:Provider` is `Disabled` (the default), no model path or endpoint is required. If `EmbeddedLlamaSharp` is selected and the model file does not exist, `GET /api/inference/status` remains `Stopped` and `POST /api/inference/warmup` reports `Unavailable` without crashing the server.
 
 ## 4. Running Opt-In Real GGUF Integration Tests
 
-Real-model tests in `EmbeddedGgufOptInTests` are skipped by default in local runs and GitHub Actions CI. They execute only when all prerequisites are present:
+Real-model tests in `EmbeddedGgufOptInTests` are skipped by default in local runs and GitHub Actions CI. Because LLamaSharp locks its native backend per process, run each backend in its own `dotnet test` invocation.
+
+### CPU baseline
 
 ```powershell
 $env:AUTOMAI_GGUF_TESTS_ENABLED = "true"
-$env:AUTOMAI_GGUF_MODEL_PATH = "<path-to-local-model.gguf>"
-$env:AUTOMAI_GGUF_CONTEXT_SIZE = "2048"      # optional
-$env:AUTOMAI_GGUF_GPU_LAYER_COUNT = "0"      # optional (0 = CPU)
+$env:AUTOMAI_GGUF_BACKEND = "Cpu"
+$env:AUTOMAI_GGUF_MODEL_PATH = Join-Path $env:LOCALAPPDATA "AutoMAUI\Models\qwen2.5-1.5b-instruct-q4_k_m.gguf"
+$env:AUTOMAI_GGUF_CONTEXT_SIZE = "4096"
+$env:AUTOMAI_GGUF_GPU_LAYER_COUNT = "0"
+$env:AUTOMAI_GGUF_THREADS = "6"
 
 dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj `
-  --filter "FullyQualifiedName~EmbeddedGgufOptInTests" `
-  --verbosity normal
+  --filter "Category=RealGguf-Cpu" `
+  --logger "console;verbosity=detailed"
+```
+
+### NVIDIA CUDA 12
+
+Requires CUDA 12 runtime DLLs (`cudart64_12.dll`, `cublas64_12.dll`) on the host:
+
+```powershell
+$env:AUTOMAI_GGUF_TESTS_ENABLED = "true"
+$env:AUTOMAI_GGUF_BACKEND = "Cuda12"
+$env:AUTOMAI_GGUF_MODEL_PATH = Join-Path $env:LOCALAPPDATA "AutoMAUI\Models\qwen2.5-1.5b-instruct-q4_k_m.gguf"
+$env:AUTOMAI_GGUF_CONTEXT_SIZE = "4096"
+$env:AUTOMAI_GGUF_GPU_LAYER_COUNT = "20"
+$env:AUTOMAI_GGUF_MAIN_GPU = "0"
+
+dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj `
+  -p:EnableLlamaSharpCuda12=true `
+  --filter "Category=RealGguf-Cuda12" `
+  --logger "console;verbosity=detailed"
+```
+
+### Vulkan (AMD or NVIDIA)
+
+Use `vulkaninfo --summary` to confirm the Vulkan device index (`MainGpu`). For example, on a dual-GPU system where `GPU0` is NVIDIA and `GPU1` is AMD:
+
+```powershell
+$env:AUTOMAI_GGUF_TESTS_ENABLED = "true"
+$env:AUTOMAI_GGUF_BACKEND = "Vulkan"
+$env:AUTOMAI_GGUF_MODEL_PATH = Join-Path $env:LOCALAPPDATA "AutoMAUI\Models\qwen2.5-1.5b-instruct-q4_k_m.gguf"
+$env:AUTOMAI_GGUF_CONTEXT_SIZE = "4096"
+$env:AUTOMAI_GGUF_GPU_LAYER_COUNT = "29"
+$env:AUTOMAI_GGUF_MAIN_GPU = "1"   # 0 for Vulkan0, 1 for Vulkan1
+
+dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj `
+  -p:EnableLlamaSharpVulkan=true `
+  --filter "Category=RealGguf-Vulkan" `
+  --logger "console;verbosity=detailed"
 ```
 
 To test against an external OpenAI-compatible `llama.cpp` server instead, set `Inference:Provider = "OpenAiCompatibleHttp"`, `Inference:Endpoint`, and `Inference:ModelId`.
 
-## 5. Troubleshooting
+## 5. GPU Diagnostics and Troubleshooting
 
-- **Missing native backend (`Unavailable`):** Verify `LLamaSharp.Backend.Cpu` (or a matching GPU backend) has the exact same version as `LLamaSharp` and that the runtime architecture (for example `win-x64` or `linux-x64`) is supported.
-- **Slow CPU generation:** Use a small quantized GGUF model (such as Q4_K_M 1B–3B), reduce `ContextSize` and `MaxTokens`, or offload layers with a matching GPU backend.
-- **Warm-up timeout:** Increase `Inference:WarmUpTimeoutSeconds` for larger models on slower disks.
+- **NVIDIA GPU verification:** Run `nvidia-smi --query-gpu=index,name,driver_version,memory.total,memory.used,memory.free --format=csv`.
+- **Vulkan GPU enumeration:** Run `vulkaninfo --summary` to inspect device indices (`GPU0`, `GPU1`, ...) and Vulkan API versions.
+- **CUDA 12 missing runtime DLLs:** `LLamaSharp.Backend.Cuda12` `0.27.0` links `cudart64_12.dll` and `cublas64_12.dll`. If only CUDA 13.0 is installed, either install the CUDA 12.x runtime or use the `Vulkan` backend (`MainGpu=0`) for NVIDIA acceleration.
+- **Stale native binaries after switching backends:** Delete `bin/Debug/net11.0/runtimes/` before rebuilding with a different `-p:EnableLlamaSharp*` property.
+- **Verbose native logs:** Set `AUTOMAI_GGUF_VERBOSE=true` to stream raw `llama.cpp` diagnostics to standard error during local troubleshooting.

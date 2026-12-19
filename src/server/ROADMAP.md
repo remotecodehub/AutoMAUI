@@ -58,6 +58,11 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [x] Bound model input/output, concurrency, execution time, and cancellation.
 - [x] Add opt-in integration tests against a locally configured GGUF server; do not download models during ordinary builds/tests.
 
+**Local real-model validation notes (Stage 05 extension):**
+- **CPU baseline (`LLamaSharp` `0.27.0` + `LLamaSharp.Backend.Cpu` `0.27.0`):** Validated locally with Qwen2.5-1.5B-Instruct Q4_K_M (0/29 GPU layers, 6 threads, context 4096).
+- **Vulkan (`LLamaSharp.Backend.Vulkan` `0.27.0`):** Validated locally with isolated single-GPU offloading (`GPUSplitMode.None`) on both AMD Radeon RX 550 (`Vulkan1`, 10/29, 20/29, and 29/29 layers) and NVIDIA GeForce RTX 3060 Laptop GPU (`Vulkan0`, 29/29 layers).
+- **CUDA 12 (`LLamaSharp.Backend.Cuda12` `0.27.0`):** Opt-in backend support implemented with explicit no-silent-fallback enforcement; blocked on the local validation host because `ggml-cuda.dll` requires CUDA 12 runtime DLLs (`cudart64_12.dll`, `cublas64_12.dll`) while the host has CUDA Toolkit 13.0 installed.
+
 **Scope boundary:** The server does not require a GPU, a live Colab session, or a downloaded model for normal startup, build, or unit tests.
 
 ## Stage 06 — Optional Google Colab inference environment and warm-up

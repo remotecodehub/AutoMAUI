@@ -1,9 +1,12 @@
+using System.Collections.Concurrent;
 using System.Text;
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Inference;
 using AutoMAUI.Server.Application.Inference.Ports;
 using LLama;
+using LLama.Abstractions;
 using LLama.Common;
+using LLama.Native;
 using LLama.Sampling;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,7 +14,7 @@ using Microsoft.Extensions.Options;
 namespace AutoMAUI.Server.Infrastructure.Inference;
 
 /// <summary>
-/// Embedded in-process GGUF inference provider powered by LLamaSharp without requiring an external inference server.
+/// Embedded in-process GGUF inference provider powered by LLamaSharp with explicit CPU, CUDA 12, and Vulkan backend selection.
 /// </summary>
 internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, IAsyncDisposable, IDisposable
 {
@@ -39,6 +42,26 @@ internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, 
         number ::= ("-"? ([0-9] | [1-9] [0-9]{0,15})) ("." [0-9]+)? ([eE] [-+]? [0-9] [1-9]{0,15})? ws
         ws ::= | " " | "\n" [ \t]{0,20}
         """;
+
+    /// <summary>
+    /// Process-wide lock synchronizing one-time <see cref="NativeLibraryConfig"/> configuration and backend verification.
+    /// </summary>
+    private static readonly Lock NativeConfigLock = new();
+
+    /// <summary>
+    /// Tracks the backend name locked into LLamaSharp's process-global native library loader, if already initialized.
+    /// </summary>
+    private static string? s_configuredNativeBackend;
+
+    /// <summary>
+    /// Tracks the resolved LLamaSharp native library type name selected for this process.
+    /// </summary>
+    private static string? s_resolvedNativeLibraryType;
+
+    /// <summary>
+    /// Captures bounded native llama.cpp backend/offload diagnostic lines emitted during model initialization.
+    /// </summary>
+    private static readonly ConcurrentQueue<string> s_nativeDiagnostics = new();
 
     /// <summary>
     /// Configured inference options including embedded GGUF model parameters.
@@ -142,6 +165,26 @@ internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, 
         SupportsStatusCheck: true);
 
     /// <summary>
+    /// Gets the resolved native LLamaSharp backend type name after warm-up (for diagnostics and tests).
+    /// </summary>
+    internal string? ResolvedNativeBackendType { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether warm-up fell back to CPU when a GPU backend was requested.
+    /// </summary>
+    internal bool UsedCpuFallback { get; private set; }
+
+    /// <summary>
+    /// Gets the ggml backend device names enumerated by the loaded native library (for diagnostics and tests).
+    /// </summary>
+    internal IReadOnlyList<string> AvailableDevices { get; private set; } = [];
+
+    /// <summary>
+    /// Gets the captured native llama.cpp backend/offload diagnostic lines from the most recent initialization.
+    /// </summary>
+    internal static IReadOnlyList<string> NativeDiagnostics => s_nativeDiagnostics.ToArray();
+
+    /// <summary>
     /// Returns the cached lifecycle status without loading the GGUF model.
     /// </summary>
     /// <param name="cancellationToken">A token that cancels the status query.</param>
@@ -153,7 +196,7 @@ internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, 
     }
 
     /// <summary>
-    /// Loads the configured local GGUF model lazily and idempotently, transitioning lifecycle state safely.
+    /// Configures the selected native backend and loads the configured local GGUF model lazily and idempotently.
     /// </summary>
     /// <param name="cancellationToken">A token that cancels model loading.</param>
     /// <returns>The resulting <see cref="InferenceProviderStatus"/>.</returns>
@@ -188,27 +231,60 @@ internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, 
                     "Configured GGUF model file was not found at the specified path.");
             }
 
-            Transition(InferenceProviderState.Starting, "Preparing embedded LLamaSharp runtime.");
+            Transition(InferenceProviderState.Starting, $"Preparing embedded LLamaSharp runtime ({embedded.Backend}).");
+
+            var (backendReady, resolvedTypeName, usedFallback, backendError) = ConfigureNativeBackend(embedded);
+            ResolvedNativeBackendType = resolvedTypeName;
+            UsedCpuFallback = usedFallback;
+
+            if (!backendReady)
+            {
+                _logger.LogWarning("Requested LLamaSharp backend '{Backend}' is unavailable: {Reason}", embedded.Backend, backendError);
+                return Transition(
+                    InferenceProviderState.Unavailable,
+                    backendError ?? $"Requested native backend '{embedded.Backend}' is unavailable.");
+            }
+
             Transition(InferenceProviderState.LoadingModel, "Loading local GGUF model into memory.");
+
+            NativeLogConfig.llama_log_set(CaptureNativeLog);
+
+            var effectiveGpuLayers = string.Equals(embedded.Backend, EmbeddedGgufOptions.CpuBackend, StringComparison.OrdinalIgnoreCase) || usedFallback
+                ? 0
+                : embedded.GpuLayerCount;
 
             var modelParams = new ModelParams(modelPath)
             {
                 ContextSize = embedded.ContextSize,
-                GpuLayerCount = embedded.GpuLayerCount
+                GpuLayerCount = effectiveGpuLayers,
+                Threads = embedded.Threads,
+                MainGpu = embedded.MainGpu ?? 0,
+                SplitMode = GPUSplitMode.None
             };
 
             var loadedWeights = await LLamaWeights.LoadFromFileAsync(modelParams, cancellationToken);
 
             _weights = loadedWeights;
             _modelParams = modelParams;
+            AvailableDevices = EnumerateAvailableDevices();
+
+            var readyMessage = usedFallback
+                ? $"Embedded GGUF model loaded on CPU fallback (requested '{embedded.Backend}' backend unavailable)."
+                : $"Embedded GGUF model is loaded and ready on '{embedded.Backend}' ({resolvedTypeName}).";
 
             _logger.LogInformation(
-                "Loaded embedded GGUF model '{ModelName}' (context={ContextSize}, gpuLayers={GpuLayerCount}).",
+                "Loaded embedded GGUF model '{ModelName}' (backend={Backend}, native={NativeType}, devices=[{Devices}], context={ContextSize}, gpuLayers={GpuLayerCount}, mainGpu={MainGpu}, threads={Threads}, fallback={UsedFallback}).",
                 ResolveModelDisplayName(),
+                embedded.Backend,
+                resolvedTypeName,
+                string.Join(", ", AvailableDevices),
                 embedded.ContextSize,
-                embedded.GpuLayerCount);
+                effectiveGpuLayers,
+                modelParams.MainGpu,
+                modelParams.Threads,
+                usedFallback);
 
-            return Transition(InferenceProviderState.Ready, "Embedded GGUF model is loaded and ready.");
+            return Transition(InferenceProviderState.Ready, readyMessage);
         }
         catch (OperationCanceledException)
         {
@@ -412,6 +488,152 @@ internal sealed class EmbeddedLlamaSharpInferenceProvider : IInferenceProvider, 
     public void Dispose()
     {
         DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Configures LLamaSharp's native library loader explicitly for the requested backend and verifies the resolved library via <c>DryRun</c>.
+    /// </summary>
+    /// <param name="embedded">The embedded GGUF configuration options.</param>
+    /// <returns>A tuple describing readiness, resolved native library type name, whether CPU fallback occurred, and any safe error.</returns>
+    private static (bool IsReady, string? ResolvedTypeName, bool UsedFallback, string? ErrorMessage) ConfigureNativeBackend(
+        EmbeddedGgufOptions embedded)
+    {
+        var requested = (embedded.Backend ?? EmbeddedGgufOptions.CpuBackend).Trim();
+
+        lock (NativeConfigLock)
+        {
+            if (s_configuredNativeBackend is not null)
+            {
+                if (!string.Equals(s_configuredNativeBackend, requested, StringComparison.OrdinalIgnoreCase))
+                {
+                    return (
+                        false,
+                        s_resolvedNativeLibraryType,
+                        false,
+                        $"Native backend '{s_configuredNativeBackend}' is already loaded in this process; cannot switch to '{requested}' without restarting the process.");
+                }
+
+                return EvaluateResolvedLibrary(requested, s_resolvedNativeLibraryType, embedded.AllowCpuFallback);
+            }
+
+            var isCuda = string.Equals(requested, EmbeddedGgufOptions.Cuda12Backend, StringComparison.OrdinalIgnoreCase);
+            var isVulkan = string.Equals(requested, EmbeddedGgufOptions.VulkanBackend, StringComparison.OrdinalIgnoreCase);
+
+            NativeLibraryConfig.LLama
+                .WithCuda(isCuda)
+                .WithVulkan(isVulkan)
+                .WithAutoFallback(!isCuda && !isVulkan || embedded.AllowCpuFallback)
+                .WithLogCallback(CaptureNativeLog);
+
+            INativeLibrary? selected = null;
+            var dryRunOk = NativeLibraryConfig.LLama.DryRun(out selected);
+            var resolvedTypeName = selected?.GetType().Name;
+
+            if (!dryRunOk || selected is null)
+            {
+                return (
+                    false,
+                    resolvedTypeName,
+                    false,
+                    $"Requested native LLamaSharp backend '{requested}' is unavailable on this host.");
+            }
+
+            s_configuredNativeBackend = requested;
+            s_resolvedNativeLibraryType = resolvedTypeName;
+
+            return EvaluateResolvedLibrary(requested, resolvedTypeName, embedded.AllowCpuFallback);
+        }
+    }
+
+    /// <summary>
+    /// Verifies that the native library selected by LLamaSharp matches the requested backend or explicitly reports CPU fallback.
+    /// </summary>
+    /// <param name="requested">The requested backend name.</param>
+    /// <param name="resolvedTypeName">The selected <see cref="INativeLibrary"/> implementation type name.</param>
+    /// <param name="allowCpuFallback">Whether CPU fallback is permitted.</param>
+    /// <returns>The evaluated readiness tuple.</returns>
+    private static (bool IsReady, string? ResolvedTypeName, bool UsedFallback, string? ErrorMessage) EvaluateResolvedLibrary(
+        string requested,
+        string? resolvedTypeName,
+        bool allowCpuFallback)
+    {
+        var isCudaRequested = string.Equals(requested, EmbeddedGgufOptions.Cuda12Backend, StringComparison.OrdinalIgnoreCase);
+        var isVulkanRequested = string.Equals(requested, EmbeddedGgufOptions.VulkanBackend, StringComparison.OrdinalIgnoreCase);
+        var resolvedIsCuda = resolvedTypeName?.Contains("Cuda", StringComparison.OrdinalIgnoreCase) == true;
+        var resolvedIsVulkan = resolvedTypeName?.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) == true;
+
+        if (isCudaRequested && !resolvedIsCuda)
+        {
+            return allowCpuFallback
+                ? (true, resolvedTypeName, true, null)
+                : (false, resolvedTypeName, false, "CUDA 12 backend was requested, but LLamaSharp could not resolve a CUDA native library.");
+        }
+
+        if (isVulkanRequested && !resolvedIsVulkan)
+        {
+            return allowCpuFallback
+                ? (true, resolvedTypeName, true, null)
+                : (false, resolvedTypeName, false, "Vulkan backend was requested, but LLamaSharp could not resolve a Vulkan native library.");
+        }
+
+        return (true, resolvedTypeName, false, null);
+    }
+
+    /// <summary>
+    /// Enumerates ggml backend device diagnostics reported by the loaded native library.
+    /// </summary>
+    /// <returns>The list of captured device diagnostic entries.</returns>
+    private static IReadOnlyList<string> EnumerateAvailableDevices()
+    {
+        var count = (int)NativeApi.ggml_backend_dev_count();
+        var devices = s_nativeDiagnostics
+            .Where(line =>
+                line.Contains("ggml_cuda_init", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("ggml_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("Device ", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("offloaded", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        devices.Insert(0, $"ggml_backend_dev_count={count}");
+        return devices;
+    }
+
+    /// <summary>
+    /// Captures bounded native llama.cpp backend/offload diagnostic lines without storing prompt content.
+    /// </summary>
+    /// <param name="level">The native log level.</param>
+    /// <param name="message">The native log message.</param>
+    private static void CaptureNativeLog(LLamaLogLevel level, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        var trimmed = message.Trim();
+        if (string.Equals(Environment.GetEnvironmentVariable("AUTOMAI_GGUF_VERBOSE"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine($"[llama.cpp/{level}] {trimmed}");
+        }
+
+        if (level is LLamaLogLevel.Error or LLamaLogLevel.Warning ||
+            trimmed.Contains("offload", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("CUDA", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("Vulkan", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("ggml_", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("device", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("backend", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("layer", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("MiB", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Contains("buffer size", StringComparison.OrdinalIgnoreCase))
+        {
+            s_nativeDiagnostics.Enqueue(trimmed);
+            while (s_nativeDiagnostics.Count > 200)
+            {
+                s_nativeDiagnostics.TryDequeue(out _);
+            }
+        }
     }
 
     /// <summary>

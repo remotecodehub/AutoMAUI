@@ -2,8 +2,10 @@
 
   <ItemGroup>
     <PackageReference Include="Elsa.Workflows.Core" Version="3.11.3" />
-    <PackageReference Include="LLamaSharp" Version="1.1.1" />
-    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="1.1.1" />
+    <PackageReference Include="LLamaSharp" Version="0.27.0" />
+    <PackageReference Include="LLamaSharp.Backend.Cpu" Version="0.27.0" />
+    <PackageReference Include="LLamaSharp.Backend.Cuda12" Version="0.27.0" Condition="'$(EnableLlamaSharpCuda12)' == 'true'" />
+    <PackageReference Include="LLamaSharp.Backend.Vulkan" Version="0.27.0" Condition="'$(EnableLlamaSharpVulkan)' == 'true'" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.1" />
   </ItemGroup>
