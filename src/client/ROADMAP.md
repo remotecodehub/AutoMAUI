@@ -31,14 +31,14 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 
 **Goal:** Prepare inference in the background when the application starts, without delaying the user.
 
-- [ ] Add typed client operations for requesting inference warm-up and reading inference status, matching the server contract.
-- [ ] Trigger one best-effort warm-up request during application startup after configuration/API services are available.
-- [ ] Ensure startup and first render do not await model loading; navigation and non-AI features remain usable.
-- [ ] Represent lifecycle states (`Stopped`, `Starting`, `LoadingModel`, `Ready`, `Unavailable`, `Failed`, or server-equivalent).
-- [ ] Show a useful preparing/unavailable message when an AI feature is opened before inference is ready.
-- [ ] Provide a user-initiated retry where appropriate; avoid aggressive polling.
-- [ ] Ensure duplicate startup/resume events do not create concurrent duplicate client operations.
-- [ ] Explain that a terminated personal Colab runtime cannot be awakened by the app; it must be reconnected through its supported interactive flow.
+- [x] Add typed client operations for requesting inference warm-up and reading inference status, matching the server contract.
+- [x] Trigger one best-effort warm-up request during application startup after configuration/API services are available.
+- [x] Ensure startup and first render do not await model loading; navigation and non-AI features remain usable.
+- [x] Represent lifecycle states (`Stopped`, `Starting`, `LoadingModel`, `Ready`, `Unavailable`, `Failed`, or server-equivalent).
+- [x] Show a useful preparing/unavailable message when an AI feature is opened before inference is ready.
+- [x] Provide a user-initiated retry where appropriate; avoid aggressive polling.
+- [x] Ensure duplicate startup/resume events do not create concurrent duplicate client operations.
+- [x] Explain that a terminated personal Colab runtime cannot be awakened by the app; it must be reconnected through its supported interactive flow.
 
 **Scope boundary:** Warm-up is preparation, not keep-alive. No heartbeat, periodic ping, timer, or repeated request intended to prevent Colab suspension. The client must not contain Colab-specific URLs, credentials, notebook automation, or provider logic.
 

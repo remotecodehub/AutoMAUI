@@ -45,4 +45,9 @@ builder.Services.AddAutoMauiClientShared(
         apiOptions.HealthCheckTimeoutSeconds = healthCheckTimeoutSeconds;
     });
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+
+// Trigger one best-effort, non-blocking inference warm-up on startup without delaying first render.
+host.Services.GetRequiredService<IInferenceReadinessService>().StartBackgroundWarmUp();
+
+await host.RunAsync();

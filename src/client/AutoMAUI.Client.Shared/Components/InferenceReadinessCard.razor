@@ -1,0 +1,241 @@
+@implements IDisposable
+@inject IInferenceReadinessService ReadinessService
+
+<MudCard Outlined="true" data-testid="inference-readiness-card">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                <MudIcon Icon="@GetStateIcon(Snapshot.State)"
+                         Color="@GetStateColor(Snapshot.State)"
+                         aria-hidden="true" />
+                <MudText Typo="Typo.h6">Inference Readiness</MudText>
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Variant="Variant.Filled"
+                         Color="@GetStateColor(Snapshot.State)"
+                         data-testid="inference-state-chip">
+                    @GetStateLabel(Snapshot.State)
+                </MudChip>
+            </MudStack>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                <MudButton Variant="Variant.Text"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Sync"
+                           Disabled="@Snapshot.IsOperationInProgress"
+                           data-testid="inference-refresh-button"
+                           OnClick="RefreshStatusAsync">
+                    Refresh status
+                </MudButton>
+
+                @if (CanRequestWarmUp)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Bolt"
+                               Disabled="@Snapshot.IsOperationInProgress"
+                               data-testid="inference-retry-button"
+                               OnClick="RequestWarmUpAsync">
+                        @(Snapshot.State == InferenceProviderState.Stopped ? "Prepare inference" : "Retry warm-up")
+                    </MudButton>
+                }
+            </MudStack>
+        </CardHeaderActions>
+    </MudCardHeader>
+
+    @if (ShowProgress)
+    {
+        <MudProgressLinear Color="Color.Primary"
+                           Indeterminate="true"
+                           Size="Size.Small"
+                           data-testid="inference-progress" />
+    }
+
+    <MudCardContent>
+        <MudStack Spacing="3">
+            @if (Snapshot.State is InferenceProviderState.Unavailable or InferenceProviderState.Failed)
+            {
+                <MudAlert Severity="@(Snapshot.State == InferenceProviderState.Failed ? Severity.Error : Severity.Warning)"
+                          Variant="Variant.Outlined"
+                          Dense="false"
+                          role="alert"
+                          data-testid="inference-alert">
+                    <MudText Typo="Typo.body2" data-testid="inference-status-message">
+                        @Snapshot.StatusMessage
+                    </MudText>
+                </MudAlert>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary" data-testid="inference-status-message">
+                    @Snapshot.StatusMessage
+                </MudText>
+            }
+
+            @if (Snapshot.HasServerResponse)
+            {
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Provider</MudText>
+                        <MudText Typo="Typo.body2" data-testid="inference-provider-name">
+                            @(string.IsNullOrWhiteSpace(Snapshot.ProviderName) ? "Not reported" : Snapshot.ProviderName)
+                        </MudText>
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Model</MudText>
+                        <MudText Typo="Typo.body2" data-testid="inference-model-id">
+                            @(string.IsNullOrWhiteSpace(Snapshot.ModelId) ? "Not configured" : Snapshot.ModelId)
+                        </MudText>
+                    </MudItem>
+                    <MudItem xs="12" sm="4">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Last transition</MudText>
+                        <MudText Typo="Typo.body2">
+                            @FormatTimestamp(Snapshot.LastTransitionAtUtc)
+                        </MudText>
+                    </MudItem>
+                </MudGrid>
+
+                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                    @if (Snapshot.SupportsStructuredJson)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
+                            Structured JSON
+                        </MudChip>
+                    }
+                    @if (Snapshot.SupportsWarmUp)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
+                            Warm-up supported
+                        </MudChip>
+                    }
+                    @if (Snapshot.SupportsStatusCheck)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
+                            Status reporting
+                        </MudChip>
+                    }
+                </MudStack>
+            }
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    /// <summary>
+    /// Cancellation source tied to this component's lifetime for user-triggered actions.
+    /// </summary>
+    private readonly CancellationTokenSource _componentLifetimeCts = new();
+
+    /// <summary>
+    /// Gets the latest inference readiness snapshot.
+    /// </summary>
+    private InferenceReadinessSnapshot Snapshot => ReadinessService.CurrentSnapshot;
+
+    /// <summary>
+    /// Gets a value indicating whether an indeterminate progress bar should be rendered.
+    /// </summary>
+    private bool ShowProgress =>
+        Snapshot.IsOperationInProgress ||
+        Snapshot.State is InferenceProviderState.Starting or InferenceProviderState.LoadingModel;
+
+    /// <summary>
+    /// Gets a value indicating whether the user-initiated warm-up or retry button should be displayed.
+    /// </summary>
+    private bool CanRequestWarmUp =>
+        Snapshot.State is InferenceProviderState.Stopped or InferenceProviderState.Unavailable or InferenceProviderState.Failed;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        ReadinessService.Changed += HandleReadinessChanged;
+    }
+
+    /// <summary>
+    /// Requests an on-demand status refresh from <c>GET /api/inference/status</c>.
+    /// </summary>
+    /// <returns>A task representing the asynchronous refresh operation.</returns>
+    private Task RefreshStatusAsync() =>
+        _componentLifetimeCts.IsCancellationRequested
+            ? Task.CompletedTask
+            : ReadinessService.RefreshStatusAsync(_componentLifetimeCts.Token);
+
+    /// <summary>
+    /// Requests a user-initiated warm-up or retry via <c>POST /api/inference/warmup?wait=false</c>.
+    /// </summary>
+    /// <returns>A task representing the asynchronous warm-up request.</returns>
+    private Task RequestWarmUpAsync() =>
+        _componentLifetimeCts.IsCancellationRequested
+            ? Task.CompletedTask
+            : ReadinessService.RequestWarmUpAsync(_componentLifetimeCts.Token);
+
+    /// <summary>
+    /// Re-renders the card whenever <see cref="IInferenceReadinessService.Changed"/> fires.
+    /// </summary>
+    private void HandleReadinessChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Maps an <see cref="InferenceProviderState"/> to a clear en-US badge label.
+    /// </summary>
+    /// <param name="state">The provider lifecycle state.</param>
+    /// <returns>A human-readable badge label.</returns>
+    private static string GetStateLabel(InferenceProviderState state) => state switch
+    {
+        InferenceProviderState.Stopped => "Stopped",
+        InferenceProviderState.Starting => "Starting",
+        InferenceProviderState.LoadingModel => "Loading model",
+        InferenceProviderState.Ready => "Ready",
+        InferenceProviderState.Unavailable => "Unavailable",
+        InferenceProviderState.Failed => "Failed",
+        _ => "Unknown"
+    };
+
+    /// <summary>
+    /// Maps an <see cref="InferenceProviderState"/> to a MudBlazor semantic color.
+    /// </summary>
+    /// <param name="state">The provider lifecycle state.</param>
+    /// <returns>The semantic <see cref="Color"/>.</returns>
+    private static Color GetStateColor(InferenceProviderState state) => state switch
+    {
+        InferenceProviderState.Ready => Color.Success,
+        InferenceProviderState.Starting or InferenceProviderState.LoadingModel => Color.Info,
+        InferenceProviderState.Unavailable => Color.Warning,
+        InferenceProviderState.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <summary>
+    /// Maps an <see cref="InferenceProviderState"/> to a Material icon string.
+    /// </summary>
+    /// <param name="state">The provider lifecycle state.</param>
+    /// <returns>The Material icon string.</returns>
+    private static string GetStateIcon(InferenceProviderState state) => state switch
+    {
+        InferenceProviderState.Ready => Icons.Material.Filled.AutoAwesome,
+        InferenceProviderState.Starting => Icons.Material.Filled.HourglassTop,
+        InferenceProviderState.LoadingModel => Icons.Material.Filled.Downloading,
+        InferenceProviderState.Unavailable => Icons.Material.Filled.CloudOff,
+        InferenceProviderState.Failed => Icons.Material.Filled.ErrorOutline,
+        _ => Icons.Material.Filled.PauseCircleOutline
+    };
+
+    /// <summary>
+    /// Formats a UTC timestamp for display, or returns <c>—</c> when unavailable.
+    /// </summary>
+    /// <param name="timestamp">The optional UTC timestamp.</param>
+    /// <returns>A formatted timestamp string.</returns>
+    private static string FormatTimestamp(DateTimeOffset? timestamp) =>
+        timestamp.HasValue
+            ? timestamp.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+            : "—";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        ReadinessService.Changed -= HandleReadinessChanged;
+        _componentLifetimeCts.Cancel();
+        _componentLifetimeCts.Dispose();
+    }
+}

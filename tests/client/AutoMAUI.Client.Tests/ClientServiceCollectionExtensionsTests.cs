@@ -30,9 +30,12 @@ public sealed class ClientServiceCollectionExtensionsTests
         var navigationCatalog = provider.GetRequiredService<INavigationCatalog>();
         var themeState = scope.ServiceProvider.GetRequiredService<IThemeStateService>();
         var healthClient = scope.ServiceProvider.GetRequiredService<IServerHealthApiClient>();
+        var inferenceClient = scope.ServiceProvider.GetRequiredService<IInferenceApiClient>();
         var workflowsClient = scope.ServiceProvider.GetRequiredService<IWorkflowsApiClient>();
         var executionsClient = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionsApiClient>();
         var connectivityService = scope.ServiceProvider.GetRequiredService<IServerConnectivityService>();
+        var inferenceReadiness1 = provider.GetRequiredService<IInferenceReadinessService>();
+        var inferenceReadiness2 = scope.ServiceProvider.GetRequiredService<IInferenceReadinessService>();
 
         Assert.Equal("AutoMAUI", options.ApplicationName);
         Assert.Equal("Client", options.HostName);
@@ -41,9 +44,11 @@ public sealed class ClientServiceCollectionExtensionsTests
         Assert.NotEmpty(navigationCatalog.PrimaryItems);
         Assert.False(themeState.IsDarkMode);
         Assert.NotNull(healthClient);
+        Assert.NotNull(inferenceClient);
         Assert.NotNull(workflowsClient);
         Assert.NotNull(executionsClient);
         Assert.NotNull(connectivityService);
+        Assert.Same(inferenceReadiness1, inferenceReadiness2);
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(ISnackbar));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IDialogService));
     }

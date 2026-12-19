@@ -170,6 +170,10 @@ else if (Snapshot.State == ServerConnectivityState.Unknown)
     </MudPaper>
 }
 
+<div class="mt-6">
+    <InferenceReadinessCard />
+</div>
+
 @code {
     /// <summary>
     /// Cancellation source tied to this page's lifetime so navigating away cancels in-flight probes.

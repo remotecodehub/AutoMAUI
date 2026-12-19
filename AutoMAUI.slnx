@@ -1,11 +1,23 @@
 <Solution>
+  <Folder Name="/Itens de Solução/">
+    <File Path=".mcp.json" />
+    <File Path="AGENTS.md" />
+    <File Path="dotnet-tools.json" />
+    <File Path="global.json" />
+    <File Path="LICENSE.md" />
+    <File Path="README.md" />
+  </Folder>
   <Folder Name="/src/" />
   <Folder Name="/src/client/">
+    <File Path="src/client/AGENTS.md" />
+    <File Path="src/client/ROADMAP.md" />
     <Project Path="src/client/AutoMAUI.Client.Shared/AutoMAUI.Client.Shared.csproj" />
     <Project Path="src/client/AutoMAUI.Client.Web/AutoMAUI.Client.Web.csproj" />
     <Project Path="src/client/AutoMAUI.Client/AutoMAUI.Client.csproj" />
   </Folder>
   <Folder Name="/src/server/">
+    <File Path="src/server/AGENTS.md" />
+    <File Path="src/server/ROADMAP.md" />
     <Project Path="src/server/AutoMAUI.Server.Application/AutoMAUI.Server.Application.csproj" />
     <Project Path="src/server/AutoMAUI.Server.Composition/AutoMAUI.Server.Composition.csproj" />
     <Project Path="src/server/AutoMAUI.Server.Domain/AutoMAUI.Server.Domain.csproj" />

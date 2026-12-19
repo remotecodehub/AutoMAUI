@@ -39,8 +39,13 @@ public static class ClientServiceCollectionExtensions
         services.AddScoped<IThemeStateService>(sp =>
             new ThemeStateService(sp.GetRequiredService<ClientAppOptions>().DefaultDarkMode));
         services.AddScoped<IServerConnectivityService, ServerConnectivityService>();
+        services.AddSingleton<IInferenceReadinessService>(sp =>
+            new InferenceReadinessService(
+                sp.GetRequiredService<IInferenceApiClient>,
+                sp.GetRequiredService<ServerApiOptions>()));
 
         services.AddHttpClient<IServerHealthApiClient, ServerHealthApiClient>(ConfigureServerHttpClient);
+        services.AddHttpClient<IInferenceApiClient, InferenceApiClient>(ConfigureServerHttpClient);
         services.AddHttpClient<IWorkflowsApiClient, WorkflowsApiClient>(ConfigureServerHttpClient);
         services.AddHttpClient<IWorkflowExecutionsApiClient, WorkflowExecutionsApiClient>(ConfigureServerHttpClient);
 

@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject ClientAppOptions AppOptions
 @inject IThemeStateService ThemeState
+@inject IInferenceReadinessService InferenceReadiness
 
 <MudThemeProvider @ref="_themeProvider"
                   Theme="_theme"
@@ -26,6 +27,17 @@
         </MudStack>
 
         <MudSpacer />
+
+        <MudChip T="string"
+                 Size="Size.Small"
+                 Variant="Variant.Text"
+                 Color="@GetInferenceChipColor(InferenceReadiness.CurrentSnapshot.State)"
+                 Icon="@GetInferenceChipIcon(InferenceReadiness.CurrentSnapshot.State)"
+                 Href="/server-status"
+                 Class="d-none d-md-inline-flex mr-2"
+                 data-testid="appbar-inference-chip">
+            AI: @GetInferenceChipLabel(InferenceReadiness.CurrentSnapshot.State)
+        </MudChip>
 
         <MudChip T="string"
                  Size="Size.Small"
@@ -108,6 +120,7 @@
     protected override void OnInitialized()
     {
         ThemeState.Changed += HandleThemeStateChanged;
+        InferenceReadiness.Changed += HandleInferenceStateChanged;
     }
 
     /// <inheritdoc />
@@ -165,9 +178,58 @@
     /// </summary>
     private void HandleThemeStateChanged() => _ = InvokeAsync(StateHasChanged);
 
+    /// <summary>
+    /// Triggers a re-render when <see cref="IInferenceReadinessService.Changed"/> fires.
+    /// </summary>
+    private void HandleInferenceStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Maps an <see cref="InferenceProviderState"/> to a compact app bar label.
+    /// </summary>
+    /// <param name="state">The inference provider state.</param>
+    /// <returns>A short status label.</returns>
+    private static string GetInferenceChipLabel(InferenceProviderState state) => state switch
+    {
+        InferenceProviderState.Ready => "Ready",
+        InferenceProviderState.Starting => "Starting",
+        InferenceProviderState.LoadingModel => "Loading",
+        InferenceProviderState.Unavailable => "Unavailable",
+        InferenceProviderState.Failed => "Failed",
+        _ => "Stopped"
+    };
+
+    /// <summary>
+    /// Maps an <see cref="InferenceProviderState"/> to a MudBlazor color for the app bar badge.
+    /// </summary>
+    /// <param name="state">The inference provider state.</param>
+    /// <returns>The semantic <see cref="Color"/>.</returns>
+    private static Color GetInferenceChipColor(InferenceProviderState state) => state switch
+    {
+        InferenceProviderState.Ready => Color.Success,
+        InferenceProviderState.Starting or InferenceProviderState.LoadingModel => Color.Info,
+        InferenceProviderState.Unavailable => Color.Warning,
+        InferenceProviderState.Failed => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <summary>
+    /// Maps an <see cref="InferenceProviderState"/> to an icon for the app bar badge.
+    /// </summary>
+    /// <param name="state">The inference provider state.</param>
+    /// <returns>The Material icon string.</returns>
+    private static string GetInferenceChipIcon(InferenceProviderState state) => state switch
+    {
+        InferenceProviderState.Ready => Icons.Material.Filled.AutoAwesome,
+        InferenceProviderState.Starting or InferenceProviderState.LoadingModel => Icons.Material.Filled.Sync,
+        InferenceProviderState.Unavailable => Icons.Material.Filled.CloudOff,
+        InferenceProviderState.Failed => Icons.Material.Filled.ErrorOutline,
+        _ => Icons.Material.Filled.PauseCircleOutline
+    };
+
     /// <inheritdoc />
     public void Dispose()
     {
         ThemeState.Changed -= HandleThemeStateChanged;
+        InferenceReadiness.Changed -= HandleInferenceStateChanged;
     }
 }

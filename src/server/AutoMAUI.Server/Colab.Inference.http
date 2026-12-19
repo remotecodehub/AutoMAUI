@@ -1,4 +1,4 @@
-@ColabEndpoint = https://pray-san-individually-ways.trycloudflare.com
+@ColabEndpoint = https://breed-scored-licence-earliest.trycloudflare.com
 @ColabModel = qwen2.5-1.5b-instruct-q4_k_m.gguf
 @ColabApiKey = {{COLAB_API_KEY}}
 
