@@ -50,13 +50,13 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Goal:** Add an inference boundary that can use local or remote GGUF-serving infrastructure.
 
-- [ ] Define Application-owned inference ports for model/provider status, warm-up, and structured generation.
-- [ ] Implement a fake provider for deterministic unit tests.
-- [ ] Add a minimal HTTP adapter for an OpenAI-compatible `llama.cpp` server, or retain the existing local LLamaSharp adapter where already implemented.
-- [ ] Keep provider-specific configuration and transport details in Infrastructure.
-- [ ] Support lazy model initialization and explicit lifecycle states such as `Stopped`, `Starting`, `LoadingModel`, `Ready`, `Unavailable`, and `Failed`.
-- [ ] Bound model input/output, concurrency, execution time, and cancellation.
-- [ ] Add opt-in integration tests against a locally configured GGUF server; do not download models during ordinary builds/tests.
+- [x] Define Application-owned inference ports for model/provider status, warm-up, and structured generation.
+- [x] Implement a fake provider for deterministic unit tests.
+- [x] Add a minimal HTTP adapter for an OpenAI-compatible `llama.cpp` server, or retain the existing local LLamaSharp adapter where already implemented.
+- [x] Keep provider-specific configuration and transport details in Infrastructure.
+- [x] Support lazy model initialization and explicit lifecycle states such as `Stopped`, `Starting`, `LoadingModel`, `Ready`, `Unavailable`, and `Failed`.
+- [x] Bound model input/output, concurrency, execution time, and cancellation.
+- [x] Add opt-in integration tests against a locally configured GGUF server; do not download models during ordinary builds/tests.
 
 **Scope boundary:** The server does not require a GPU, a live Colab session, or a downloaded model for normal startup, build, or unit tests.
 

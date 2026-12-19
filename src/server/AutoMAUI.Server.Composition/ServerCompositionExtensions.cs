@@ -1,6 +1,7 @@
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Workflows;
 using AutoMAUI.Server.Application.Workflows.Executions;
+using AutoMAUI.Server.Infrastructure.Inference;
 using AutoMAUI.Server.Infrastructure.Persistence;
 using AutoMAUI.Server.Infrastructure.Workflows.Elsa;
 using Microsoft.Extensions.Configuration;
@@ -57,11 +58,17 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<InferenceOptions>()
+            .Bind(configuration.GetSection(InferenceOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
         services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();
         services.AddAutoMauiPersistence();
         services.AddAutoMauiElsaExecution();
+        services.AddAutoMauiInference();
 
         return services;
     }

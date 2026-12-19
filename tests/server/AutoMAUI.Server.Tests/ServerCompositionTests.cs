@@ -1,4 +1,6 @@
 using AutoMAUI.Server.Application.Configuration;
+using AutoMAUI.Server.Application.Inference;
+using AutoMAUI.Server.Application.Inference.Ports;
 using AutoMAUI.Server.Application.Persistence;
 using AutoMAUI.Server.Application.Workflows;
 using AutoMAUI.Server.Application.Workflows.Activities;
@@ -44,6 +46,9 @@ public sealed class ServerCompositionTests
         var executionRepository = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
         var executionRuntime = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionRuntime>();
         var activityCatalog = scope.ServiceProvider.GetRequiredService<IActivityCatalog>();
+        var inferenceProvider = provider.GetRequiredService<IInferenceProvider>();
+        var inferenceService = provider.GetRequiredService<IInferenceService>();
+        var inferenceOptions = provider.GetRequiredService<IOptions<InferenceOptions>>().Value;
         var databaseInitializer = scope.ServiceProvider.GetRequiredService<IWorkflowDatabaseInitializer>();
 
         Assert.Same(TimeProvider.System, timeProvider);
@@ -53,12 +58,15 @@ public sealed class ServerCompositionTests
         Assert.Equal("Data Source=automaui.db", databaseOptions.ConnectionString);
         Assert.True(databaseOptions.AutoMigrateOnStartup);
         Assert.Equal(60, executionOptions.ExecutionTimeoutSeconds);
+        Assert.Equal(InferenceOptions.DisabledProvider, inferenceOptions.Provider);
         Assert.NotNull(workflowService);
         Assert.NotNull(workflowRepository);
         Assert.NotNull(executionService);
         Assert.NotNull(executionRepository);
         Assert.NotNull(executionRuntime);
         Assert.NotNull(activityCatalog);
+        Assert.NotNull(inferenceProvider);
+        Assert.NotNull(inferenceService);
         Assert.NotNull(databaseInitializer);
     }
 

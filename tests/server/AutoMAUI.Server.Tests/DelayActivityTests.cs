@@ -97,8 +97,24 @@ public sealed class DelayActivityTests : IDisposable
         var workflow = CreateActiveDelayWorkflow("Cancelable Delay", "15000");
         await workflowRepo.AddAsync(workflow);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
-        var result = await executionService.StartLatestAsync(workflow.Id.Value, cts.Token);
+        using var cts = new CancellationTokenSource();
+        var runTask = executionService.StartLatestAsync(workflow.Id.Value, cts.Token);
+
+        for (var attempt = 0; attempt < 100 && !runTask.IsCompleted; attempt++)
+        {
+            await using var pollScope = provider.CreateAsyncScope();
+            var pollRepo = pollScope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+            var records = await pollRepo.ListByWorkflowIdAsync(workflow.Id);
+            if (records.Any(static record => record.Status == WorkflowExecutionStatus.Running))
+            {
+                cts.Cancel();
+                break;
+            }
+
+            await Task.Delay(25);
+        }
+
+        var result = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(result.IsSuccess);
         Assert.Equal(WorkflowExecutionStatus.Canceled, result.Value!.Status);
