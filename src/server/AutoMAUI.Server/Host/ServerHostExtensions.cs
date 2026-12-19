@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Text.Json.Serialization;
 using AutoMAUI.Server.Application.Configuration;
+using AutoMAUI.Server.Application.Manifests.Ports;
 using AutoMAUI.Server.Application.Persistence;
 using AutoMAUI.Server.Composition;
 using AutoMAUI.Server.Errors;
 using AutoMAUI.Server.Health;
+using AutoMAUI.Server.Manifests;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
@@ -57,6 +59,8 @@ internal static class ServerHostExtensions
         });
 
         builder.Services.AddAutoMauiServer(builder.Configuration);
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<IManifestOwnerContext, HttpManifestOwnerContext>();
 
         builder.Services.AddOptions<HostOptions>()
             .Configure<IOptions<ServerOptions>>(static (hostOptions, serverOptions) =>
@@ -102,8 +106,8 @@ internal static class ServerHostExtensions
                     {
                         policy
                             .WithOrigins(DevelopmentWasmOrigins)
-                            .WithMethods("GET", "POST", "PUT", "OPTIONS")
-                            .WithHeaders("Accept", "Content-Type");
+                            .WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
+                            .WithHeaders("Accept", "Content-Type", HttpManifestOwnerContext.OwnerScopeHeaderName, HttpManifestOwnerContext.ActorHeaderName);
                     });
             });
         }

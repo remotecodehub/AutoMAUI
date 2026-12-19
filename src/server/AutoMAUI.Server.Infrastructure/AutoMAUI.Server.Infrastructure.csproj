@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\..\..\manifest\automaui.manifest.json" LogicalName="AutoMAUI.Server.Infrastructure.Manifests.automaui.manifest.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="AutoMAUI.Server.Tests" />
   </ItemGroup>
 

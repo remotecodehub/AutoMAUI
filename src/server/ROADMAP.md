@@ -149,59 +149,59 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 ### Manifest registry
 
-- [ ] Implement Application-owned use cases and ports for custom action manifest registration and lifecycle management.
-- [ ] Implement create, list, get, update, deactivate, and remove operations according to the existing application conventions.
-- [ ] Persist registered manifest metadata and version information through Infrastructure.
-- [ ] Expose documented HTTP API contracts for registry operations.
-- [ ] Keep Domain and Application independent of HTTP, persistence provider, and executable package implementation details.
-- [ ] Enforce stable action identifiers and version-aware updates.
-- [ ] Reject duplicate identifiers, invalid version transitions, malformed manifests, and unsupported schema versions.
-- [ ] Enforce ownership and tenant boundaries according to the existing security model.
-- [ ] Record audit metadata for registration and lifecycle changes.
+- [x] Implement Application-owned use cases and ports for custom action manifest registration and lifecycle management.
+- [x] Implement create, list, get, update, deactivate, and remove operations according to the existing application conventions.
+- [x] Persist registered manifest metadata and version information through Infrastructure.
+- [x] Expose documented HTTP API contracts for registry operations.
+- [x] Keep Domain and Application independent of HTTP, persistence provider, and executable package implementation details.
+- [x] Enforce stable action identifiers and version-aware updates.
+- [x] Reject duplicate identifiers, invalid version transitions, malformed manifests, and unsupported schema versions.
+- [x] Enforce ownership and tenant boundaries according to the existing security model. *(Implemented via `IManifestOwnerContext` / `HttpManifestOwnerContext`; full authentication remains scoped to Stage 11.)*
+- [x] Record audit metadata for registration and lifecycle changes.
 
 ### Validation against the public sub-manifest
 
-- [ ] Load and validate custom manifest documents against the validation contract defined in the public root manifest.
-- [ ] Define a safe strategy for consuming the public validation contract, including version compatibility and behavior when the public URL is unavailable.
-- [ ] Avoid making every registry operation depend on a live external HTTP request.
-- [ ] Ensure the Server can validate against a known, compatible schema version and report which version was used.
-- [ ] Reject unknown fields when prohibited by the contract, invalid types, missing required values, excessive payload sizes, and malformed nested structures.
-- [ ] Validate parameter definitions and structured constraints.
-- [ ] Apply safe regex validation and bounded matching.
-- [ ] Treat all submitted manifest content as untrusted input.
-- [ ] Return actionable, structured validation diagnostics.
+- [x] Load and validate custom manifest documents against the validation contract defined in the public root manifest.
+- [x] Define a safe strategy for consuming the public validation contract, including version compatibility and behavior when the public URL is unavailable.
+- [x] Avoid making every registry operation depend on a live external HTTP request.
+- [x] Ensure the Server can validate against a known, compatible schema version and report which version was used.
+- [x] Reject unknown fields when prohibited by the contract, invalid types, missing required values, excessive payload sizes, and malformed nested structures.
+- [x] Validate parameter definitions and structured constraints.
+- [x] Apply safe regex validation and bounded matching.
+- [x] Treat all submitted manifest content as untrusted input.
+- [x] Return actionable, structured validation diagnostics.
 
 ### Action and package contract
 
-- [ ] Define a language-neutral action manifest contract.
-- [ ] Support integration families such as Selenium, Robot Framework, HTTP/REST, and CLI tooling.
-- [ ] Describe action purpose, category, parameters, outputs, package identity, version, dependencies, compatibility, and declared capabilities.
-- [ ] Support implementations distributed as .NET extensions/NuGet packages or compatible CLI/tool packages implemented in other languages.
-- [ ] Define the package-to-manifest relationship without requiring the Server to execute uploaded package contents.
-- [ ] Distinguish a manifest registered in the Server from an implementation installed and available on a Client host.
-- [ ] Expose registry metadata and package availability information through typed API contracts.
-- [ ] Do not allow manifest declarations to expand Server execution permissions.
+- [x] Define a language-neutral action manifest contract.
+- [x] Support integration families such as Selenium, Robot Framework, HTTP/REST, and CLI tooling.
+- [x] Describe action purpose, category, parameters, outputs, package identity, version, dependencies, compatibility, and declared capabilities.
+- [x] Support implementations distributed as .NET extensions/NuGet packages or compatible CLI/tool packages implemented in other languages.
+- [x] Define the package-to-manifest relationship without requiring the Server to execute uploaded package contents.
+- [x] Distinguish a manifest registered in the Server from an implementation installed and available on a Client host.
+- [x] Expose registry metadata and package availability information through typed API contracts.
+- [x] Do not allow manifest declarations to expand Server execution permissions.
 
 ### Elsa integration and policy enforcement
 
-- [ ] Connect registered and enabled action manifests to workflow validation and the supported Elsa activity catalog.
-- [ ] Define the translation boundary between a manifest-backed action reference and an actual supported Elsa activity or adapter.
-- [ ] Reject unknown action identifiers, unsupported versions, incompatible actions, missing parameters, invalid types, and violated constraints.
-- [ ] Ensure a registered manifest alone does not make an action executable.
-- [ ] Require an installed, compatible, explicitly supported implementation and an authorized execution adapter before execution.
-- [ ] Keep execution under the existing Server policy and Elsa runtime boundaries.
-- [ ] Preserve timeout, cancellation, network restrictions, resource limits, and safe error handling.
-- [ ] Do not enable arbitrary shell/process execution, unrestricted filesystem access, direct database access, or unrestricted network access through custom manifests.
+- [x] Connect registered and enabled action manifests to workflow validation and the supported Elsa activity catalog.
+- [x] Define the translation boundary between a manifest-backed action reference and an actual supported Elsa activity or adapter.
+- [x] Reject unknown action identifiers, unsupported versions, incompatible actions, missing parameters, invalid types, and violated constraints.
+- [x] Ensure a registered manifest alone does not make an action executable.
+- [x] Require an installed, compatible, explicitly supported implementation and an authorized execution adapter before execution.
+- [x] Keep execution under the existing Server policy and Elsa runtime boundaries.
+- [x] Preserve timeout, cancellation, network restrictions, resource limits, and safe error handling.
+- [x] Do not enable arbitrary shell/process execution, unrestricted filesystem access, direct database access, or unrestricted network access through custom manifests.
 
 ### Testing
 
-- [ ] Add unit tests for manifest parsing, schema validation, identifiers, versions, parameter constraints, and compatibility.
-- [ ] Add persistence integration tests for registry lifecycle and version history.
-- [ ] Add API contract tests for registration, listing, retrieval, update, deactivation, and removal.
-- [ ] Add tests for malformed, oversized, malicious, unsupported, and incompatible manifests.
-- [ ] Add regex safety and ReDoS-related tests.
-- [ ] Add workflow validation tests for registered, disabled, deprecated, missing, incompatible, and unsupported actions.
-- [ ] Add tests proving that registering a manifest does not execute or load its implementation.
+- [x] Add unit tests for manifest parsing, schema validation, identifiers, versions, parameter constraints, and compatibility.
+- [x] Add persistence integration tests for registry lifecycle and version history.
+- [x] Add API contract tests for registration, listing, retrieval, update, deactivation, and removal.
+- [x] Add tests for malformed, oversized, malicious, unsupported, and incompatible manifests.
+- [x] Add regex safety and ReDoS-related tests.
+- [x] Add workflow validation tests for registered, disabled, deprecated, missing, incompatible, and unsupported actions.
+- [x] Add tests proving that registering a manifest does not execute or load its implementation.
 
 **Scope boundary:** This stage delivers declarative registry, validation, and workflow integration only. It does not implement arbitrary package execution or an unrestricted plugin runtime.
 

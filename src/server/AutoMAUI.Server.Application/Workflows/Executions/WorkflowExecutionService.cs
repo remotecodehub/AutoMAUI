@@ -1,4 +1,5 @@
 using AutoMAUI.Server.Application.Common;
+using AutoMAUI.Server.Application.Manifests;
 using AutoMAUI.Server.Application.Workflows.Activities;
 using AutoMAUI.Server.Application.Workflows.Ports;
 using AutoMAUI.Server.Domain.Workflows;
@@ -13,12 +14,14 @@ namespace AutoMAUI.Server.Application.Workflows.Executions;
 /// <param name="activityCatalog">The catalog validating runtime activity support and arguments.</param>
 /// <param name="executionRuntime">The runtime port executing translated revisions.</param>
 /// <param name="timeProvider">The time provider supplying UTC timestamps.</param>
+/// <param name="manifestActionValidator">Optional validator enforcing custom action manifest resolution and execution policy gates.</param>
 public sealed class WorkflowExecutionService(
     IWorkflowRepository workflowRepository,
     IWorkflowExecutionRepository executionRepository,
     IActivityCatalog activityCatalog,
     IWorkflowExecutionRuntime executionRuntime,
-    TimeProvider timeProvider) : IWorkflowExecutionService
+    TimeProvider timeProvider,
+    IManifestActionWorkflowValidator? manifestActionValidator = null) : IWorkflowExecutionService
 {
     /// <summary>
     /// Starts an execution using the current latest immutable revision of the specified workflow.
@@ -184,7 +187,7 @@ public sealed class WorkflowExecutionService(
                 $"Revision '{revisionId}' was not found for workflow '{workflowId}'.");
         }
 
-        var validationErrors = ValidateRevisionForExecution(revision);
+        var validationErrors = await ValidateRevisionForExecutionAsync(revision, cancellationToken);
         if (validationErrors.Count > 0)
         {
             return ApplicationResult<WorkflowExecutionRecord>.ValidationFailed(
@@ -227,11 +230,14 @@ public sealed class WorkflowExecutionService(
     }
 
     /// <summary>
-    /// Validates both structural domain invariants and runtime activity catalog support for a revision.
+    /// Validates structural domain invariants, built-in activity catalog rules, and manifest-backed custom action execution gates.
     /// </summary>
     /// <param name="revision">The immutable revision to validate.</param>
+    /// <param name="cancellationToken">A token that cancels the operation.</param>
     /// <returns>A combined list of validation errors, empty if executable.</returns>
-    private IReadOnlyList<WorkflowValidationError> ValidateRevisionForExecution(WorkflowRevision revision)
+    private async Task<IReadOnlyList<WorkflowValidationError>> ValidateRevisionForExecutionAsync(
+        WorkflowRevision revision,
+        CancellationToken cancellationToken)
     {
         var errors = new List<WorkflowValidationError>();
 
@@ -244,10 +250,24 @@ public sealed class WorkflowExecutionService(
             errors.AddRange(domainValidation.Errors);
         }
 
-        var catalogValidation = activityCatalog.ValidateStepsForExecution(revision.Steps);
-        if (!catalogValidation.IsValid)
+        if (manifestActionValidator is not null)
         {
-            errors.AddRange(catalogValidation.Errors);
+            var manifestValidation = await manifestActionValidator.ValidateStepsAsync(
+                revision.Steps,
+                requireExecutionReadiness: true,
+                cancellationToken);
+            if (!manifestValidation.IsValid)
+            {
+                errors.AddRange(manifestValidation.Errors);
+            }
+        }
+        else
+        {
+            var catalogValidation = activityCatalog.ValidateStepsForExecution(revision.Steps);
+            if (!catalogValidation.IsValid)
+            {
+                errors.AddRange(catalogValidation.Errors);
+            }
         }
 
         return errors;
