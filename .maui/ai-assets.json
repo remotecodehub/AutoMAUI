@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "installations": [
+    {
+      "kind": "mcp",
+      "name": "maui-devflow",
+      "scope": "project",
+      "path": ".mcp.json",
+      "entryKey": "maui-devflow",
+      "environments": [
+        "Claude"
+      ],
+      "owner": "maui-cli",
+      "origin": null,
+      "contentHash": "e60cad30758533b1120f29c66039f53ab705341ec44f2b48bbcf6d7231f278fa"
+    },
+    {
+      "kind": "mcp",
+      "name": "maui-devflow",
+      "scope": "project",
+      "path": ".vscode/mcp.json",
+      "entryKey": "maui-devflow",
+      "environments": [
+        "VsCode"
+      ],
+      "owner": "maui-cli",
+      "origin": null,
+      "contentHash": "ab2e78205c9fc272b45f3c7b2bafda359fb545a5167576e590bc074205792064"
+    },
+    {
+      "kind": "agent",
+      "name": "expert-reviewer",
+      "scope": "project",
+      "path": ".github/agents/expert-reviewer.agent.md",
+      "entryKey": null,
+      "environments": [
+        "CopilotCli",
+        "VsCode"
+      ],
+      "owner": "repository",
+      "origin": {
+        "repo": "dotnet/maui-labs",
+        "branch": "main",
+        "path": ".github/agents/expert-reviewer.agent.md",
+        "resolvedCommit": "73b5bc50cd4954a4fc03ba7d76891eb863ad2bcb"
+      },
+      "contentHash": "c8ca3974f67b9b90760b6f48ac24cea3eefb41c6371e3f7acb21cdd77d7a1d18"
+    }
+  ]
+}

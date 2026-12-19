@@ -1,0 +1,12 @@
+﻿<ContentPage xmlns:local="clr-namespace:AutoMAUI.Client"
+             xmlns:shared="clr-namespace:AutoMAUI.Client.Shared;assembly=AutoMAUI.Client.Shared"
+             x:Class="AutoMAUI.Client.MainPage"
+             BackgroundColor="{DynamicResource PageBackgroundColor}">
+
+    <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">
+        <BlazorWebView.RootComponents>
+            <RootComponent Selector="#app" ComponentType="{x:Type shared:Routes}" />
+        </BlazorWebView.RootComponents>
+    </BlazorWebView>
+
+</ContentPage>

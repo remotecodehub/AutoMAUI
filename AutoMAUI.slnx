@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/client/">
+    <Project Path="src/client/AutoMAUI.Client.Shared/AutoMAUI.Client.Shared.csproj" />
+    <Project Path="src/client/AutoMAUI.Client/AutoMAUI.Client.csproj" />
+  </Folder>
+  <Folder Name="/src/server/">
+    <Project Path="src/server/AutoMAUI.Server.Application/AutoMAUI.Server.Application.csproj" />
+    <Project Path="src/server/AutoMAUI.Server.Composition/AutoMAUI.Server.Composition.csproj" />
+    <Project Path="src/server/AutoMAUI.Server.Domain/AutoMAUI.Server.Domain.csproj" />
+    <Project Path="src/server/AutoMAUI.Server.Infrastructure/AutoMAUI.Server.Infrastructure.csproj" />
+    <Project Path="src/server/AutoMAUI.Server/AutoMAUI.Server.csproj" />
+  </Folder>
+</Solution>
