@@ -3,6 +3,7 @@
 This is the canonical roadmap for `src/client`. Keep all repository text in en-US. Status markers: `[x]` completed and validated, `[~]` partial/in progress/blocked, `[ ]` not started. Do not mark a stage complete without recorded implementation and validation evidence.
 
 ## Stage 01 — Client foundation and shared UI
+
 **Goal:** Establish the MAUI and Web hosts over the shared Razor UI.
 
 - [x] Validate .NET 11 solution and the three existing client projects.
@@ -15,17 +16,19 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 **Scope boundary:** No additional production projects; no server project references; no feature-specific backend assumptions.
 
 ## Stage 02 — Server API connectivity
+
 **Goal:** Provide typed, resilient communication with the AutoMAUI server.
 
-- [ ] Configure environment-specific API base addresses.
-- [ ] Add typed API services and centralized JSON/error handling.
-- [ ] Propagate cancellation and apply sensible request timeouts.
-- [ ] Represent offline, unauthorized, server-error, and timeout states.
-- [ ] Add a server connectivity/status view or equivalent diagnostic surface.
+- [x] Configure environment-specific API base addresses.
+- [x] Add typed API services and centralized JSON/error handling.
+- [x] Propagate cancellation and apply sensible request timeouts.
+- [x] Represent offline, unauthorized, server-error, and timeout states.
+- [x] Add a server connectivity/status view or equivalent diagnostic surface.
 
 **Scope boundary:** The client communicates only through HTTP/established real-time contracts.
 
 ## Stage 03 — Inference readiness and startup warm-up
+
 **Goal:** Prepare inference in the background when the application starts, without delaying the user.
 
 - [ ] Add typed client operations for requesting inference warm-up and reading inference status, matching the server contract.
@@ -40,6 +43,7 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 **Scope boundary:** Warm-up is preparation, not keep-alive. No heartbeat, periodic ping, timer, or repeated request intended to prevent Colab suspension. The client must not contain Colab-specific URLs, credentials, notebook automation, or provider logic.
 
 ## Stage 04 — Workflow library
+
 **Goal:** Let users manage persisted workflow definitions.
 
 - [ ] List and inspect workflows through the API.
@@ -49,6 +53,7 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 - [ ] Verify responsive layouts and accessibility.
 
 ## Stage 05 — Conversational workflow creation
+
 **Goal:** Let users request a workflow proposal using natural language.
 
 - [ ] Add prompt entry and submission/cancellation.
@@ -60,6 +65,7 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 **Scope boundary:** The client displays proposals; it does not execute model output or bypass server validation.
 
 ## Stage 06 — Approval and workflow execution
+
 **Goal:** Make user approval explicit and provide execution controls.
 
 - [ ] Review proposal details before approval.
@@ -69,6 +75,7 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 - [ ] Display execution state, outputs, and safe error details.
 
 ## Stage 07 — Execution monitoring
+
 **Goal:** Make workflow execution observable.
 
 - [ ] Display execution history, status, timestamps, and duration.
@@ -77,6 +84,7 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 - [ ] Handle loading, reconnecting, unavailable, and failure states.
 
 ## Stage 08 — Cross-host validation and MVP polish
+
 **Goal:** Validate the MVP client on approved targets.
 
 - [ ] Run relevant unit/component tests using fakes for API and inference state.

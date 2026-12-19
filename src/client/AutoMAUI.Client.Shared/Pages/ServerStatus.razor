@@ -1,0 +1,315 @@
+@page "/server-status"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject ServerApiOptions ApiOptions
+@inject IServerConnectivityService ConnectivityService
+
+<PageTitle>@AppOptions.ApplicationName — Server Status</PageTitle>
+
+<PageHeader Title="Server Connectivity"
+            Subtitle="On-demand health diagnostics against the configured AutoMAUI Server">
+    <Actions>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@IsChecking"
+                   data-testid="check-connectivity-button"
+                   OnClick="CheckConnectivityAsync">
+            @(IsChecking ? "Checking..." : "Check connectivity")
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudGrid Spacing="3" Class="mb-6">
+    <MudItem xs="12" sm="6" md="4">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Dns" Color="Color.Primary" aria-hidden="true" />
+                    <MudText Typo="Typo.subtitle1">Configured Server</MudText>
+                </MudStack>
+                <MudText Typo="Typo.body1" data-testid="server-address" Style="word-break: break-all;">
+                    @Snapshot.ConfiguredAddress
+                </MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Timeout: @ApiOptions.HealthCheckTimeout.TotalSeconds.ToString("0")s health /
+                    @ApiOptions.RequestTimeout.TotalSeconds.ToString("0")s API
+                </MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="4">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                    <MudIcon Icon="@GetStateIcon(Snapshot.State)" Color="@GetStateColor(Snapshot.State)" aria-hidden="true" />
+                    <MudText Typo="Typo.subtitle1">Connection State</MudText>
+                </MudStack>
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Variant="Variant.Filled"
+                         Color="@GetStateColor(Snapshot.State)"
+                         data-testid="connectivity-state">
+                    @GetStateLabel(Snapshot.State)
+                </MudChip>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2" data-testid="connectivity-summary">
+                    @Snapshot.StatusSummary
+                </MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="12" md="4">
+        <MudCard Outlined="true" Style="height: 100%;">
+            <MudCardContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Schedule" Color="Color.Secondary" aria-hidden="true" />
+                    <MudText Typo="Typo.subtitle1">Last Successful Check</MudText>
+                </MudStack>
+                <MudText Typo="Typo.body1" data-testid="last-success-time">
+                    @FormatTimestamp(Snapshot.LastSuccessfulCheckAtUtc)
+                </MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Last attempt: @FormatTimestamp(Snapshot.LastCheckedAtUtc)
+                </MudText>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+@if (Snapshot.State == ServerConnectivityState.Checking)
+{
+    <LoadingState Title="Checking AutoMAUI Server connectivity"
+                  Description="Querying /health/live and /health/ready..."
+                  ShowSkeleton="true" />
+}
+else if (Snapshot.State == ServerConnectivityState.NotConfigured)
+{
+    <EmptyState Icon="@Icons.Material.Filled.SettingsEthernet"
+                Title="Server address not configured"
+                Description="@Snapshot.StatusSummary">
+        <Actions>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       OnClick="CheckConnectivityAsync">
+                Re-check configuration
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (Snapshot.State is ServerConnectivityState.Unavailable or ServerConnectivityState.Timeout or ServerConnectivityState.Error)
+{
+    <ErrorState Title="@GetErrorHeading(Snapshot.State)"
+                Message="@BuildSafeErrorMessage(Snapshot)"
+                RetryLabel="Retry connectivity check"
+                OnRetry="CheckConnectivityAsync" />
+}
+else if (Snapshot.State == ServerConnectivityState.Unknown)
+{
+    <EmptyState Icon="@Icons.Material.Filled.CloudQueue"
+                Title="No connectivity check run yet"
+                Description="Use the button below to verify liveness and readiness against the AutoMAUI Server.">
+        <Actions>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.PlayArrow"
+                       OnClick="CheckConnectivityAsync">
+                Check connectivity
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+
+@if (Snapshot.LiveHealth is not null || Snapshot.ReadyHealth is not null)
+{
+    <MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="health-details-panel">
+        <MudText Typo="Typo.h6" Class="mb-3">Health Probe Details</MudText>
+
+        <MudSimpleTable Dense="true" Hover="true" Outlined="true">
+            <thead>
+                <tr>
+                    <th>Endpoint</th>
+                    <th>Check</th>
+                    <th>Status</th>
+                    <th>Description</th>
+                    <th>Duration (ms)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Snapshot.LiveHealth is not null)
+                {
+                    @foreach (var entry in Snapshot.LiveHealth.Checks)
+                    {
+                        <tr>
+                            <td>/health/live</td>
+                            <td>@entry.Key</td>
+                            <td>@entry.Value.Status</td>
+                            <td>@(entry.Value.Description ?? "—")</td>
+                            <td>@entry.Value.DurationMs.ToString("0.##")</td>
+                        </tr>
+                    }
+                }
+
+                @if (Snapshot.ReadyHealth is not null)
+                {
+                    @foreach (var entry in Snapshot.ReadyHealth.Checks)
+                    {
+                        <tr>
+                            <td>/health/ready</td>
+                            <td>@entry.Key</td>
+                            <td>@entry.Value.Status</td>
+                            <td>@(entry.Value.Description ?? "—")</td>
+                            <td>@entry.Value.DurationMs.ToString("0.##")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+}
+
+@code {
+    /// <summary>
+    /// Cancellation source tied to this page's lifetime so navigating away cancels in-flight probes.
+    /// </summary>
+    private readonly CancellationTokenSource _pageLifetimeCts = new();
+
+    /// <summary>
+    /// Gets the latest connectivity snapshot from <see cref="IServerConnectivityService"/>.
+    /// </summary>
+    private ServerConnectivitySnapshot Snapshot => ConnectivityService.CurrentSnapshot;
+
+    /// <summary>
+    /// Gets a value indicating whether a connectivity probe is currently running.
+    /// </summary>
+    private bool IsChecking => Snapshot.State == ServerConnectivityState.Checking;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        ConnectivityService.Changed += HandleConnectivityChanged;
+
+        if (Snapshot.State == ServerConnectivityState.Unknown)
+        {
+            await CheckConnectivityAsync();
+        }
+    }
+
+    /// <summary>
+    /// Triggers a single on-demand connectivity check against <c>/health/live</c> and <c>/health/ready</c>.
+    /// </summary>
+    /// <returns>A task representing the asynchronous connectivity check.</returns>
+    private async Task CheckConnectivityAsync()
+    {
+        if (_pageLifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await ConnectivityService.CheckConnectivityAsync(_pageLifetimeCts.Token);
+    }
+
+    /// <summary>
+    /// Refreshes the page when <see cref="IServerConnectivityService.Changed"/> fires.
+    /// </summary>
+    private void HandleConnectivityChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Maps a <see cref="ServerConnectivityState"/> to a user-facing badge label.
+    /// </summary>
+    /// <param name="state">The connectivity state.</param>
+    /// <returns>A concise en-US state label.</returns>
+    private static string GetStateLabel(ServerConnectivityState state) => state switch
+    {
+        ServerConnectivityState.Connected => "Connected",
+        ServerConnectivityState.Checking => "Checking",
+        ServerConnectivityState.Degraded => "Degraded",
+        ServerConnectivityState.Unavailable => "Unavailable",
+        ServerConnectivityState.Timeout => "Timed out",
+        ServerConnectivityState.NotConfigured => "Not configured",
+        ServerConnectivityState.Error => "Error",
+        _ => "Not checked"
+    };
+
+    /// <summary>
+    /// Maps a <see cref="ServerConnectivityState"/> to a MudBlazor semantic color.
+    /// </summary>
+    /// <param name="state">The connectivity state.</param>
+    /// <returns>The MudBlazor <see cref="Color"/>.</returns>
+    private static Color GetStateColor(ServerConnectivityState state) => state switch
+    {
+        ServerConnectivityState.Connected => Color.Success,
+        ServerConnectivityState.Checking => Color.Info,
+        ServerConnectivityState.Degraded => Color.Warning,
+        ServerConnectivityState.Unavailable => Color.Error,
+        ServerConnectivityState.Timeout => Color.Warning,
+        ServerConnectivityState.NotConfigured => Color.Default,
+        ServerConnectivityState.Error => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <summary>
+    /// Maps a <see cref="ServerConnectivityState"/> to a MudBlazor Material icon.
+    /// </summary>
+    /// <param name="state">The connectivity state.</param>
+    /// <returns>The Material icon string.</returns>
+    private static string GetStateIcon(ServerConnectivityState state) => state switch
+    {
+        ServerConnectivityState.Connected => Icons.Material.Filled.CheckCircle,
+        ServerConnectivityState.Checking => Icons.Material.Filled.Sync,
+        ServerConnectivityState.Degraded => Icons.Material.Filled.WarningAmber,
+        ServerConnectivityState.Unavailable => Icons.Material.Filled.CloudOff,
+        ServerConnectivityState.Timeout => Icons.Material.Filled.HourglassDisabled,
+        ServerConnectivityState.NotConfigured => Icons.Material.Filled.SettingsEthernet,
+        ServerConnectivityState.Error => Icons.Material.Filled.ErrorOutline,
+        _ => Icons.Material.Filled.HelpOutline
+    };
+
+    /// <summary>
+    /// Returns a safe alert heading for unsuccessful connectivity states.
+    /// </summary>
+    /// <param name="state">The unsuccessful connectivity state.</param>
+    /// <returns>A user-facing alert heading.</returns>
+    private static string GetErrorHeading(ServerConnectivityState state) => state switch
+    {
+        ServerConnectivityState.Timeout => "Server connectivity check timed out",
+        ServerConnectivityState.Unavailable => "AutoMAUI Server is unavailable",
+        _ => "Unable to verify AutoMAUI Server connectivity"
+    };
+
+    /// <summary>
+    /// Builds a safe, user-facing error message including optional HTTP status and trace ID correlation.
+    /// </summary>
+    /// <param name="snapshot">The current connectivity snapshot.</param>
+    /// <returns>A safe error summary string.</returns>
+    private static string BuildSafeErrorMessage(ServerConnectivitySnapshot snapshot)
+    {
+        var baseMessage = snapshot.Error?.UserMessage ?? snapshot.StatusSummary;
+        if (!string.IsNullOrWhiteSpace(snapshot.Error?.TraceId))
+        {
+            return $"{baseMessage} (Trace ID: {snapshot.Error.TraceId})";
+        }
+
+        return baseMessage;
+    }
+
+    /// <summary>
+    /// Formats a UTC timestamp for display, or returns a fallback label when absent.
+    /// </summary>
+    /// <param name="timestamp">The optional UTC timestamp.</param>
+    /// <returns>A formatted timestamp string.</returns>
+    private static string FormatTimestamp(DateTimeOffset? timestamp) =>
+        timestamp.HasValue
+            ? timestamp.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+            : "Never";
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        ConnectivityService.Changed -= HandleConnectivityChanged;
+        _pageLifetimeCts.Cancel();
+        _pageLifetimeCts.Dispose();
+    }
+}

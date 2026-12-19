@@ -9,6 +9,12 @@
 <PageHeader Title="@AppOptions.ApplicationName"
             Subtitle="@AppOptions.ApplicationSubtitle">
     <Actions>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.CloudDone"
+                   Href="/server-status">
+            Server Status
+        </MudButton>
         <MudButton Variant="Variant.Outlined"
                    Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Info"
@@ -71,18 +77,18 @@
     <MudStack Spacing="3">
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
             <MudIcon Icon="@Icons.Material.Filled.Layers" Color="Color.Primary" aria-hidden="true" />
-            <MudText Typo="Typo.h6">Stage 01: Application Foundation</MudText>
+            <MudText Typo="Typo.h6">Client Foundation &amp; Server Connectivity</MudText>
         </MudStack>
 
         <MudText Typo="Typo.body1">
-            This client shell establishes the shared presentation layer for AutoMAUI across native .NET MAUI
-            desktop/mobile targets and the standalone Blazor WebAssembly host.
+            This client shell shares the MudBlazor presentation layer and typed HTTP API connectivity across native
+            .NET MAUI desktop/mobile targets and the standalone Blazor WebAssembly host.
         </MudText>
 
         <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
-            Server API connectivity, inference warm-up, workflow library management, conversational workflow
-            generation, approval, and execution monitoring are intentionally out of scope for Stage 01 and will be
-            added in subsequent stages.
+            Use the Server Status screen to verify liveness and readiness against the configured AutoMAUI Server.
+            Inference warm-up, workflow library management, conversational workflow generation, approval, and
+            execution monitoring will be added in subsequent stages.
         </MudAlert>
     </MudStack>
 </MudPaper>

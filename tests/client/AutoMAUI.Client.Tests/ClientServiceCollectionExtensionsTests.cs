@@ -1,3 +1,5 @@
+using AutoMAUI.Client.Shared.Api.Clients;
+using AutoMAUI.Client.Shared.Api.Configuration;
 using AutoMAUI.Client.Shared.DependencyInjection;
 using AutoMAUI.Client.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +14,7 @@ namespace AutoMAUI.Client.Tests;
 public sealed class ClientServiceCollectionExtensionsTests
 {
     /// <summary>
-    /// Verifies that default options and required shared and MudBlazor services are registered.
+    /// Verifies that default options, shared services, MudBlazor services, and typed API clients are registered.
     /// </summary>
     [Fact]
     public void AddAutoMauiClientShared_RegistersExpectedServicesAndDefaultOptions()
@@ -24,39 +26,60 @@ public sealed class ClientServiceCollectionExtensionsTests
         using var scope = provider.CreateScope();
 
         var options = provider.GetRequiredService<ClientAppOptions>();
+        var apiOptions = provider.GetRequiredService<ServerApiOptions>();
         var navigationCatalog = provider.GetRequiredService<INavigationCatalog>();
         var themeState = scope.ServiceProvider.GetRequiredService<IThemeStateService>();
+        var healthClient = scope.ServiceProvider.GetRequiredService<IServerHealthApiClient>();
+        var workflowsClient = scope.ServiceProvider.GetRequiredService<IWorkflowsApiClient>();
+        var executionsClient = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionsApiClient>();
+        var connectivityService = scope.ServiceProvider.GetRequiredService<IServerConnectivityService>();
 
         Assert.Equal("AutoMAUI", options.ApplicationName);
         Assert.Equal("Client", options.HostName);
         Assert.False(options.DefaultDarkMode);
+        Assert.Null(apiOptions.BaseAddress);
         Assert.NotEmpty(navigationCatalog.PrimaryItems);
         Assert.False(themeState.IsDarkMode);
+        Assert.NotNull(healthClient);
+        Assert.NotNull(workflowsClient);
+        Assert.NotNull(executionsClient);
+        Assert.NotNull(connectivityService);
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(ISnackbar));
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IDialogService));
     }
 
     /// <summary>
-    /// Verifies that caller-supplied configuration customizes <see cref="ClientAppOptions"/> and initial theme state.
+    /// Verifies that caller-supplied configuration customizes <see cref="ClientAppOptions"/> and <see cref="ServerApiOptions"/>.
     /// </summary>
     [Fact]
     public void AddAutoMauiClientShared_AppliesCustomConfiguration()
     {
         var services = new ServiceCollection();
-        services.AddAutoMauiClientShared(options =>
-        {
-            options.HostName = "WebAssembly";
-            options.DefaultDarkMode = true;
-        });
+        services.AddAutoMauiClientShared(
+            configure: options =>
+            {
+                options.HostName = "WebAssembly";
+                options.DefaultDarkMode = true;
+            },
+            configureApi: apiOptions =>
+            {
+                apiOptions.BaseAddress = "https://api.automaui.test";
+                apiOptions.RequestTimeoutSeconds = 30;
+                apiOptions.HealthCheckTimeoutSeconds = 8;
+            });
 
         using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
 
         var options = provider.GetRequiredService<ClientAppOptions>();
+        var apiOptions = provider.GetRequiredService<ServerApiOptions>();
         var themeState = scope.ServiceProvider.GetRequiredService<IThemeStateService>();
 
         Assert.Equal("WebAssembly", options.HostName);
         Assert.True(options.DefaultDarkMode);
         Assert.True(themeState.IsDarkMode);
+        Assert.Equal("https://api.automaui.test", apiOptions.BaseAddress);
+        Assert.Equal(TimeSpan.FromSeconds(30), apiOptions.RequestTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(8), apiOptions.HealthCheckTimeout);
     }
 }

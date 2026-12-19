@@ -4,12 +4,12 @@ using MudBlazor;
 namespace AutoMAUI.Client.Shared.Services;
 
 /// <summary>
-/// Supplies the Stage 01 primary navigation items for the AutoMAUI client shell.
+/// Supplies the primary navigation items for the AutoMAUI client shell.
 /// </summary>
 public sealed class NavigationCatalog : INavigationCatalog
 {
     /// <summary>
-    /// Static list of primary navigation destinations available in Stage 01.
+    /// Static list of implemented primary navigation destinations.
     /// </summary>
     private static readonly IReadOnlyList<NavigationItem> Items =
     [
@@ -19,6 +19,12 @@ public sealed class NavigationCatalog : INavigationCatalog
             Icon: Icons.Material.Filled.Dashboard,
             Match: NavLinkMatch.All,
             Description: "AutoMAUI application overview and client host summary"),
+        new(
+            Title: "Server Status",
+            Href: "/server-status",
+            Icon: Icons.Material.Filled.CloudDone,
+            Match: NavLinkMatch.Prefix,
+            Description: "AutoMAUI Server connectivity diagnostics and health status"),
         new(
             Title: "About",
             Href: "/about",

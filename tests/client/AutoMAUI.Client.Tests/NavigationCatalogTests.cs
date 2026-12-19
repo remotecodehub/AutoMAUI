@@ -5,19 +5,19 @@ using Xunit;
 namespace AutoMAUI.Client.Tests;
 
 /// <summary>
-/// Verifies Stage 01 navigation metadata exposed by <see cref="NavigationCatalog"/>.
+/// Verifies navigation metadata exposed by <see cref="NavigationCatalog"/>.
 /// </summary>
 public sealed class NavigationCatalogTests
 {
     /// <summary>
-    /// Verifies that Stage 01 exposes only implemented foundation routes with valid metadata.
+    /// Verifies that the catalog exposes only implemented Stage 01 and Stage 02 routes with valid metadata.
     /// </summary>
     [Fact]
-    public void PrimaryItems_ContainsOnlyStage01Routes()
+    public void PrimaryItems_ContainsOnlyImplementedRoutes()
     {
         var catalog = new NavigationCatalog();
 
-        Assert.Equal(2, catalog.PrimaryItems.Count);
+        Assert.Equal(3, catalog.PrimaryItems.Count);
         Assert.Collection(
             catalog.PrimaryItems,
             overview =>
@@ -26,6 +26,13 @@ public sealed class NavigationCatalogTests
                 Assert.Equal("/", overview.Href);
                 Assert.Equal(NavLinkMatch.All, overview.Match);
                 Assert.False(string.IsNullOrWhiteSpace(overview.Icon));
+            },
+            serverStatus =>
+            {
+                Assert.Equal("Server Status", serverStatus.Title);
+                Assert.Equal("/server-status", serverStatus.Href);
+                Assert.Equal(NavLinkMatch.Prefix, serverStatus.Match);
+                Assert.False(string.IsNullOrWhiteSpace(serverStatus.Icon));
             },
             about =>
             {

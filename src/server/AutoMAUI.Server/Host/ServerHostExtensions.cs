@@ -27,6 +27,20 @@ internal static class ServerHostExtensions
     internal const string ReadyHealthTag = "ready";
 
     /// <summary>
+    /// The development-only CORS policy name permitting the standalone Blazor WebAssembly dev host.
+    /// </summary>
+    internal const string DevelopmentCorsPolicyName = "AutoMauiDevelopmentWasm";
+
+    /// <summary>
+    /// Allowed browser origins for the development-only Blazor WebAssembly host.
+    /// </summary>
+    private static readonly string[] DevelopmentWasmOrigins =
+    [
+        "http://localhost:5280",
+        "https://localhost:7175"
+    ];
+
+    /// <summary>
     /// Registers host services, logging options, Problem Details, health checks, and server composition.
     /// </summary>
     /// <param name="builder">The web application builder to configure.</param>
@@ -78,6 +92,22 @@ internal static class ServerHostExtensions
             });
         builder.Services.AddOpenApi();
 
+        if (builder.Environment.IsDevelopment())
+        {
+            builder.Services.AddCors(static options =>
+            {
+                options.AddPolicy(
+                    DevelopmentCorsPolicyName,
+                    static policy =>
+                    {
+                        policy
+                            .WithOrigins(DevelopmentWasmOrigins)
+                            .WithMethods("GET", "POST", "PUT", "OPTIONS")
+                            .WithHeaders("Accept", "Content-Type");
+                    });
+            });
+        }
+
         return builder;
     }
 
@@ -101,6 +131,7 @@ internal static class ServerHostExtensions
 
         if (app.Environment.IsDevelopment())
         {
+            app.UseCors(DevelopmentCorsPolicyName);
             app.MapOpenApi();
         }
 

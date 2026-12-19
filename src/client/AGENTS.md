@@ -12,6 +12,13 @@ Allowed references:
 
 Do not add production projects or references to server projects. Communicate with the backend through HTTP or an explicitly established real-time contract.
 
+## Development API Host Rule
+> Development API Host Rule: All AutoMAUI Client development hosts must use `http://192.168.3.2:5055/` to communicate with AutoMAUI.Server. Platform-specific localhost aliases must not be used as development defaults.
+
+- Never configure `localhost`, `127.0.0.1`, `10.0.2.2`, or `0.0.0.0` as client development API base addresses.
+- `0.0.0.0` is strictly a server listening address (`dotnet run --project src/server/AutoMAUI.Server --urls "http://0.0.0.0:5055"`), never a client target URL.
+- Keep production configuration (`appsettings.json`) independent of the development LAN address.
+
 ## UI and implementation
 - Use .NET 11 SDK `11.0.100`.
 - Use MudBlazor `9.16.0`; use the `mudblazor` MCP when available.
