@@ -88,56 +88,56 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 ### Repository manifest
 
-- [ ] Inspect the existing repository, GitHub Pages configuration, workflows, and domain/DNS documentation before making changes.
-- [ ] Create a `manifest/` directory at the repository root.
-- [ ] Create and version the canonical JSON file at `manifest/automaui.manifest.json`.
-- [ ] Define a stable manifest format identifier, schema version, manifest version, publication metadata, and compatibility policy.
-- [ ] Set the canonical public URL to `https://manifest.automaui.tech/automaui.manifest.json`.
-- [ ] Ensure the JSON is self-describing and machine-readable by .NET clients, the Server API, and compatible tooling.
-- [ ] Define stable identifiers and semantic versioning rules for the manifest and its described packages.
-- [ ] Keep the version-controlled source JSON in the repository's `manifest/` directory. Do not generate the canonical manifest only during CI or store its only copy in the `gh-pages` branch.
+- [x] Inspect the existing repository, GitHub Pages configuration, workflows, and domain/DNS documentation before making changes.
+- [x] Create a `manifest/` directory at the repository root.
+- [x] Create and version the canonical JSON file at `manifest/automaui.manifest.json`.
+- [x] Define a stable manifest format identifier, schema version, manifest version, publication metadata, and compatibility policy.
+- [x] Set the canonical public URL to `https://manifest.automaui.tech/automaui.manifest.json`.
+- [x] Ensure the JSON is self-describing and machine-readable by .NET clients, the Server API, and compatible tooling.
+- [x] Define stable identifiers and semantic versioning rules for the manifest and its described packages.
+- [x] Keep the version-controlled source JSON in the repository's `manifest/` directory. Do not generate the canonical manifest only during CI or store its only copy in the `gh-pages` branch.
 
 ### Built-in AutoMAUI package definition
 
-- [ ] Define the built-in AutoMAUI package in the root manifest.
-- [ ] Describe the built-in `server-api` component and the MAUI client components.
-- [ ] Include component identifiers, purpose, versions, supported platforms, compatibility constraints, dependencies, capabilities, and distribution metadata where applicable.
-- [ ] Describe the relationship between the Server API and the MAUI clients without conflating their deployment or installation lifecycles.
-- [ ] Define how clients discover the latest published manifest and determine whether their local version is compatible.
-- [ ] Define stable package/component identifiers that will not depend on display names.
-- [ ] Distinguish built-in components from custom action packages registered through the Server.
+- [x] Define the built-in AutoMAUI package in the root manifest.
+- [x] Describe the built-in `server-api` component and the MAUI client components.
+- [x] Include component identifiers, purpose, versions, supported platforms, compatibility constraints, dependencies, capabilities, and distribution metadata where applicable.
+- [x] Describe the relationship between the Server API and the MAUI clients without conflating their deployment or installation lifecycles.
+- [x] Define how clients discover the latest published manifest and determine whether their local version is compatible.
+- [x] Define stable package/component identifiers that will not depend on display names.
+- [x] Distinguish built-in components from custom action packages registered through the Server.
 
 ### Custom manifest validation sub-manifest
 
-- [ ] Add a dedicated `manifestValidation` section inside the same root JSON manifest.
-- [ ] Treat this section as a sub-manifest: it defines the contract and validation rules for custom action manifests registered through the Server.
-- [ ] Define the accepted custom manifest format identifier and schema version.
-- [ ] Define required fields, optional fields, data types, maximum lengths, collection limits, identifier formats, and version rules.
-- [ ] Define validation rules for action identifiers, descriptions, categories, integration families, package identities, versions, compatibility, inputs, outputs, dependencies, and declared capabilities.
-- [ ] Define parameter contracts, including type, required/optional status, default values, descriptions, allowed values, numeric/string constraints, and optional regular-expression constraints.
-- [ ] Prefer structured constraints over regular expressions whenever possible.
-- [ ] Define regex safety requirements, including syntax restrictions, maximum pattern length, bounded execution, and protection against catastrophic backtracking/ReDoS.
-- [ ] Define compatibility and deprecation metadata, including how incompatible or unsupported manifests must be rejected.
-- [ ] Define validation error identifiers and machine-readable diagnostics so Server and Client can present consistent feedback.
-- [ ] Define the distinction between a registered manifest and an installed executable package.
-- [ ] Ensure the sub-manifest does not authorize arbitrary code, processes, shell commands, filesystem access, network access, or capabilities outside Server policy.
+- [x] Add a dedicated `manifestValidation` section inside the same root JSON manifest.
+- [x] Treat this section as a sub-manifest: it defines the contract and validation rules for custom action manifests registered through the Server.
+- [x] Define the accepted custom manifest format identifier and schema version.
+- [x] Define required fields, optional fields, data types, maximum lengths, collection limits, identifier formats, and version rules.
+- [x] Define validation rules for action identifiers, descriptions, categories, integration families, package identities, versions, compatibility, inputs, outputs, dependencies, and declared capabilities.
+- [x] Define parameter contracts, including type, required/optional status, default values, descriptions, allowed values, numeric/string constraints, and optional regular-expression constraints.
+- [x] Prefer structured constraints over regular expressions whenever possible.
+- [x] Define regex safety requirements, including syntax restrictions, maximum pattern length, bounded execution, and protection against catastrophic backtracking/ReDoS.
+- [x] Define compatibility and deprecation metadata, including how incompatible or unsupported manifests must be rejected.
+- [x] Define validation error identifiers and machine-readable diagnostics so Server and Client can present consistent feedback.
+- [x] Define the distinction between a registered manifest and an installed executable package.
+- [x] Ensure the sub-manifest does not authorize arbitrary code, processes, shell commands, filesystem access, network access, or capabilities outside Server policy.
 
 ### Publication through GitHub Pages
 
-- [ ] Publish the contents of the repository's `manifest/` directory to the root of the `gh-pages` publication branch, so the canonical JSON is available at `https://manifest.automaui.tech/automaui.manifest.json`.
-- [ ] Preserve the source directory in the default development branch; publication must not require moving the canonical JSON out of `manifest/`.
-- [ ] Add or update a GitHub Actions workflow to validate the JSON before publishing it.
-- [ ] Validate JSON syntax, required metadata, manifest version, schema version, and internal references during CI.
-- [ ] Publish only validated manifest content.
-- [ ] Preserve previously published immutable versions when the publication strategy supports versioned artifacts.
-- [ ] Keep a stable latest-version URL and, where appropriate, immutable version-specific URLs.
-- [ ] Add the `CNAME` file to the published GitHub Pages root with `manifest.automaui.tech`.
-- [ ] Configure the repository's GitHub Pages custom domain to `manifest.automaui.tech`.
-- [ ] Document the required DNS record for the `manifest` subdomain, using the GitHub Pages hostname appropriate to the repository owner.
-- [ ] Verify HTTPS availability and certificate provisioning.
-- [ ] Verify that the public canonical URL returns the latest successfully published JSON without authentication.
-- [ ] Verify content type, cache behavior, and publication consistency.
-- [ ] Document how to publish a new manifest version and how to recover from an invalid publication.
+- [~] Publish the contents of the repository's `manifest/` directory to the root of the `gh-pages` publication branch, so the canonical JSON is available at `https://manifest.automaui.tech/automaui.manifest.json`. *(Workflow `.github/workflows/publish-manifest.yml` implemented and tested locally; pending first push to `main` and external Pages activation.)*
+- [x] Preserve the source directory in the default development branch; publication must not require moving the canonical JSON out of `manifest/`.
+- [x] Add or update a GitHub Actions workflow to validate the JSON before publishing it.
+- [x] Validate JSON syntax, required metadata, manifest version, schema version, and internal references during CI.
+- [x] Publish only validated manifest content.
+- [x] Preserve previously published immutable versions when the publication strategy supports versioned artifacts.
+- [x] Keep a stable latest-version URL and, where appropriate, immutable version-specific URLs.
+- [x] Add the `CNAME` file to the published GitHub Pages root with `manifest.automaui.tech`.
+- [ ] Configure the repository's GitHub Pages custom domain to `manifest.automaui.tech`. *(External action required in GitHub repository settings; `gh api repos/remotecodehub/AutoMAUI/pages` returned HTTP 404.)*
+- [x] Document the required DNS record for the `manifest` subdomain, using the GitHub Pages hostname appropriate to the repository owner.
+- [ ] Verify HTTPS availability and certificate provisioning. *(Blocked until DNS CNAME and GitHub Pages custom domain are configured externally.)*
+- [ ] Verify that the public canonical URL returns the latest successfully published JSON without authentication. *(Blocked until first `gh-pages` publish and DNS propagation.)*
+- [ ] Verify content type, cache behavior, and publication consistency. *(Blocked until live HTTPS endpoint is provisioned.)*
+- [x] Document how to publish a new manifest version and how to recover from an invalid publication.
 
 **Scope boundary:** The public manifest is declarative metadata, not an executable package repository. Publishing a manifest must never install or execute code. Do not put secrets, credentials, private endpoints, or environment-specific configuration in the public JSON. Do not assume that a DNS record or GitHub Pages configuration has been completed until verified.
 

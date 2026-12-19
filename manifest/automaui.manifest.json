@@ -1,0 +1,471 @@
+{
+  "format": "automaui.root.manifest",
+  "schemaVersion": "1.0.0",
+  "manifestVersion": "0.1.0",
+  "canonicalUrl": "https://manifest.automaui.tech/automaui.manifest.json",
+  "versionedUrlTemplate": "https://manifest.automaui.tech/versions/{manifestVersion}/automaui.manifest.json",
+  "publication": {
+    "publishedAtUtc": "2026-12-19T00:00:00Z",
+    "publisher": "remotecodehub",
+    "repository": "https://github.com/remotecodehub/AutoMAUI",
+    "sourceBranch": "main",
+    "sourcePath": "manifest/automaui.manifest.json",
+    "publicationBranch": "gh-pages",
+    "customDomain": "manifest.automaui.tech"
+  },
+  "versioningPolicy": {
+    "scheme": "semver-2.0.0",
+    "major": "Breaking schema or contract changes that require client or server upgrades.",
+    "minor": "Backward-compatible additions such as new optional fields, capabilities, or integration families.",
+    "patch": "Non-breaking metadata updates, documentation clarifications, or component patch releases.",
+    "latestUrlStable": true,
+    "immutableVersionedArtifacts": true,
+    "clientDiscovery": {
+      "latestManifestUrl": "https://manifest.automaui.tech/automaui.manifest.json",
+      "compatibilityCheck": "Clients compare their local version against builtInPackage.components['maui-clients'].version and verify server compatibility against builtInPackage.components['server-api'].compatibility.compatibleClientRange.",
+      "offlineFallback": "Clients and Server must remain operational when the public manifest URL is temporarily unreachable by falling back to a known compatible embedded contract version."
+    }
+  },
+  "trustModel": {
+    "manifestIsDeclarativeOnly": true,
+    "registeredManifest": "Declarative metadata submitted to and persisted by AutoMAUI Server. Registration alone never installs, loads, or executes code.",
+    "installedPackage": "An executable extension, NuGet package, or external CLI tool explicitly installed and verified on a Client or execution host.",
+    "authorizedImplementation": "An installed and compatible implementation bound to an explicitly supported Elsa activity or execution adapter permitted by Server policy.",
+    "prohibitedCapabilities": [
+      "arbitrary-code-execution",
+      "unrestricted-shell",
+      "unrestricted-filesystem",
+      "unrestricted-network",
+      "direct-database-access"
+    ]
+  },
+  "builtInPackage": {
+    "packageId": "automaui.core",
+    "packageKind": "built-in",
+    "displayName": "AutoMAUI Core Platform",
+    "version": "0.1.0",
+    "distinguishesFromCustomPackages": true,
+    "components": [
+      {
+        "id": "server-api",
+        "displayName": "AutoMAUI Server API",
+        "componentKind": "built-in-server",
+        "purpose": "ASP.NET Core REST API host providing workflow persistence, immutable revisions, deterministic Elsa workflow execution, optional GGUF inference lifecycle management, and future custom action manifest registry.",
+        "responsibilities": [
+          "Workflow definition CRUD, validation, and immutable revision history",
+          "Deterministic workflow execution and cancellation via Elsa Workflows",
+          "Bounded built-in automation activities under strict security policy",
+          "Optional local embedded or remote OpenAI-compatible GGUF inference lifecycle and warm-up",
+          "Health checks and Problem Details HTTP error handling"
+        ],
+        "version": "0.1.0",
+        "apiVersion": "v1",
+        "supportedPlatforms": [
+          "linux-x64",
+          "linux-arm64",
+          "win-x64",
+          "osx-arm64"
+        ],
+        "compatibility": {
+          "targetFramework": "net11.0",
+          "minDotNetSdk": "11.0.100",
+          "minClientVersion": "0.1.0",
+          "compatibleClientRange": ">=0.1.0 <1.0.0",
+          "supportedCustomManifestSchemaVersions": [
+            "1.0.0"
+          ]
+        },
+        "capabilities": [
+          "workflows.crud",
+          "workflows.revisions.immutable",
+          "workflows.execution.elsa",
+          "activities.core.noop",
+          "activities.core.log",
+          "activities.http.request",
+          "activities.delay",
+          "activities.data.transform",
+          "inference.optional.embedded-gguf",
+          "inference.optional.openai-http",
+          "inference.optional.colab-warmup",
+          "health.liveness",
+          "health.readiness"
+        ],
+        "dependencies": [
+          {
+            "id": "Elsa.Workflows.Core",
+            "versionRange": ">=3.11.3 <4.0.0",
+            "required": true
+          },
+          {
+            "id": "Microsoft.EntityFrameworkCore.Sqlite",
+            "versionRange": ">=11.0.1 <12.0.0",
+            "required": true
+          },
+          {
+            "id": "LLamaSharp",
+            "versionRange": "0.27.0",
+            "required": false
+          }
+        ],
+        "distribution": {
+          "deploymentModel": "self-hosted-aspnetcore",
+          "lifecycleBoundary": "server-deployment",
+          "projectPath": "src/server/AutoMAUI.Server/AutoMAUI.Server.csproj"
+        }
+      },
+      {
+        "id": "maui-clients",
+        "displayName": "AutoMAUI MAUI and Web Clients",
+        "componentKind": "built-in-client",
+        "purpose": "Cross-platform native .NET MAUI and Blazor WebAssembly client applications sharing Razor UI components to author, inspect, approve, and monitor AutoMAUI workflows over HTTP.",
+        "responsibilities": [
+          "Discover latest published manifest and check client-server compatibility",
+          "Communicate with server-api exclusively over HTTP and real-time protocols",
+          "Present workflow authoring, validation diagnostics, approval, and execution status UI",
+          "Optionally trigger best-effort one-time inference warm-up during startup"
+        ],
+        "version": "0.1.0",
+        "supportedPlatforms": [
+          "android-24+",
+          "windows-10.0.17763.0+",
+          "ios-15.0+",
+          "maccatalyst-17.0+",
+          "browser-wasm"
+        ],
+        "compatibility": {
+          "targetFramework": "net11.0",
+          "requiredServerApiVersion": "v1",
+          "compatibleServerRange": ">=0.1.0 <1.0.0",
+          "communicatesWithComponentId": "server-api",
+          "manifestDiscoveryUrl": "https://manifest.automaui.tech/automaui.manifest.json"
+        },
+        "capabilities": [
+          "ui.shared-razor",
+          "ui.mudblazor",
+          "manifest.discovery",
+          "workflows.authoring",
+          "workflows.approval",
+          "inference.warmup.best-effort"
+        ],
+        "dependencies": [
+          {
+            "id": "Microsoft.Maui.Controls",
+            "versionRange": ">=11.0.0 <12.0.0",
+            "required": true
+          },
+          {
+            "id": "MudBlazor",
+            "versionRange": ">=9.16.0 <10.0.0",
+            "required": true
+          },
+          {
+            "id": "AutoMAUI.Client.Shared",
+            "versionRange": "0.1.0",
+            "required": true
+          }
+        ],
+        "distribution": {
+          "deploymentModel": "client-application",
+          "lifecycleBoundary": "client-installation",
+          "applicationId": "com.companyname.automaui.client",
+          "nativeProjectPath": "src/client/AutoMAUI.Client/AutoMAUI.Client.csproj",
+          "webProjectPath": "src/client/AutoMAUI.Client.Web/AutoMAUI.Client.Web.csproj"
+        }
+      }
+    ]
+  },
+  "manifestValidation": {
+    "subManifestId": "automaui.custom-action.validation",
+    "acceptedCustomManifestFormat": "automaui.custom-action.manifest",
+    "currentSchemaVersion": "1.0.0",
+    "supportedSchemaVersions": [
+      "1.0.0"
+    ],
+    "languageNeutral": true,
+    "unknownFieldsPolicy": "reject",
+    "limits": {
+      "maxPayloadBytes": 65536,
+      "maxActionsPerManifest": 50,
+      "maxParametersPerAction": 32,
+      "maxOutputsPerAction": 32,
+      "maxDependenciesPerManifest": 32,
+      "maxCapabilitiesPerAction": 16,
+      "maxAllowedValuesPerParameter": 64,
+      "maxIdentifierLength": 128,
+      "maxNameLength": 128,
+      "maxDescriptionLength": 1024,
+      "maxDefaultValueLength": 2048,
+      "maxRegexPatternLength": 256
+    },
+    "identifierRules": {
+      "manifestIdPattern": "^[a-z][a-z0-9-]{1,62}(\\.[a-z][a-z0-9-]{1,62})+$",
+      "actionIdPattern": "^[a-z][a-z0-9-]{1,31}(\\.[a-z][a-z0-9-]{1,31}){1,4}$",
+      "parameterNamePattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$",
+      "packageIdPattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,126}$",
+      "semverPattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "versioningRules": {
+      "scheme": "semver-2.0.0",
+      "requireStrictSemver": true,
+      "allowPreRelease": true,
+      "monotonicUpdatesRequired": true,
+      "rejectDowngrades": true
+    },
+    "integrationFamilies": [
+      {
+        "id": "selenium",
+        "displayName": "Selenium WebDriver",
+        "description": "Browser automation actions backed by Selenium WebDriver adapters."
+      },
+      {
+        "id": "robot-framework",
+        "displayName": "Robot Framework",
+        "description": "Keyword-driven automation suites and tasks executed through a bounded Robot Framework adapter."
+      },
+      {
+        "id": "http-rest",
+        "displayName": "HTTP / REST",
+        "description": "Structured HTTP and REST API integrations governed by Server destination and size policies."
+      },
+      {
+        "id": "cli-powershell",
+        "displayName": "CLI Tooling (PowerShell)",
+        "description": "Explicitly allowlisted, parameterized PowerShell tool adapters without arbitrary script execution."
+      },
+      {
+        "id": "cli-bash",
+        "displayName": "CLI Tooling (Bash)",
+        "description": "Explicitly allowlisted, parameterized Bash tool adapters without arbitrary shell execution."
+      },
+      {
+        "id": "cli-generic",
+        "displayName": "CLI Tooling (Generic)",
+        "description": "Language-neutral, explicitly allowlisted command-line tools invoked with validated arguments only."
+      }
+    ],
+    "packageDistributionTypes": [
+      "dotnet-nuget",
+      "cli-tool",
+      "python-package",
+      "container-tool",
+      "external-adapter"
+    ],
+    "rootFields": {
+      "required": [
+        { "name": "format", "type": "string", "maxLength": 128 },
+        { "name": "schemaVersion", "type": "string", "maxLength": 32 },
+        { "name": "manifestId", "type": "string", "maxLength": 128 },
+        { "name": "version", "type": "string", "maxLength": 64 },
+        { "name": "package", "type": "object" },
+        { "name": "compatibility", "type": "object" },
+        { "name": "actions", "type": "array" }
+      ],
+      "optional": [
+        { "name": "displayName", "type": "string", "maxLength": 128 },
+        { "name": "description", "type": "string", "maxLength": 1024 },
+        { "name": "author", "type": "string", "maxLength": 128 },
+        { "name": "license", "type": "string", "maxLength": 64 },
+        { "name": "homepageUrl", "type": "uri", "maxLength": 512 },
+        { "name": "dependencies", "type": "array" },
+        { "name": "deprecation", "type": "object" }
+      ]
+    },
+    "packageContract": {
+      "requiredFields": [
+        { "name": "packageId", "type": "string", "maxLength": 128 },
+        { "name": "version", "type": "string", "maxLength": 64 },
+        { "name": "distributionType", "type": "string", "maxLength": 64 }
+      ],
+      "optionalFields": [
+        { "name": "sourceUrl", "type": "uri", "maxLength": 512 },
+        { "name": "sha256", "type": "string", "maxLength": 64 },
+        { "name": "runtime", "type": "string", "maxLength": 64 }
+      ]
+    },
+    "actionContract": {
+      "requiredFields": [
+        { "name": "id", "type": "string", "maxLength": 128 },
+        { "name": "name", "type": "string", "maxLength": 128 },
+        { "name": "description", "type": "string", "maxLength": 1024 },
+        { "name": "category", "type": "string", "maxLength": 64 },
+        { "name": "integrationFamily", "type": "string", "maxLength": 64 },
+        { "name": "inputs", "type": "array" },
+        { "name": "outputs", "type": "array" }
+      ],
+      "optionalFields": [
+        { "name": "capabilities", "type": "array" },
+        { "name": "deprecation", "type": "object" }
+      ]
+    },
+    "parameterContract": {
+      "supportedTypes": [
+        "string",
+        "integer",
+        "number",
+        "boolean",
+        "array",
+        "object",
+        "uri",
+        "duration"
+      ],
+      "requiredFields": [
+        { "name": "name", "type": "string", "maxLength": 64 },
+        { "name": "type", "type": "string", "maxLength": 32 },
+        { "name": "required", "type": "boolean" },
+        { "name": "description", "type": "string", "maxLength": 1024 }
+      ],
+      "optionalFields": [
+        { "name": "defaultValue", "type": "any", "maxLength": 2048 },
+        { "name": "allowedValues", "type": "array" },
+        { "name": "numericConstraints", "type": "object" },
+        { "name": "stringConstraints", "type": "object" },
+        { "name": "sensitive", "type": "boolean" }
+      ],
+      "numericConstraints": [
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf"
+      ],
+      "stringConstraints": [
+        "minLength",
+        "maxLength",
+        "format",
+        "prefix",
+        "suffix",
+        "regex"
+      ],
+      "structuredConstraintsPreferred": true
+    },
+    "outputContract": {
+      "requiredFields": [
+        { "name": "name", "type": "string", "maxLength": 64 },
+        { "name": "type", "type": "string", "maxLength": 32 },
+        { "name": "description", "type": "string", "maxLength": 1024 }
+      ],
+      "optionalFields": [
+        { "name": "nullable", "type": "boolean" }
+      ]
+    },
+    "regexSafety": {
+      "preferStructuredConstraints": true,
+      "maxPatternLength": 256,
+      "maxMatchTimeoutMilliseconds": 100,
+      "requireNonBacktrackingEngine": true,
+      "redosProtectionRequired": true,
+      "prohibitedConstructs": [
+        "backreferences",
+        "lookahead",
+        "lookbehind",
+        "atomic-groups",
+        "nested-quantifiers",
+        "recursive-patterns"
+      ]
+    },
+    "capabilityPolicy": {
+      "manifestRegistrationDoesNotAuthorizeExecution": true,
+      "requireExplicitExecutionAdapter": true,
+      "allowedDeclaredCapabilities": [
+        "network.http.allowlisted",
+        "browser.webdriver.managed",
+        "test-runner.robot.managed",
+        "cli.allowlisted-tool",
+        "data.transform.pure",
+        "timing.bounded-delay"
+      ],
+      "prohibitedCapabilities": [
+        "arbitrary-code-execution",
+        "unrestricted-shell",
+        "unrestricted-filesystem",
+        "unrestricted-network",
+        "direct-database-access"
+      ]
+    },
+    "compatibilityAndDeprecation": {
+      "compatibilityRequiredFields": [
+        "minServerVersion",
+        "supportedPlatforms"
+      ],
+      "compatibilityOptionalFields": [
+        "maxServerVersion",
+        "requiredServerApiVersion"
+      ],
+      "deprecationFields": [
+        "isDeprecated",
+        "deprecatedSinceVersion",
+        "replacementActionId",
+        "removalTargetVersion",
+        "message"
+      ],
+      "rejectUnsupportedSchemaVersion": true,
+      "rejectIncompatibleManifest": true
+    },
+    "errorCodes": [
+      {
+        "code": "MANIFEST_INVALID_JSON",
+        "description": "The submitted document is not valid UTF-8 JSON."
+      },
+      {
+        "code": "MANIFEST_PAYLOAD_TOO_LARGE",
+        "description": "The submitted manifest exceeds the maximum allowed payload size."
+      },
+      {
+        "code": "MANIFEST_UNSUPPORTED_FORMAT",
+        "description": "The manifest format identifier does not match automaui.custom-action.manifest."
+      },
+      {
+        "code": "MANIFEST_UNSUPPORTED_SCHEMA_VERSION",
+        "description": "The declared schemaVersion is not in supportedSchemaVersions."
+      },
+      {
+        "code": "MANIFEST_UNKNOWN_FIELD",
+        "description": "The manifest contains an unrecognized field prohibited by unknownFieldsPolicy."
+      },
+      {
+        "code": "MANIFEST_MISSING_REQUIRED_FIELD",
+        "description": "A required root, package, action, parameter, or output field is missing or empty."
+      },
+      {
+        "code": "MANIFEST_INVALID_IDENTIFIER",
+        "description": "A manifest, action, package, or parameter identifier violates the required pattern or length."
+      },
+      {
+        "code": "MANIFEST_INVALID_VERSION",
+        "description": "A version string does not conform to SemVer 2.0.0 or violates monotonic update rules."
+      },
+      {
+        "code": "MANIFEST_DUPLICATE_ACTION_ID",
+        "description": "Two or more actions in the same manifest declare the same action identifier."
+      },
+      {
+        "code": "MANIFEST_UNSUPPORTED_INTEGRATION_FAMILY",
+        "description": "An action references an integrationFamily not listed in manifestValidation.integrationFamilies."
+      },
+      {
+        "code": "MANIFEST_INVALID_PARAMETER_TYPE",
+        "description": "A parameter or output declares a data type outside parameterContract.supportedTypes."
+      },
+      {
+        "code": "MANIFEST_INVALID_CONSTRAINT",
+        "description": "Numeric, string, defaultValue, or allowedValues constraints are contradictory or out of bounds."
+      },
+      {
+        "code": "MANIFEST_UNSAFE_REGEX",
+        "description": "A regular expression exceeds maxPatternLength, uses prohibited constructs, or fails ReDoS safety validation."
+      },
+      {
+        "code": "MANIFEST_PROHIBITED_CAPABILITY",
+        "description": "An action declares a capability prohibited by Server security policy."
+      },
+      {
+        "code": "MANIFEST_INCOMPATIBLE_VERSION",
+        "description": "The manifest compatibility range is incompatible with the running AutoMAUI Server."
+      },
+      {
+        "code": "MANIFEST_LIMIT_EXCEEDED",
+        "description": "A collection count or string length exceeds the limits defined in manifestValidation.limits."
+      }
+    ]
+  }
+}

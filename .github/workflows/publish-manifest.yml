@@ -1,0 +1,123 @@
+name: Publish Public Manifest
+
+on:
+  push:
+    branches:
+      - "*"
+    paths:
+      - 'manifest/**'
+      - '.github/workflows/publish-manifest.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'manifest/**'
+      - '.github/workflows/publish-manifest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-manifest
+  cancel-in-progress: false
+
+jobs:
+  validate-manifest:
+    name: Validate canonical manifest
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET SDK from global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore server test project
+        run: dotnet restore tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj
+
+      - name: Build server test project
+        run: dotnet build tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj --no-restore
+
+      - name: Run public manifest validation tests
+        run: dotnet test tests/server/AutoMAUI.Server.Tests/AutoMAUI.Server.Tests.csproj --no-build --filter "Category=PublicManifest" --verbosity normal
+
+  publish-gh-pages:
+    name: Publish manifest to gh-pages
+    needs: validate-manifest
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout source branch
+        uses: actions/checkout@v7
+        with:
+          path: source
+
+      - name: Extract manifest version and validate immutable version policy
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          MANIFEST_PATH="source/manifest/automaui.manifest.json"
+          VERSION=$(jq -er '.manifestVersion' "$MANIFEST_PATH")
+          DOMAIN=$(jq -er '.publication.customDomain' "$MANIFEST_PATH")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare gh-pages branch workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-checkout "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages-work
+          cd gh-pages-work
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages
+            git checkout -B gh-pages origin/gh-pages
+          else
+            git checkout --orphan gh-pages
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+
+      - name: Stage validated manifest, immutable version copy, and CNAME
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          DOMAIN="${{ steps.meta.outputs.domain }}"
+          VERSION_DIR="gh-pages-work/versions/${VERSION}"
+          VERSION_FILE="${VERSION_DIR}/automaui.manifest.json"
+
+          if [ -f "$VERSION_FILE" ] && ! cmp -s "source/manifest/automaui.manifest.json" "$VERSION_FILE"; then
+            echo "::error::Immutable version ${VERSION} already exists on gh-pages with different content. Bump manifestVersion before publishing."
+            exit 1
+          fi
+
+          cp -R source/manifest/. gh-pages-work/
+          mkdir -p "$VERSION_DIR"
+          cp source/manifest/automaui.manifest.json "$VERSION_FILE"
+          printf '%s\n' "$DOMAIN" > gh-pages-work/CNAME
+          touch gh-pages-work/.nojekyll
+
+          jq empty gh-pages-work/automaui.manifest.json
+          jq empty "$VERSION_FILE"
+
+      - name: Commit and push gh-pages publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd gh-pages-work
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No manifest publication changes to push."
+            exit 0
+          fi
+          git commit -m "Publish AutoMAUI manifest v${{ steps.meta.outputs.version }}"
+          git push origin gh-pages
