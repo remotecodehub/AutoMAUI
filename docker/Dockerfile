@@ -1,26 +1,30 @@
 # ==============================================================================
-# AutoMAUI Portable Multi-Role Container Image (Stage 09.01)
-# Supports AUTOMAI_CONTAINER_ROLE=api (CPU-only) and AUTOMAI_CONTAINER_ROLE=inference (GPU)
+# AutoMAUI Portable Multi-Role Container Image (Stage 09.01 / Stage 04 Prebuilt)
+# Target architecture: linux/amd64
+# Supports:
+#   - AUTOMAI_CONTAINER_ROLE=api (CPU-only) | inference (GPU)
+#   - AUTOMAI_INFERENCE_BACKEND=cuda (default) | vulkan
+# Uses pinned official precompiled llama.cpp binaries (no source compilation).
 # Never embeds GGUF model weights or credentials into image layers.
 # ==============================================================================
 
 ARG DOTNET_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:11.0.101
 ARG DOTNET_ASPNET_IMAGE=mcr.microsoft.com/dotnet/aspnet:11.0.1
-ARG LLAMA_BUILD_IMAGE=nvidia/cuda:12.6.3-devel-ubuntu24.04
-ARG RUNTIME_BASE_IMAGE=nvidia/cuda:12.6.3-runtime-ubuntu24.04
-ARG ENABLE_CUDA=1
-ARG LLAMA_CPP_REF=master
+ARG RUNTIME_BASE_IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu24.04
+ARG LLAMA_CPP_RELEASE=b13523
+ARG LLAMA_CUDA_ASSET=llama-b13523-bin-ubuntu-cuda-12.8-x64.tar.gz
+ARG LLAMA_VULKAN_ASSET=llama-b13523-bin-ubuntu-vulkan-x64.tar.gz
 ARG CLOUDFLARED_VERSION=2025.2.1
 
 # ------------------------------------------------------------------------------
-# Stage 0: Official .NET 11 ASP.NET Core runtime image (avoids shipping SDK in final image)
+# Stage 0: Official .NET 11 ASP.NET Core runtime image (avoids shipping SDK)
 # ------------------------------------------------------------------------------
-FROM ${DOTNET_ASPNET_IMAGE} AS dotnet-runtime
+FROM --platform=linux/amd64 ${DOTNET_ASPNET_IMAGE} AS dotnet-runtime
 
 # ------------------------------------------------------------------------------
-# Stage 1: Build and publish AutoMAUI.Server (.NET 11)
+# Stage 1: Build and publish AutoMAUI.Server (.NET 11.0.101)
 # ------------------------------------------------------------------------------
-FROM ${DOTNET_SDK_IMAGE} AS server-build
+FROM --platform=linux/amd64 ${DOTNET_SDK_IMAGE} AS server-build
 WORKDIR /src
 
 COPY global.json ./
@@ -40,88 +44,97 @@ RUN dotnet publish src/server/AutoMAUI.Server/AutoMAUI.Server.csproj \
     -o /out/server
 
 # ------------------------------------------------------------------------------
-# Stage 2: Build llama.cpp (llama-server) and acquire official cloudflared binary
+# Stage 2: Download pinned official precompiled llama-server (CUDA + Vulkan) and cloudflared
 # ------------------------------------------------------------------------------
-FROM ${LLAMA_BUILD_IMAGE} AS llama-build
-ARG ENABLE_CUDA
-ARG LLAMA_CPP_REF
+FROM --platform=linux/amd64 ubuntu:24.04 AS binary-fetch
+ARG LLAMA_CPP_RELEASE
+ARG LLAMA_CUDA_ASSET
+ARG LLAMA_VULKAN_ASSET
 ARG CLOUDFLARED_VERSION
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
     ca-certificates \
-    cmake \
     curl \
-    git \
-    libcurl4-openssl-dev \
-    ninja-build \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /build
-RUN git clone --depth 1 --branch "${LLAMA_CPP_REF}" https://github.com/ggml-org/llama.cpp.git llama.cpp
+WORKDIR /tmp/fetch
 
-WORKDIR /build/llama.cpp
-RUN if [ "${ENABLE_CUDA}" = "1" ]; then \
-        cmake -B build -G Ninja \
-            -DGGML_CUDA=ON \
-            -DLLAMA_BUILD_SERVER=ON \
-            -DLLAMA_BUILD_TESTS=OFF \
-            -DLLAMA_BUILD_EXAMPLES=OFF \
-            -DCMAKE_BUILD_TYPE=Release; \
-    else \
-        cmake -B build -G Ninja \
-            -DGGML_CUDA=OFF \
-            -DLLAMA_BUILD_SERVER=ON \
-            -DLLAMA_BUILD_TESTS=OFF \
-            -DLLAMA_BUILD_EXAMPLES=OFF \
-            -DCMAKE_BUILD_TYPE=Release; \
-    fi \
-    && cmake --build build --target llama-server -j "$(nproc)" \
-    && mkdir -p /out/llama/bin /out/llama/lib \
-    && cp build/bin/llama-server /out/llama/bin/llama-server \
-    && find build/bin -maxdepth 1 -name '*.so*' -exec cp -P {} /out/llama/lib/ \;
+# Download and extract official CUDA 12.8 precompiled llama-server and co-located backend plugins/shared libraries
+RUN curl -fsSL --retry 3 --retry-delay 5 \
+    "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_RELEASE}/${LLAMA_CUDA_ASSET}" \
+    -o /tmp/fetch/llama-cuda.tar.gz \
+    && mkdir -p /tmp/fetch/cuda /out/llama/cuda \
+    && tar -xzf /tmp/fetch/llama-cuda.tar.gz -C /tmp/fetch/cuda \
+    && LLAMA_BIN="$(find /tmp/fetch/cuda -type f -name 'llama-server' | head -n 1)" \
+    && test -n "${LLAMA_BIN}" \
+    && cp "${LLAMA_BIN}" /out/llama/cuda/llama-server \
+    && chmod 0755 /out/llama/cuda/llama-server \
+    && find /tmp/fetch/cuda \( -type f -o -type l \) -name '*.so*' -exec cp -P {} /out/llama/cuda/ \; \
+    && rm -rf /tmp/fetch/llama-cuda.tar.gz /tmp/fetch/cuda
 
-RUN curl -fsSL \
+# Download and extract official Vulkan precompiled llama-server and co-located backend plugins/shared libraries
+RUN curl -fsSL --retry 3 --retry-delay 5 \
+    "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_CPP_RELEASE}/${LLAMA_VULKAN_ASSET}" \
+    -o /tmp/fetch/llama-vulkan.tar.gz \
+    && mkdir -p /tmp/fetch/vulkan /out/llama/vulkan \
+    && tar -xzf /tmp/fetch/llama-vulkan.tar.gz -C /tmp/fetch/vulkan \
+    && LLAMA_BIN="$(find /tmp/fetch/vulkan -type f -name 'llama-server' | head -n 1)" \
+    && test -n "${LLAMA_BIN}" \
+    && cp "${LLAMA_BIN}" /out/llama/vulkan/llama-server \
+    && chmod 0755 /out/llama/vulkan/llama-server \
+    && find /tmp/fetch/vulkan \( -type f -o -type l \) -name '*.so*' -exec cp -P {} /out/llama/vulkan/ \; \
+    && rm -rf /tmp/fetch/llama-vulkan.tar.gz /tmp/fetch/vulkan
+
+# Download official cloudflared binary
+RUN curl -fsSL --retry 3 --retry-delay 5 \
     "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64" \
     -o /out/cloudflared \
-    && chmod +x /out/cloudflared
+    && chmod 0755 /out/cloudflared
 
 # ------------------------------------------------------------------------------
-# Stage 3: Portable multi-role runtime (AutoMAUI API + llama-server + cloudflared)
+# Stage 3: Portable multi-role runtime (AutoMAUI API + CUDA/Vulkan llama-server + cloudflared)
 # ------------------------------------------------------------------------------
-FROM ${RUNTIME_BASE_IMAGE} AS runtime
+FROM --platform=linux/amd64 ${RUNTIME_BASE_IMAGE} AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     jq \
+    libcurl4t64 \
     libgomp1 \
     libicu74 \
     libssl3 \
+    libvulkan1 \
+    mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy .NET 11 ASP.NET Core runtime (not the full SDK) so the image runs both API and inference roles.
+# Enable both CUDA compute and NVIDIA Vulkan ICD exposure under NVIDIA Container Toolkit
+ENV NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+
+# Copy .NET 11 ASP.NET Core runtime (not the full SDK)
 COPY --from=dotnet-runtime /usr/share/dotnet /usr/share/dotnet
 ENV DOTNET_ROOT=/usr/share/dotnet
-ENV PATH="/usr/share/dotnet:/app/llama/bin:${PATH}"
-ENV LD_LIBRARY_PATH="/app/llama/lib:${LD_LIBRARY_PATH}"
+ENV PATH="/usr/share/dotnet:${PATH}"
 
 WORKDIR /app
 COPY --from=server-build /out/server /app/server
-COPY --from=llama-build /out/llama /app/llama
-COPY --from=llama-build /out/cloudflared /usr/local/bin/cloudflared
+COPY --from=binary-fetch /out/llama/cuda /app/llama/cuda
+COPY --from=binary-fetch /out/llama/vulkan /app/llama/vulkan
+COPY --from=binary-fetch /out/cloudflared /usr/local/bin/cloudflared
 COPY docker/entrypoint.sh /app/scripts/entrypoint.sh
 COPY docker/download-model.sh /app/scripts/download-model.sh
 COPY docker/healthcheck.sh /app/scripts/healthcheck.sh
 
 RUN sed -i 's/\r$//' /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
-    && chmod +x /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
+    && chmod 0755 /app/scripts/entrypoint.sh /app/scripts/download-model.sh /app/scripts/healthcheck.sh \
     && mkdir -p /models /data
 
 # Portable runtime defaults (override via environment variables / provider secret injection)
 ENV AUTOMAI_CONTAINER_ROLE=api \
+    AUTOMAI_INFERENCE_BACKEND=cuda \
     AUTOMAI_SERVER_HOST=0.0.0.0 \
     AUTOMAI_SERVER_PORT=8080 \
     AUTOMAI_MODELS_DIR=/models \

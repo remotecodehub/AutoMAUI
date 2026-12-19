@@ -2,18 +2,46 @@
 set -Eeuo pipefail
 
 # ==============================================================================
-# AutoMAUI Portable Container Entrypoint (Stage 09.01)
-# Supports AUTOMAI_CONTAINER_ROLE=api|inference
+# AutoMAUI Portable Container Entrypoint (Stage 09.01 / Prebuilt Backends)
+# Supports:
+#   - AUTOMAI_CONTAINER_ROLE=api|inference
+#   - AUTOMAI_INFERENCE_BACKEND=cuda|vulkan (or --backend cuda|vulkan; defaults to cuda)
 # Never prints or passes secrets in command-line arguments.
 # ==============================================================================
 
 ROLE="${AUTOMAI_CONTAINER_ROLE:-api}"
+BACKEND_RAW="${AUTOMAI_INFERENCE_BACKEND:-}"
 HOST="${AUTOMAI_SERVER_HOST:-0.0.0.0}"
 PORT="${AUTOMAI_SERVER_PORT:-8080}"
 STARTUP_TIMEOUT="${AUTOMAI_STARTUP_TIMEOUT:-300}"
 
+# Parse optional Docker runtime arguments (for example: --backend vulkan)
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --backend)
+            if [[ $# -lt 2 ]]; then
+                echo "[AutoMAUI][ERROR] Missing value after --backend. Expected 'cuda' or 'vulkan'." >&2
+                exit 1
+            fi
+            BACKEND_RAW="$2"
+            shift 2
+            ;;
+        --backend=*)
+            BACKEND_RAW="${1#*=}"
+            shift
+            ;;
+        *)
+            echo "[AutoMAUI][ERROR] Unsupported runtime argument '$1'." >&2
+            exit 1
+            ;;
+    esac
+done
+
 LLAMA_PID=""
 TUNNEL_PID=""
+LLAMA_BIN=""
+LLAMA_LIB_DIR=""
+BACKEND=""
 
 cleanup() {
     echo "[AutoMAUI] Shutting down container processes..."
@@ -28,6 +56,41 @@ cleanup() {
 
 trap cleanup SIGTERM SIGINT
 
+resolve_inference_backend() {
+    local normalized
+    normalized="$(printf '%s' "${BACKEND_RAW}" | tr '[:upper:]' '[:lower:]' | xargs)"
+
+    # Default to cuda when backend argument / environment variable is absent or empty.
+    if [[ -z "$normalized" ]]; then
+        normalized="cuda"
+    fi
+
+    case "$normalized" in
+        cuda)
+            BACKEND="cuda"
+            LLAMA_LIB_DIR="/app/llama/cuda"
+            LLAMA_BIN="${LLAMA_LIB_DIR}/llama-server"
+            ;;
+        vulkan)
+            BACKEND="vulkan"
+            LLAMA_LIB_DIR="/app/llama/vulkan"
+            LLAMA_BIN="${LLAMA_LIB_DIR}/llama-server"
+            ;;
+        *)
+            echo "[AutoMAUI][ERROR] Unsupported AUTOMAI_INFERENCE_BACKEND='${BACKEND_RAW}'. Expected 'cuda' or 'vulkan'." >&2
+            exit 1
+            ;;
+    esac
+
+    if [[ ! -x "$LLAMA_BIN" ]]; then
+        echo "[AutoMAUI][ERROR] Selected llama-server binary for backend '${BACKEND}' is missing or not executable at '${LLAMA_BIN}'." >&2
+        exit 1
+    fi
+
+    export LD_LIBRARY_PATH="${LLAMA_LIB_DIR}:${LD_LIBRARY_PATH:-}"
+    echo "[AutoMAUI] Selected inference backend: ${BACKEND} (${LLAMA_BIN})"
+}
+
 run_api_role() {
     echo "[AutoMAUI] Starting AutoMAUI.Server in API role on http://${HOST}:${PORT} (GPU not required)..."
     export ASPNETCORE_URLS="http://${HOST}:${PORT}"
@@ -35,19 +98,30 @@ run_api_role() {
 }
 
 validate_gpu_for_inference() {
-    if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
-        echo "[AutoMAUI] NVIDIA GPU detected:"
-        nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || true
-        return 0
+    if [[ "$BACKEND" == "cuda" ]]; then
+        if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+            echo "[AutoMAUI] NVIDIA GPU detected for CUDA backend:"
+            nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || true
+            return 0
+        fi
+    elif [[ "$BACKEND" == "vulkan" ]]; then
+        if [[ -d /dev/dri ]] && ls /dev/dri/renderD* >/dev/null 2>&1; then
+            echo "[AutoMAUI] DRM render device detected for Vulkan backend."
+            return 0
+        fi
+        if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+            echo "[AutoMAUI] NVIDIA GPU detected for Vulkan backend."
+            return 0
+        fi
     fi
 
     if [[ "${AUTOMAI_ALLOW_CPU_FALLBACK:-false}" == "true" ]]; then
-        echo "[AutoMAUI][WARN] No NVIDIA GPU detected; explicit CPU fallback enabled (AUTOMAI_ALLOW_CPU_FALLBACK=true)."
+        echo "[AutoMAUI][WARN] No compatible GPU detected for backend '${BACKEND}'; explicit CPU fallback enabled (AUTOMAI_ALLOW_CPU_FALLBACK=true)."
         export AUTOMAI_GPU_LAYERS=0
         return 0
     fi
 
-    echo "[AutoMAUI][ERROR] No NVIDIA GPU detected and AUTOMAI_ALLOW_CPU_FALLBACK is not true. Aborting inference startup." >&2
+    echo "[AutoMAUI][ERROR] No compatible GPU detected for backend '${BACKEND}' and AUTOMAI_ALLOW_CPU_FALLBACK is not true. Aborting inference startup." >&2
     exit 1
 }
 
@@ -107,6 +181,7 @@ start_cloudflare_tunnel() {
 
 run_inference_role() {
     echo "[AutoMAUI] Starting AutoMAUI in INFERENCE role..."
+    resolve_inference_backend
     validate_gpu_for_inference
 
     local model_file
@@ -122,8 +197,8 @@ run_inference_role() {
         export LLAMA_API_KEY="$AUTOMAI_INFERENCE_API_KEY"
     fi
 
-    echo "[AutoMAUI] Launching llama-server on ${HOST}:${PORT} (ctx=${ctx_size}, ngl=${gpu_layers}, parallel=${parallel})..."
-    llama-server \
+    echo "[AutoMAUI] Launching llama-server (${BACKEND}) on ${HOST}:${PORT} (ctx=${ctx_size}, ngl=${gpu_layers}, parallel=${parallel})..."
+    "$LLAMA_BIN" \
         --model "$model_file" \
         --host "$HOST" \
         --port "$PORT" \
@@ -142,7 +217,7 @@ run_inference_role() {
         fi
 
         if /app/scripts/healthcheck.sh >/dev/null 2>&1; then
-            echo "[AutoMAUI] llama-server is ready."
+            echo "[AutoMAUI] llama-server (${BACKEND}) is ready."
             break
         fi
 
