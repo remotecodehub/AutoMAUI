@@ -1,10 +1,20 @@
 namespace AutoMAUI.Server.Domain.Workflows;
 
 /// <summary>
-/// Represents a tracked workflow execution record correlated with a specific workflow revision.
+/// Represents a tracked workflow execution record correlated with an immutable workflow revision.
 /// </summary>
 public sealed class WorkflowExecutionRecord
 {
+    /// <summary>
+    /// Maximum allowed character length for a stored runtime correlation identifier.
+    /// </summary>
+    public const int MaxRuntimeInstanceIdLength = 128;
+
+    /// <summary>
+    /// Maximum allowed character length for a stored safe failure summary.
+    /// </summary>
+    public const int MaxFailureMessageLength = 2000;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="WorkflowExecutionRecord"/> class.
     /// </summary>
@@ -13,6 +23,7 @@ public sealed class WorkflowExecutionRecord
     /// <param name="workflowRevisionId">The specific revision identifier executed.</param>
     /// <param name="revisionNumber">The revision number executed.</param>
     /// <param name="status">The execution lifecycle status.</param>
+    /// <param name="runtimeInstanceId">The optional runtime correlation identifier.</param>
     /// <param name="createdAtUtc">The UTC timestamp when the execution record was created.</param>
     /// <param name="startedAtUtc">The optional UTC timestamp when execution started.</param>
     /// <param name="completedAtUtc">The optional UTC timestamp when execution completed.</param>
@@ -23,6 +34,7 @@ public sealed class WorkflowExecutionRecord
         WorkflowRevisionId workflowRevisionId,
         int revisionNumber,
         WorkflowExecutionStatus status,
+        string? runtimeInstanceId,
         DateTimeOffset createdAtUtc,
         DateTimeOffset? startedAtUtc,
         DateTimeOffset? completedAtUtc,
@@ -53,10 +65,11 @@ public sealed class WorkflowExecutionRecord
         WorkflowRevisionId = workflowRevisionId;
         RevisionNumber = revisionNumber;
         Status = status;
+        RuntimeInstanceId = NormalizeOptional(runtimeInstanceId, MaxRuntimeInstanceIdLength);
         CreatedAtUtc = createdAtUtc;
         StartedAtUtc = startedAtUtc;
         CompletedAtUtc = completedAtUtc;
-        FailureMessage = failureMessage;
+        FailureMessage = NormalizeOptional(failureMessage, MaxFailureMessageLength);
     }
 
     /// <summary>
@@ -82,7 +95,12 @@ public sealed class WorkflowExecutionRecord
     /// <summary>
     /// Gets the current status of the execution record.
     /// </summary>
-    public WorkflowExecutionStatus Status { get; }
+    public WorkflowExecutionStatus Status { get; private set; }
+
+    /// <summary>
+    /// Gets the optional runtime instance identifier correlating this record with the workflow engine.
+    /// </summary>
+    public string? RuntimeInstanceId { get; private set; }
 
     /// <summary>
     /// Gets the UTC timestamp when the execution record was created.
@@ -92,17 +110,24 @@ public sealed class WorkflowExecutionRecord
     /// <summary>
     /// Gets the UTC timestamp when execution started, if applicable.
     /// </summary>
-    public DateTimeOffset? StartedAtUtc { get; }
+    public DateTimeOffset? StartedAtUtc { get; private set; }
 
     /// <summary>
     /// Gets the UTC timestamp when execution finished, if applicable.
     /// </summary>
-    public DateTimeOffset? CompletedAtUtc { get; }
+    public DateTimeOffset? CompletedAtUtc { get; private set; }
 
     /// <summary>
     /// Gets the optional safe failure diagnostic message.
     /// </summary>
-    public string? FailureMessage { get; }
+    public string? FailureMessage { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the execution has reached a terminal state.
+    /// </summary>
+    public bool IsTerminal => Status is WorkflowExecutionStatus.Completed
+        or WorkflowExecutionStatus.Failed
+        or WorkflowExecutionStatus.Canceled;
 
     /// <summary>
     /// Creates a new pending execution record correlated with the specified revision.
@@ -120,6 +145,7 @@ public sealed class WorkflowExecutionRecord
             revision.Id,
             revision.RevisionNumber,
             WorkflowExecutionStatus.Pending,
+            runtimeInstanceId: null,
             utcNow,
             startedAtUtc: null,
             completedAtUtc: null,
@@ -138,6 +164,7 @@ public sealed class WorkflowExecutionRecord
     /// <param name="startedAtUtc">The optional UTC start timestamp.</param>
     /// <param name="completedAtUtc">The optional UTC completion timestamp.</param>
     /// <param name="failureMessage">An optional safe failure message.</param>
+    /// <param name="runtimeInstanceId">An optional runtime instance correlation identifier.</param>
     /// <returns>The rehydrated <see cref="WorkflowExecutionRecord"/>.</returns>
     public static WorkflowExecutionRecord Rehydrate(
         WorkflowExecutionId id,
@@ -148,7 +175,8 @@ public sealed class WorkflowExecutionRecord
         DateTimeOffset createdAtUtc,
         DateTimeOffset? startedAtUtc,
         DateTimeOffset? completedAtUtc,
-        string? failureMessage)
+        string? failureMessage,
+        string? runtimeInstanceId = null)
     {
         return new WorkflowExecutionRecord(
             id,
@@ -156,9 +184,121 @@ public sealed class WorkflowExecutionRecord
             workflowRevisionId,
             revisionNumber,
             status,
+            runtimeInstanceId,
             createdAtUtc,
             startedAtUtc,
             completedAtUtc,
             failureMessage);
+    }
+
+    /// <summary>
+    /// Transitions the execution from <see cref="WorkflowExecutionStatus.Pending"/> to <see cref="WorkflowExecutionStatus.Running"/>.
+    /// </summary>
+    /// <param name="runtimeInstanceId">The optional runtime correlation identifier.</param>
+    /// <param name="startedAtUtc">The UTC timestamp when execution began.</param>
+    public void MarkRunning(string? runtimeInstanceId, DateTimeOffset startedAtUtc)
+    {
+        if (Status != WorkflowExecutionStatus.Pending)
+        {
+            throw new WorkflowDomainException($"Cannot mark execution as running from state '{Status}'.");
+        }
+
+        Status = WorkflowExecutionStatus.Running;
+        StartedAtUtc = startedAtUtc;
+        RuntimeInstanceId = NormalizeOptional(runtimeInstanceId, MaxRuntimeInstanceIdLength) ?? RuntimeInstanceId;
+    }
+
+    /// <summary>
+    /// Transitions an active execution to <see cref="WorkflowExecutionStatus.Completed"/>.
+    /// </summary>
+    /// <param name="runtimeInstanceId">The optional runtime correlation identifier.</param>
+    /// <param name="startedAtUtc">The optional UTC start timestamp if not already recorded.</param>
+    /// <param name="completedAtUtc">The UTC timestamp when execution finished.</param>
+    public void MarkCompleted(
+        string? runtimeInstanceId,
+        DateTimeOffset? startedAtUtc,
+        DateTimeOffset completedAtUtc)
+    {
+        EnsureNotTerminal(WorkflowExecutionStatus.Completed);
+
+        Status = WorkflowExecutionStatus.Completed;
+        StartedAtUtc ??= startedAtUtc ?? completedAtUtc;
+        CompletedAtUtc = completedAtUtc;
+        RuntimeInstanceId = NormalizeOptional(runtimeInstanceId, MaxRuntimeInstanceIdLength) ?? RuntimeInstanceId;
+        FailureMessage = null;
+    }
+
+    /// <summary>
+    /// Transitions an active execution to <see cref="WorkflowExecutionStatus.Failed"/> with a safe diagnostic message.
+    /// </summary>
+    /// <param name="failureMessage">A safe failure description.</param>
+    /// <param name="runtimeInstanceId">The optional runtime correlation identifier.</param>
+    /// <param name="startedAtUtc">The optional UTC start timestamp if not already recorded.</param>
+    /// <param name="completedAtUtc">The UTC timestamp when failure occurred.</param>
+    public void MarkFailed(
+        string failureMessage,
+        string? runtimeInstanceId,
+        DateTimeOffset? startedAtUtc,
+        DateTimeOffset completedAtUtc)
+    {
+        EnsureNotTerminal(WorkflowExecutionStatus.Failed);
+
+        var normalizedMessage = NormalizeOptional(failureMessage, MaxFailureMessageLength)
+            ?? "Workflow execution failed.";
+
+        Status = WorkflowExecutionStatus.Failed;
+        StartedAtUtc ??= startedAtUtc ?? completedAtUtc;
+        CompletedAtUtc = completedAtUtc;
+        RuntimeInstanceId = NormalizeOptional(runtimeInstanceId, MaxRuntimeInstanceIdLength) ?? RuntimeInstanceId;
+        FailureMessage = normalizedMessage;
+    }
+
+    /// <summary>
+    /// Transitions an active execution to <see cref="WorkflowExecutionStatus.Canceled"/>.
+    /// </summary>
+    /// <param name="runtimeInstanceId">The optional runtime correlation identifier.</param>
+    /// <param name="startedAtUtc">The optional UTC start timestamp if not already recorded.</param>
+    /// <param name="completedAtUtc">The UTC timestamp when cancellation completed.</param>
+    public void MarkCanceled(
+        string? runtimeInstanceId,
+        DateTimeOffset? startedAtUtc,
+        DateTimeOffset completedAtUtc)
+    {
+        EnsureNotTerminal(WorkflowExecutionStatus.Canceled);
+
+        Status = WorkflowExecutionStatus.Canceled;
+        StartedAtUtc ??= startedAtUtc;
+        CompletedAtUtc = completedAtUtc;
+        RuntimeInstanceId = NormalizeOptional(runtimeInstanceId, MaxRuntimeInstanceIdLength) ?? RuntimeInstanceId;
+    }
+
+    /// <summary>
+    /// Ensures the execution has not already transitioned into a terminal state.
+    /// </summary>
+    /// <param name="targetStatus">The requested target status.</param>
+    private void EnsureNotTerminal(WorkflowExecutionStatus targetStatus)
+    {
+        if (IsTerminal)
+        {
+            throw new WorkflowDomainException(
+                $"Cannot transition execution from terminal state '{Status}' to '{targetStatus}'.");
+        }
+    }
+
+    /// <summary>
+    /// Trims and truncates an optional string value to the specified maximum length.
+    /// </summary>
+    /// <param name="value">The raw optional string.</param>
+    /// <param name="maxLength">The maximum allowed length.</param>
+    /// <returns>The normalized string, or <see langword="null"/> when empty or whitespace.</returns>
+    private static string? NormalizeOptional(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 }

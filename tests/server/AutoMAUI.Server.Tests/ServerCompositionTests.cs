@@ -1,10 +1,13 @@
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Persistence;
 using AutoMAUI.Server.Application.Workflows;
+using AutoMAUI.Server.Application.Workflows.Activities;
+using AutoMAUI.Server.Application.Workflows.Executions;
 using AutoMAUI.Server.Application.Workflows.Ports;
 using AutoMAUI.Server.Composition;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -23,6 +26,8 @@ public sealed class ServerCompositionTests
     {
         var configuration = new ConfigurationBuilder().Build();
         var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IHostApplicationLifetime, FakeHostApplicationLifetime>();
 
         services.AddAutoMauiServer(configuration);
 
@@ -32,8 +37,13 @@ public sealed class ServerCompositionTests
         var timeProvider = provider.GetRequiredService<TimeProvider>();
         var options = provider.GetRequiredService<IOptions<ServerOptions>>().Value;
         var databaseOptions = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+        var executionOptions = provider.GetRequiredService<IOptions<WorkflowExecutionOptions>>().Value;
         var workflowService = scope.ServiceProvider.GetRequiredService<IWorkflowService>();
         var workflowRepository = scope.ServiceProvider.GetRequiredService<IWorkflowRepository>();
+        var executionService = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionService>();
+        var executionRepository = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        var executionRuntime = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionRuntime>();
+        var activityCatalog = scope.ServiceProvider.GetRequiredService<IActivityCatalog>();
         var databaseInitializer = scope.ServiceProvider.GetRequiredService<IWorkflowDatabaseInitializer>();
 
         Assert.Same(TimeProvider.System, timeProvider);
@@ -42,8 +52,13 @@ public sealed class ServerCompositionTests
         Assert.False(options.EnableHttpsRedirection);
         Assert.Equal("Data Source=automaui.db", databaseOptions.ConnectionString);
         Assert.True(databaseOptions.AutoMigrateOnStartup);
+        Assert.Equal(60, executionOptions.ExecutionTimeoutSeconds);
         Assert.NotNull(workflowService);
         Assert.NotNull(workflowRepository);
+        Assert.NotNull(executionService);
+        Assert.NotNull(executionRepository);
+        Assert.NotNull(executionRuntime);
+        Assert.NotNull(activityCatalog);
         Assert.NotNull(databaseInitializer);
     }
 

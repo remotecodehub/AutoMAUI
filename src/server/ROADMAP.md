@@ -29,12 +29,12 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 
 **Goal:** Execute validated workflow definitions through Elsa.
 
-- [ ] Integrate Elsa in Infrastructure and register it through Composition.
-- [ ] Define the minimal supported activity catalog and workflow translation boundary.
-- [ ] Validate workflow definitions before execution.
-- [ ] Support starting, inspecting, and cancelling executions where supported.
-- [ ] Persist execution status and correlate each execution with its workflow revision.
-- [ ] Add integration and end-to-end tests for the execution lifecycle.
+- [x] Integrate Elsa in Infrastructure and register it through Composition.
+- [x] Define the minimal supported activity catalog and workflow translation boundary.
+- [x] Validate workflow definitions before execution.
+- [x] Support starting, inspecting, and cancelling executions where supported.
+- [x] Persist execution status and correlate each execution with its workflow revision.
+- [x] Add integration and end-to-end tests for the execution lifecycle.
 
 ## Stage 04 — First automation capabilities
 

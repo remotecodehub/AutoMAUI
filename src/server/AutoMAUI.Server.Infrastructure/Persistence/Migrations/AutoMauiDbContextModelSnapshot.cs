@@ -78,6 +78,10 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.Property<int>("RevisionNumber")
                 .HasColumnType("INTEGER");
 
+            b.Property<string>("RuntimeInstanceId")
+                .HasMaxLength(128)
+                .HasColumnType("TEXT");
+
             b.Property<DateTimeOffset?>("StartedAtUtc")
                 .HasColumnType("TEXT");
 
@@ -91,6 +95,9 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
                 .HasColumnType("TEXT");
 
             b.HasKey("Id");
+
+            b.HasIndex("RuntimeInstanceId")
+                .HasDatabaseName("IX_WorkflowExecutions_RuntimeInstanceId");
 
             b.HasIndex("WorkflowRevisionId");
 

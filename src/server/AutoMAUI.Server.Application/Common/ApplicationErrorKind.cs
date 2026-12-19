@@ -18,5 +18,10 @@ public enum ApplicationErrorKind
     /// <summary>
     /// The operation conflicted with existing persisted state (for example, duplicate name or stale revision).
     /// </summary>
-    Conflict = 2
+    Conflict = 2,
+
+    /// <summary>
+    /// The workflow execution runtime encountered an unexpected startup or operational failure.
+    /// </summary>
+    RuntimeFailure = 3
 }

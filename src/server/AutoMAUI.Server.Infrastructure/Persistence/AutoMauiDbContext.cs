@@ -116,11 +116,14 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
             entity.Property(static item => item.Status)
                 .IsRequired();
 
+            entity.Property(static item => item.RuntimeInstanceId)
+                .HasMaxLength(WorkflowExecutionRecord.MaxRuntimeInstanceIdLength);
+
             entity.Property(static item => item.CreatedAtUtc)
                 .IsRequired();
 
             entity.Property(static item => item.FailureMessage)
-                .HasMaxLength(2000);
+                .HasMaxLength(WorkflowExecutionRecord.MaxFailureMessageLength);
 
             entity.HasOne<WorkflowDefinitionEntity>()
                 .WithMany()
@@ -134,6 +137,9 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
 
             entity.HasIndex(static item => new { item.WorkflowDefinitionId, item.CreatedAtUtc })
                 .HasDatabaseName("IX_WorkflowExecutions_WorkflowDefinitionId_CreatedAtUtc");
+
+            entity.HasIndex(static item => item.RuntimeInstanceId)
+                .HasDatabaseName("IX_WorkflowExecutions_RuntimeInstanceId");
         });
     }
 }

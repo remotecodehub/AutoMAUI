@@ -1,0 +1,215 @@
+using System.Collections.Concurrent;
+using AutoMAUI.Server.Application.Configuration;
+using AutoMAUI.Server.Application.Workflows.Ports;
+using AutoMAUI.Server.Domain.Workflows;
+using Elsa.Workflows;
+using Elsa.Workflows.Options;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace AutoMAUI.Server.Infrastructure.Workflows.Elsa;
+
+/// <summary>
+/// Executes translated AutoMAUI workflow revisions deterministically using the Elsa Workflows core engine.
+/// </summary>
+/// <param name="serviceScopeFactory">The DI scope factory used to resolve scoped Elsa and persistence services.</param>
+/// <param name="translator">The translator converting immutable revisions into Elsa workflows.</param>
+/// <param name="executionOptions">The configured execution timeout and runtime options.</param>
+/// <param name="applicationLifetime">Host shutdown notifications to cancel in-flight executions cleanly.</param>
+/// <param name="timeProvider">The time provider supplying UTC timestamps.</param>
+/// <param name="logger">The structured logger for execution diagnostics.</param>
+internal sealed class ElsaWorkflowExecutionEngine(
+    IServiceScopeFactory serviceScopeFactory,
+    ElsaWorkflowTranslator translator,
+    IOptions<WorkflowExecutionOptions> executionOptions,
+    IHostApplicationLifetime applicationLifetime,
+    TimeProvider timeProvider,
+    ILogger<ElsaWorkflowExecutionEngine> logger) : IWorkflowExecutionRuntime
+{
+    /// <summary>
+    /// Tracks active cancellation token sources keyed by execution identifier for cancellation propagation.
+    /// </summary>
+    private readonly ConcurrentDictionary<WorkflowExecutionId, CancellationTokenSource> _activeExecutions = new();
+
+    /// <summary>
+    /// Translates and executes the specified immutable workflow revision through Elsa.
+    /// </summary>
+    /// <param name="execution">The persisted pending execution record.</param>
+    /// <param name="revision">The immutable workflow revision to execute.</param>
+    /// <param name="cancellationToken">A token that cancels the execution request.</param>
+    /// <returns>A <see cref="WorkflowRuntimeExecutionOutcome"/> describing the terminal runtime state.</returns>
+    public async Task<WorkflowRuntimeExecutionOutcome> ExecuteAsync(
+        WorkflowExecutionRecord execution,
+        WorkflowRevision revision,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(execution);
+        ArgumentNullException.ThrowIfNull(revision);
+
+        var elsaWorkflow = translator.Translate(revision);
+        var startedAt = timeProvider.GetUtcNow();
+        var correlationId = execution.Id.ToString();
+
+        using var manualCancelSource = new CancellationTokenSource();
+        using var timeoutSource = new CancellationTokenSource(
+            TimeSpan.FromSeconds(executionOptions.Value.ExecutionTimeoutSeconds));
+        using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            manualCancelSource.Token,
+            timeoutSource.Token,
+            applicationLifetime.ApplicationStopping);
+
+        _activeExecutions[execution.Id] = manualCancelSource;
+
+        try
+        {
+            await PersistRunningStateAsync(execution, correlationId, startedAt, linkedSource.Token);
+
+            await using var scope = serviceScopeFactory.CreateAsyncScope();
+            var workflowRunner = scope.ServiceProvider.GetRequiredService<IWorkflowRunner>();
+
+            var runOptions = new RunWorkflowOptions
+            {
+                CorrelationId = correlationId
+            };
+
+            logger.LogInformation(
+                "Starting Elsa execution {ExecutionId} for workflow {WorkflowId} revision {RevisionNumber}.",
+                execution.Id,
+                revision.WorkflowId,
+                revision.RevisionNumber);
+
+            var result = await workflowRunner.RunAsync(elsaWorkflow, runOptions, linkedSource.Token);
+            var workflowState = result.WorkflowState;
+            var runtimeInstanceId = string.IsNullOrWhiteSpace(workflowState.Id) ? correlationId : workflowState.Id;
+            var completedAt = workflowState.FinishedAt ?? timeProvider.GetUtcNow();
+
+            return MapWorkflowStateOutcome(workflowState, runtimeInstanceId, startedAt, completedAt);
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogInformation(
+                "Elsa execution {ExecutionId} was canceled.",
+                execution.Id);
+
+            return new WorkflowRuntimeExecutionOutcome(
+                WorkflowExecutionStatus.Canceled,
+                execution.RuntimeInstanceId ?? correlationId,
+                startedAt,
+                timeProvider.GetUtcNow(),
+                SafeFailureMessage: null);
+        }
+        finally
+        {
+            _activeExecutions.TryRemove(execution.Id, out _);
+        }
+    }
+
+    /// <summary>
+    /// Signals cancellation for an active Elsa workflow execution when still running.
+    /// </summary>
+    /// <param name="executionId">The identifier of the execution to cancel.</param>
+    /// <param name="cancellationToken">A token that cancels the cancellation request.</param>
+    /// <returns><see langword="true"/> if an active execution was signaled; otherwise <see langword="false"/>.</returns>
+    public Task<bool> RequestCancellationAsync(
+        WorkflowExecutionId executionId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!_activeExecutions.TryGetValue(executionId, out var cancellationSource))
+        {
+            return Task.FromResult(false);
+        }
+
+        try
+        {
+            cancellationSource.Cancel();
+            return Task.FromResult(true);
+        }
+        catch (ObjectDisposedException)
+        {
+            return Task.FromResult(false);
+        }
+    }
+
+    /// <summary>
+    /// Marks and persists the execution record as <see cref="WorkflowExecutionStatus.Running"/> before invoking Elsa.
+    /// </summary>
+    /// <param name="execution">The execution record to transition.</param>
+    /// <param name="runtimeCorrelationId">The correlation identifier assigned to the runtime invocation.</param>
+    /// <param name="startedAt">The UTC timestamp when execution started.</param>
+    /// <param name="cancellationToken">A token that cancels the persistence update.</param>
+    /// <returns>A task representing the asynchronous update.</returns>
+    private async Task PersistRunningStateAsync(
+        WorkflowExecutionRecord execution,
+        string runtimeCorrelationId,
+        DateTimeOffset startedAt,
+        CancellationToken cancellationToken)
+    {
+        execution.MarkRunning(runtimeCorrelationId, startedAt);
+
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IWorkflowExecutionRepository>();
+        await repository.UpdateAsync(execution, cancellationToken);
+    }
+
+    /// <summary>
+    /// Translates Elsa's <see cref="global::Elsa.Workflows.State.WorkflowState"/> into a runtime-agnostic outcome.
+    /// </summary>
+    /// <param name="workflowState">The Elsa workflow state returned by the runner.</param>
+    /// <param name="runtimeInstanceId">The resolved runtime correlation identifier.</param>
+    /// <param name="startedAt">The UTC start timestamp.</param>
+    /// <param name="completedAt">The UTC completion timestamp.</param>
+    /// <returns>The mapped <see cref="WorkflowRuntimeExecutionOutcome"/>.</returns>
+    private WorkflowRuntimeExecutionOutcome MapWorkflowStateOutcome(
+        global::Elsa.Workflows.State.WorkflowState workflowState,
+        string runtimeInstanceId,
+        DateTimeOffset startedAt,
+        DateTimeOffset completedAt)
+    {
+        if (workflowState.SubStatus == WorkflowSubStatus.Cancelled)
+        {
+            return new WorkflowRuntimeExecutionOutcome(
+                WorkflowExecutionStatus.Canceled,
+                runtimeInstanceId,
+                startedAt,
+                completedAt,
+                SafeFailureMessage: null);
+        }
+
+        if (workflowState.SubStatus == WorkflowSubStatus.Faulted || workflowState.Incidents.Count > 0)
+        {
+            logger.LogWarning(
+                "Elsa workflow instance {RuntimeInstanceId} faulted with {IncidentCount} incident(s).",
+                runtimeInstanceId,
+                workflowState.Incidents.Count);
+
+            return new WorkflowRuntimeExecutionOutcome(
+                WorkflowExecutionStatus.Failed,
+                runtimeInstanceId,
+                startedAt,
+                completedAt,
+                "Workflow execution faulted in the Elsa runtime.");
+        }
+
+        if (workflowState.SubStatus == WorkflowSubStatus.Finished)
+        {
+            return new WorkflowRuntimeExecutionOutcome(
+                WorkflowExecutionStatus.Completed,
+                runtimeInstanceId,
+                startedAt,
+                completedAt,
+                SafeFailureMessage: null);
+        }
+
+        return new WorkflowRuntimeExecutionOutcome(
+            WorkflowExecutionStatus.Failed,
+            runtimeInstanceId,
+            startedAt,
+            completedAt,
+            $"Workflow execution ended in unexpected runtime state '{workflowState.SubStatus}'.");
+    }
+}

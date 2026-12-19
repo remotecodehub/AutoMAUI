@@ -97,4 +97,14 @@ public sealed class ApplicationResult<T>
     {
         return new ApplicationResult<T>(false, default, ApplicationErrorKind.Conflict, message, []);
     }
+
+    /// <summary>
+    /// Creates a runtime failure result.
+    /// </summary>
+    /// <param name="message">A safe description of the runtime failure.</param>
+    /// <returns>A failed <see cref="ApplicationResult{T}"/>.</returns>
+    public static ApplicationResult<T> RuntimeFailed(string message)
+    {
+        return new ApplicationResult<T>(false, default, ApplicationErrorKind.RuntimeFailure, message, []);
+    }
 }

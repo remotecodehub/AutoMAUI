@@ -31,6 +31,11 @@ internal sealed class WorkflowExecutionEntity
     public int Status { get; set; }
 
     /// <summary>
+    /// Gets or sets the optional runtime instance correlation identifier assigned by Elsa.
+    /// </summary>
+    public string? RuntimeInstanceId { get; set; }
+
+    /// <summary>
     /// Gets or sets the UTC timestamp when the execution record was created.
     /// </summary>
     public DateTimeOffset CreatedAtUtc { get; set; }

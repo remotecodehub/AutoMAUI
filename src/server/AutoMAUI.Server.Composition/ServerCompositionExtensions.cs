@@ -1,6 +1,8 @@
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Workflows;
+using AutoMAUI.Server.Application.Workflows.Executions;
 using AutoMAUI.Server.Infrastructure.Persistence;
+using AutoMAUI.Server.Infrastructure.Workflows.Elsa;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -13,7 +15,7 @@ namespace AutoMAUI.Server.Composition;
 public static class ServerCompositionExtensions
 {
     /// <summary>
-    /// Registers AutoMAUI server application services, persistence adapters, and validated configuration options.
+    /// Registers AutoMAUI server application services, persistence adapters, Elsa execution services, and validated options.
     /// </summary>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configuration">The application configuration root.</param>
@@ -35,9 +37,16 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<WorkflowExecutionOptions>()
+            .Bind(configuration.GetSection(WorkflowExecutionOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
+        services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();
         services.AddAutoMauiPersistence();
+        services.AddAutoMauiElsaExecution();
 
         return services;
     }
