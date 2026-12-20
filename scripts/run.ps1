@@ -13,17 +13,27 @@ $ContainerName = "automaui-api"
 
 # Parse supported switches.
 $BuildRequested = $false
+$StopRequested = $false
+$LogsRequested = $false
 
 foreach ($argument in $args) {
     switch ($argument.ToLowerInvariant()) {
         "-b"      { $BuildRequested = $true }
         "--build" { $BuildRequested = $true }
         "-build"  { $BuildRequested = $true }
+	"-s"      { $StopRequested = $true }
+	"--stop"  { $StopRequested = $true }
+	"-stop"   { $StopRequested = $true }
+	"-l"      { $LogsRequested = $true }
+	"--logs"  { $LogsRequested = $true }
+	"-logs"   { $LogsRequested = $true }
         default {
-            throw "Unknown argument: $argument. Supported arguments: -b, --build."
+            throw "Unknown argument: $argument. Supported arguments: -b, --build, -s, --stop, -l, --logs"
         }
     }
 }
+
+
 
 function Invoke-Docker {
     param(
@@ -36,6 +46,53 @@ function Invoke-Docker {
     if ($LASTEXITCODE -ne 0) {
         throw "Docker command failed with exit code $LASTEXITCODE."
     }
+}
+
+
+function Remove-Container { 
+    # Remove the previous container, if present.
+    & docker container inspect $ContainerName *> $null
+
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "Removing previous container..." -ForegroundColor Yellow
+        Invoke-Docker -Arguments @("rm", "-f", $ContainerName)
+    }
+}
+
+function Start-Container {
+
+    # Start the API container.
+    Write-Host ""
+    Write-Host "Starting $ContainerName..." -ForegroundColor Cyan
+
+    Invoke-Docker -Arguments @(
+        "run",
+        "-d",
+        "--name", $ContainerName,
+        "--restart", "unless-stopped",
+        "--env-file", $EnvFile,
+        "-e", "AUTOMAI_CONTAINER_ROLE=api",
+        "-e", "AUTOMAI_SERVER_HOST=0.0.0.0",
+        "-e", "AUTOMAI_SERVER_PORT=8080",
+        "-e", "Database__ConnectionString=Data Source=/data/automaui.db;Cache=Shared;Foreign Keys=True;",
+        "-p", "5055:8080",
+        "-v", "automaui-data:/data",
+        "-v", "automaui-models:/models",
+        $ImageName
+    )
+
+    Write-Host ""
+    Write-Host "AutoMAUI API started successfully." -ForegroundColor Green
+    Write-Host "Container: $ContainerName"
+    Write-Host "Image:     $ImageName"
+    Write-Host "API:       http://localhost:5055"
+    Write-Host "Network:   http://192.168.3.2:5055"
+    Write-Host ""
+    Write-Host "Useful commands:" -ForegroundColor Cyan
+    Write-Host "  docker logs -f $ContainerName"
+    Write-Host "  docker ps --filter name=$ContainerName"
+    Write-Host "  docker stop $ContainerName"
+
 }
 
 # Validate required files.
@@ -65,47 +122,30 @@ if ($BuildRequested -or -not $ImageExists) {
     )
 
     Write-Host "Image build completed." -ForegroundColor Green
+
+    Remove-Container
+    Start-Container    
+
+    exit 0
+} 
+
+if ($LogsRequested) {
+    Invoke-Docker -Arguments @(
+	"logs",
+	 "-f", $ContainerName
+    )
+    exit 0
+} 
+if ($StopRequested) {
+    Invoke-Docker -Arguments @(
+	"stop",
+	$ContainerName
+    )
+    exit 0
 }
-else {
-    Write-Host "Using existing local image: $ImageName" -ForegroundColor Cyan
-}
 
-# Remove the previous container, if present.
-& docker container inspect $ContainerName *> $null
+Write-Host "Using existing local image: $ImageName" -ForegroundColor Cyan
+Remove-Container
+Start-Container
 
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "Removing previous container..." -ForegroundColor Yellow
-    Invoke-Docker -Arguments @("rm", "-f", $ContainerName)
-}
 
-# Start the API container.
-Write-Host ""
-Write-Host "Starting $ContainerName..." -ForegroundColor Cyan
-
-Invoke-Docker -Arguments @(
-    "run",
-    "-d",
-    "--name", $ContainerName,
-    "--restart", "unless-stopped",
-    "--env-file", $EnvFile,
-    "-e", "AUTOMAI_CONTAINER_ROLE=api",
-    "-e", "AUTOMAI_SERVER_HOST=0.0.0.0",
-    "-e", "AUTOMAI_SERVER_PORT=8080",
-    "-e", "Database__ConnectionString=Data Source=/data/automaui.db;Cache=Shared;Foreign Keys=True;",
-    "-p", "5055:8080",
-    "-v", "automaui-data:/data",
-    "-v", "automaui-models:/models",
-    $ImageName
-)
-
-Write-Host ""
-Write-Host "AutoMAUI API started successfully." -ForegroundColor Green
-Write-Host "Container: $ContainerName"
-Write-Host "Image:     $ImageName"
-Write-Host "API:       http://localhost:5055"
-Write-Host "Network:   http://192.168.3.2:5055"
-Write-Host ""
-Write-Host "Useful commands:" -ForegroundColor Cyan
-Write-Host "  docker logs -f $ContainerName"
-Write-Host "  docker ps --filter name=$ContainerName"
-Write-Host "  docker stop $ContainerName"

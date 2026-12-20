@@ -238,3 +238,9 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 - [x] **Root-Only Server Administration (`/admin` & `NavMenu.razor`):** Hidden from non-Root sessions; provides Reset (with dry-run preview), Allowlisted Runtime Configuration (with secret masking & preview), Safe Supervisor Restart & Health, and Audit History tabs.
 
 **Validation:** `AutoMAUI.Client.Tests` 99 passed, 0 failed (including `AdminAndTypedControlsTests`); `AutoMAUI.Client.Web` and `AutoMAUI.Client` (`net11.0-windows10.0.19041.0`) built with 0 warnings and 0 errors.
+
+## Self-Hosted Inference UI (MAUI Blazor Hybrid & Blazor WebAssembly)
+
+- [x] **Self-Hosted Management Page (`SelfHostedInference.razor`, `/self-hosted`):** Shared MudBlazor UI registered in `NavigationCatalog` for both MAUI and WebAssembly hosts; supports listing, create/edit with URL validation, write-only password-masked API key with explicit Replace/Clear Credential controls, Test Connection with automatic single-model discovery diagnostics, read-only discovered model display, Health check, Connect (disabled until validated) / Disconnect, active banner with direct link to Inference Chat, and Delete with confirmation.
+
+**Validation:** `AutoMAUI.Client.Tests` **103 passed, 0 failed** (including `SelfHostedUiTests`); `AutoMAUI.Client.Web` and `AutoMAUI.Client` (`net11.0-windows10.0.19041.0`) built with 0 warnings and 0 errors.

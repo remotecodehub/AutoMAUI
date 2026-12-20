@@ -63,6 +63,8 @@ public static class CoreServiceCollectionExtensions
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IInferenceApiClient, InferenceApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<ISelfHostedInferenceApiClient, SelfHostedInferenceApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IWorkflowsApiClient, WorkflowsApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IWorkflowAuthoringApiClient, WorkflowAuthoringApiClient>(ConfigureServerHttpClient)

@@ -1,0 +1,726 @@
+@page "/self-hosted"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject ISelfHostedInferenceApiClient SelfHostedClient
+@inject IAuthSessionService AuthSession
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Self-Hosted Inference</PageTitle>
+
+<PageHeader Title="Self-Hosted OpenAI-Compatible Inference"
+            Subtitle="Connect your own llama.cpp, vLLM, LM Studio, or Ollama OpenAI-compatible inference server with automatic single-model discovery">
+    <Actions>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   Disabled="@(_isLoading || _isSubmitting)"
+                   data-testid="selfhosted-refresh-button"
+                   OnClick="LoadProfilesAsync">
+            Refresh
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   Disabled="@_isSubmitting"
+                   data-testid="selfhosted-new-button"
+                   OnClick="StartCreate">
+            Add Self-Hosted Instance
+        </MudButton>
+    </Actions>
+</PageHeader>
+
+<MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4" data-testid="selfhosted-security-notice">
+    <strong>Automatic Single-Model Discovery &amp; Encrypted Credentials:</strong>
+    API keys are stored write-only in the encrypted Server Secret Store and are never returned to the client.
+    When you test a connection, AutoMAUI queries <code>/models</code> and accepts the endpoint automatically only when
+    <strong>exactly one usable model</strong> is served (displayed read-only).
+</MudAlert>
+
+@if (_activeProfile is not null)
+{
+    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-4" data-testid="selfhosted-active-banner">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap" Spacing="2">
+            <div>
+                <strong>Active Inference Provider:</strong> @_activeProfile.Name (@_activeProfile.BackendKind) ·
+                Model: <code>@_activeProfile.DiscoveredModelId</code>
+            </div>
+            <MudButton Variant="Variant.Filled" Color="Color.Success" Size="Size.Small" Href="/inference-chat">
+                Open Inference Chat
+            </MudButton>
+        </MudStack>
+    </MudAlert>
+}
+
+@if (_error is not null)
+{
+    @if (_error.Kind is ApiErrorKind.Unauthorized or ApiErrorKind.Forbidden)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-4" data-testid="selfhosted-auth-error">
+            @_error.UserMessage
+            <div class="mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Href="/account">
+                    Sign In
+                </MudButton>
+            </div>
+        </MudAlert>
+    }
+    else
+    {
+        <ErrorState Title="Self-hosted inference error"
+                    Message="@_error.UserMessage"
+                    RetryLabel="Retry"
+                    OnRetry="LoadProfilesAsync" />
+    }
+}
+
+@if (_isEditing)
+{
+    <MudPaper Outlined="true" Class="pa-5 mb-6" data-testid="selfhosted-editor-panel">
+        <MudStack Spacing="3">
+            <MudText Typo="Typo.h6">
+                @(_editingProfileId.HasValue ? "Edit Self-Hosted Inference Instance" : "Add Self-Hosted Inference Instance")
+            </MudText>
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <MudTextField T="string"
+                                  Label="Instance Name"
+                                  @bind-Value="_editName"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText="e.g. Local llama.cpp, Lab vLLM, Workstation Ollama"
+                                  data-testid="selfhosted-name-input" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="SelfHostedBackendKind"
+                               Label="Server Type"
+                               @bind-Value="_editBackendKind"
+                               Variant="Variant.Outlined"
+                               Margin="Margin.Dense"
+                               data-testid="selfhosted-backend-select">
+                        <MudSelectItem T="SelfHostedBackendKind" Value="SelfHostedBackendKind.LlamaCpp">llama.cpp (llama-server)</MudSelectItem>
+                        <MudSelectItem T="SelfHostedBackendKind" Value="SelfHostedBackendKind.Vllm">vLLM (OpenAI API)</MudSelectItem>
+                        <MudSelectItem T="SelfHostedBackendKind" Value="SelfHostedBackendKind.LmStudio">LM Studio</MudSelectItem>
+                        <MudSelectItem T="SelfHostedBackendKind" Value="SelfHostedBackendKind.Ollama">Ollama (OpenAI-compatible /v1)</MudSelectItem>
+                        <MudSelectItem T="SelfHostedBackendKind" Value="SelfHostedBackendKind.OpenAiCompatible">Generic OpenAI-Compatible</MudSelectItem>
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTextField T="string"
+                                  Label="Base URL"
+                                  @bind-Value="_editBaseUrl"
+                                  Required="true"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText="e.g. http://192.168.1.50:8080 or https://llm.example.com"
+                                  data-testid="selfhosted-url-input" />
+                </MudItem>
+            </MudGrid>
+
+            <MudStack Row="true" Spacing="3" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                <MudSwitch T="bool"
+                           @bind-Value="_editAllowPrivateNetwork"
+                           Color="Color.Primary"
+                           Label="Allow Private / LAN Network (explicit SSRF opt-in)"
+                           data-testid="selfhosted-private-net-switch" />
+                <MudSwitch T="bool"
+                           @bind-Value="_editRequiresApiKey"
+                           Color="Color.Secondary"
+                           Label="API Key Required"
+                           data-testid="selfhosted-requires-key-switch" />
+            </MudStack>
+
+            @if (_editingProfileId.HasValue)
+            {
+                <MudStack Spacing="2">
+                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                        <MudChip T="string" Size="Size.Small" Color="@(_editingHasApiKey ? Color.Success : Color.Default)">
+                            @(_editingHasApiKey ? "API Key stored encrypted (hidden)" : "No API Key stored")
+                        </MudChip>
+                        <MudButton Variant="Variant.Outlined"
+                                   Size="Size.Small"
+                                   Color="Color.Warning"
+                                   data-testid="selfhosted-replace-key-toggle"
+                                   OnClick="@(() => { _replaceCredential = !_replaceCredential; _clearCredential = false; _editApiKey = string.Empty; })">
+                            @(_replaceCredential ? "Keep Existing Credential" : "Replace Credential")
+                        </MudButton>
+                        @if (_editingHasApiKey && !_editRequiresApiKey)
+                        {
+                            <MudSwitch T="bool"
+                                       @bind-Value="_clearCredential"
+                                       Color="Color.Error"
+                                       Label="Remove Stored API Key"
+                                       data-testid="selfhosted-clear-key-switch" />
+                        }
+                    </MudStack>
+
+                    @if (_replaceCredential && !_clearCredential)
+                    {
+                        <MudTextField T="string"
+                                      Label="New API Key (write-only)"
+                                      @bind-Value="_editApiKey"
+                                      InputType="InputType.Password"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      HelperText="Stored encrypted in Server Secret Store and cleared immediately from memory."
+                                      data-testid="selfhosted-apikey-input" />
+                    }
+                </MudStack>
+            }
+            else
+            {
+                <MudTextField T="string"
+                              Label="@(_editRequiresApiKey ? "API Key (required, write-only)" : "API Key (optional, write-only)")"
+                              @bind-Value="_editApiKey"
+                              InputType="InputType.Password"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              HelperText="Never returned after save. Stored encrypted in Server Secret Store."
+                              data-testid="selfhosted-apikey-input" />
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_formValidationError))
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" data-testid="selfhosted-form-error">
+                    @_formValidationError
+                </MudAlert>
+            }
+
+            <MudStack Row="true" Spacing="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Disabled="@_isSubmitting"
+                           data-testid="selfhosted-save-button"
+                           OnClick="SaveProfileAsync">
+                    @(_isSubmitting ? "Saving..." : _editingProfileId.HasValue ? "Save Changes" : "Create Instance")
+                </MudButton>
+                <MudButton Variant="Variant.Text"
+                           Disabled="@_isSubmitting"
+                           OnClick="CancelEdit">
+                    Cancel
+                </MudButton>
+            </MudStack>
+        </MudStack>
+    </MudPaper>
+}
+
+@if (_isLoading)
+{
+    <LoadingState Title="Loading self-hosted instances"
+                  Description="Fetching configured self-hosted OpenAI-compatible inference profiles..."
+                  ShowSkeleton="true" />
+}
+else if (_profiles.Count == 0 && _error is null)
+{
+    <EmptyState Icon="@Icons.Material.Filled.Dns"
+                Title="No self-hosted inference instances configured"
+                Description="Add a local or remote llama.cpp, vLLM, LM Studio, or Ollama OpenAI-compatible server to start using it with AutoMAUI.">
+        <Actions>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="StartCreate">
+                Add First Instance
+            </MudButton>
+        </Actions>
+    </EmptyState>
+}
+else if (_profiles.Count > 0)
+{
+    <MudGrid Spacing="3" data-testid="selfhosted-profiles-grid">
+        @foreach (var profile in _profiles)
+        {
+            _validationResults.TryGetValue(profile.Id, out var validation);
+            _healthResults.TryGetValue(profile.Id, out var health);
+            var cardStyle = profile.IsActive
+                ? "height: 100%; border: 2px solid var(--mud-palette-success);"
+                : "height: 100%;";
+            <MudItem xs="12" md="6">
+                <MudCard Outlined="true" Style="@cardStyle" data-testid="@($"selfhosted-card-{profile.Id:D}")">
+                    <MudCardHeader>
+                        <CardHeaderContent>
+                            <MudText Typo="Typo.h6">@profile.Name</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @profile.BackendKind · @(profile.AllowPrivateNetwork ? "Private/LAN Allowed" : "Public Endpoints Only")
+                            </MudText>
+                        </CardHeaderContent>
+                        <CardHeaderActions>
+                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                @if (profile.IsActive)
+                                {
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Variant="Variant.Filled"
+                                             Color="Color.Success"
+                                             Icon="@Icons.Material.Filled.Link"
+                                             data-testid="@($"selfhosted-active-badge-{profile.Id:D}")">
+                                        Active Provider
+                                    </MudChip>
+                                }
+                                <MudChip T="string"
+                                         Size="Size.Small"
+                                         Variant="Variant.Filled"
+                                         Color="@GetStatusColor(profile.Status)"
+                                         data-testid="@($"selfhosted-status-chip-{profile.Id:D}")">
+                                    @profile.Status.ToString()
+                                </MudChip>
+                            </MudStack>
+                        </CardHeaderActions>
+                    </MudCardHeader>
+                    <MudCardContent>
+                        <MudStack Spacing="1">
+                            <MudText Typo="Typo.body2">
+                                <strong>Base URL:</strong> <code>@profile.BaseUrl</code>
+                            </MudText>
+                            <MudText Typo="Typo.body2">
+                                <strong>API Key:</strong>
+                                @(profile.HasApiKeyConfigured ? "Configured (stored encrypted — hidden)" : profile.RequiresApiKey ? "Required (Missing)" : "None (optional)")
+                            </MudText>
+                            <MudText Typo="Typo.body2" data-testid="@($"selfhosted-discovered-model-{profile.Id:D}")">
+                                <strong>Discovered Model (read-only):</strong>
+                                @if (!string.IsNullOrWhiteSpace(profile.DiscoveredModelId))
+                                {
+                                    <code>@profile.DiscoveredModelId</code>
+                                }
+                                else
+                                {
+                                    <span>Not discovered yet — run Test Connection</span>
+                                }
+                            </MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Last validated: @(profile.LastValidatedAtUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "Never") ·
+                                Last health check: @(profile.LastHealthCheckAtUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "Never")
+                            </MudText>
+
+                            @if (validation is not null)
+                            {
+                                <MudAlert Severity="@(validation.IsValid ? Severity.Success : Severity.Warning)"
+                                          Variant="Variant.Outlined"
+                                          Dense="true"
+                                          Class="mt-2"
+                                          data-testid="@($"selfhosted-validation-result-{profile.Id:D}")">
+                                    <strong>@(validation.IsValid ? "Validation Passed" : $"Validation Failed ({validation.ErrorCode})")</strong>
+                                    @if (validation.LatencyMilliseconds.HasValue)
+                                    {
+                                        <span> (@($"{validation.LatencyMilliseconds.Value:0.#} ms"))</span>
+                                    }
+                                    <div>@validation.DiagnosticMessage</div>
+                                </MudAlert>
+                            }
+
+                            @if (health is not null)
+                            {
+                                <MudAlert Severity="@(health.IsHealthy ? Severity.Success : Severity.Warning)"
+                                          Variant="Variant.Outlined"
+                                          Dense="true"
+                                          Class="mt-1"
+                                          data-testid="@($"selfhosted-health-result-{profile.Id:D}")">
+                                    <strong>Health:</strong> @(health.IsHealthy ? "Healthy" : health.Status.ToString())
+                                    @if (health.LatencyMilliseconds.HasValue)
+                                    {
+                                        <span> (@($"{health.LatencyMilliseconds.Value:0.#} ms"))</span>
+                                    }
+                                    — @health.DiagnosticMessage
+                                </MudAlert>
+                            }
+
+                            @if (validation is null && !string.IsNullOrWhiteSpace(profile.LastErrorMessage))
+                            {
+                                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+                                    @if (!string.IsNullOrWhiteSpace(profile.LastErrorCode))
+                                    {
+                                        <strong>@profile.LastErrorCode: </strong>
+                                    }
+                                    @profile.LastErrorMessage
+                                </MudAlert>
+                            }
+                        </MudStack>
+                    </MudCardContent>
+                    <MudCardActions>
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Info"
+                                       Size="Size.Small"
+                                       Disabled="@_isSubmitting"
+                                       data-testid="@($"selfhosted-validate-btn-{profile.Id:D}")"
+                                       OnClick="@(() => ValidateProfileAsync(profile.Id))">
+                                Test Connection
+                            </MudButton>
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Primary"
+                                       Size="Size.Small"
+                                       Disabled="@_isSubmitting"
+                                       data-testid="@($"selfhosted-health-btn-{profile.Id:D}")"
+                                       OnClick="@(() => CheckHealthAsync(profile.Id))">
+                                Health
+                            </MudButton>
+                            @if (!profile.IsActive)
+                            {
+                                <MudButton Variant="Variant.Filled"
+                                           Color="Color.Success"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.Link"
+                                           Disabled="@(_isSubmitting || !profile.CanConnect)"
+                                           data-testid="@($"selfhosted-connect-btn-{profile.Id:D}")"
+                                           OnClick="@(() => ConnectProfileAsync(profile.Id))">
+                                    Connect (Set Active)
+                                </MudButton>
+                            }
+                            else
+                            {
+                                <MudButton Variant="Variant.Outlined"
+                                           Color="Color.Warning"
+                                           Size="Size.Small"
+                                           StartIcon="@Icons.Material.Filled.LinkOff"
+                                           Disabled="@_isSubmitting"
+                                           data-testid="@($"selfhosted-disconnect-btn-{profile.Id:D}")"
+                                           OnClick="@(() => DisconnectProfileAsync(profile.Id))">
+                                    Disconnect
+                                </MudButton>
+                            }
+                            <MudButton Variant="Variant.Text"
+                                       Size="Size.Small"
+                                       Disabled="@_isSubmitting"
+                                       data-testid="@($"selfhosted-edit-btn-{profile.Id:D}")"
+                                       OnClick="@(() => StartEdit(profile))">
+                                Edit
+                            </MudButton>
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       Disabled="@_isSubmitting"
+                                       data-testid="@($"selfhosted-delete-btn-{profile.Id:D}")"
+                                       OnClick="@(() => DeleteProfileAsync(profile))">
+                                Delete
+                            </MudButton>
+                        </MudStack>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly Dictionary<Guid, SelfHostedValidationResult> _validationResults = [];
+    private readonly Dictionary<Guid, SelfHostedHealthResult> _healthResults = [];
+    private List<SelfHostedProfileDto> _profiles = [];
+    private SelfHostedProfileDto? _activeProfile;
+
+    private bool _isLoading;
+    private bool _isSubmitting;
+    private ApiError? _error;
+
+    private bool _isEditing;
+    private Guid? _editingProfileId;
+    private bool _editingHasApiKey;
+    private string _editName = string.Empty;
+    private SelfHostedBackendKind _editBackendKind = SelfHostedBackendKind.LlamaCpp;
+    private string _editBaseUrl = string.Empty;
+    private bool _editAllowPrivateNetwork = true;
+    private bool _editRequiresApiKey;
+    private bool _replaceCredential;
+    private bool _clearCredential;
+    private string _editApiKey = string.Empty;
+    private string? _formValidationError;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthSession.RestoreAsync(_disposeCts.Token);
+        await LoadProfilesAsync();
+    }
+
+    private async Task LoadProfilesAsync()
+    {
+        _isLoading = true;
+        _error = null;
+        try
+        {
+            var result = await SelfHostedClient.ListAsync(_disposeCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _profiles = [.. result.Value.Items];
+                _activeProfile = _profiles.FirstOrDefault(static p => p.IsActive);
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void StartCreate()
+    {
+        _editingProfileId = null;
+        _editingHasApiKey = false;
+        _editName = string.Empty;
+        _editBackendKind = SelfHostedBackendKind.LlamaCpp;
+        _editBaseUrl = string.Empty;
+        _editAllowPrivateNetwork = true;
+        _editRequiresApiKey = false;
+        _replaceCredential = false;
+        _clearCredential = false;
+        _editApiKey = string.Empty;
+        _formValidationError = null;
+        _isEditing = true;
+    }
+
+    private void StartEdit(SelfHostedProfileDto profile)
+    {
+        _editingProfileId = profile.Id;
+        _editingHasApiKey = profile.HasApiKeyConfigured;
+        _editName = profile.Name;
+        _editBackendKind = profile.BackendKind;
+        _editBaseUrl = profile.BaseUrl;
+        _editAllowPrivateNetwork = profile.AllowPrivateNetwork;
+        _editRequiresApiKey = profile.RequiresApiKey;
+        _replaceCredential = false;
+        _clearCredential = false;
+        _editApiKey = string.Empty;
+        _formValidationError = null;
+        _isEditing = true;
+    }
+
+    private void CancelEdit()
+    {
+        _editApiKey = string.Empty;
+        _formValidationError = null;
+        _isEditing = false;
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        if (_isSubmitting)
+        {
+            return;
+        }
+
+        _formValidationError = null;
+        _error = null;
+
+        if (string.IsNullOrWhiteSpace(_editName))
+        {
+            _formValidationError = "Instance name is required.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editBaseUrl) ||
+            !Uri.TryCreate(_editBaseUrl.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            _formValidationError = "Enter a valid absolute http:// or https:// Base URL.";
+            return;
+        }
+
+        if (!_editingProfileId.HasValue && _editRequiresApiKey && string.IsNullOrWhiteSpace(_editApiKey))
+        {
+            _formValidationError = "An API key is required when 'API Key Required' is enabled.";
+            return;
+        }
+
+        _isSubmitting = true;
+        try
+        {
+            ApiResult<SelfHostedProfileDto> result;
+            if (_editingProfileId.HasValue)
+            {
+                result = await SelfHostedClient.UpdateAsync(
+                    _editingProfileId.Value,
+                    new UpdateSelfHostedProfileRequest(
+                        _editName.Trim(),
+                        _editBackendKind,
+                        _editBaseUrl.Trim(),
+                        _editAllowPrivateNetwork,
+                        _editRequiresApiKey,
+                        NewApiKey: _replaceCredential && !_clearCredential && !string.IsNullOrWhiteSpace(_editApiKey) ? _editApiKey : null,
+                        ClearApiKey: _clearCredential),
+                    _disposeCts.Token);
+            }
+            else
+            {
+                result = await SelfHostedClient.CreateAsync(
+                    new CreateSelfHostedProfileRequest(
+                        _editName.Trim(),
+                        _editBackendKind,
+                        _editBaseUrl.Trim(),
+                        _editAllowPrivateNetwork,
+                        _editRequiresApiKey,
+                        ApiKey: string.IsNullOrWhiteSpace(_editApiKey) ? null : _editApiKey),
+                    _disposeCts.Token);
+            }
+
+            _editApiKey = string.Empty;
+
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _isEditing = false;
+            Snackbar.Add(
+                _editingProfileId.HasValue ? "Self-hosted profile updated. Run Test Connection to validate." : "Self-hosted profile created. Run Test Connection to discover the model.",
+                Severity.Success);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task ValidateProfileAsync(Guid id)
+    {
+        if (_isSubmitting) return;
+        _isSubmitting = true;
+        _error = null;
+        try
+        {
+            var result = await SelfHostedClient.ValidateAsync(id, _disposeCts.Token);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _validationResults[id] = result.Value;
+            Snackbar.Add(
+                result.Value.IsValid
+                    ? $"Validated! Discovered model: {result.Value.DiscoveredModelId}"
+                    : $"Validation failed ({result.Value.ErrorCode}): {result.Value.DiagnosticMessage}",
+                result.Value.IsValid ? Severity.Success : Severity.Warning);
+
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task CheckHealthAsync(Guid id)
+    {
+        if (_isSubmitting) return;
+        _isSubmitting = true;
+        _error = null;
+        try
+        {
+            var result = await SelfHostedClient.CheckHealthAsync(id, _disposeCts.Token);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _healthResults[id] = result.Value;
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task ConnectProfileAsync(Guid id)
+    {
+        if (_isSubmitting) return;
+        _isSubmitting = true;
+        _error = null;
+        try
+        {
+            var result = await SelfHostedClient.ConnectAsync(id, _disposeCts.Token);
+            if (!result.IsSuccess || result.Value is null)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Snackbar.Add($"Connected '{result.Value.Name}' as the active inference provider.", Severity.Success);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task DisconnectProfileAsync(Guid id)
+    {
+        if (_isSubmitting) return;
+        _isSubmitting = true;
+        _error = null;
+        try
+        {
+            var result = await SelfHostedClient.DisconnectAsync(id, _disposeCts.Token);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Snackbar.Add("Self-hosted inference provider disconnected.", Severity.Info);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task DeleteProfileAsync(SelfHostedProfileDto profile)
+    {
+        if (_isSubmitting) return;
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Delete Self-Hosted Profile",
+            $"Delete '{profile.Name}' ({profile.BaseUrl}) and permanently remove its encrypted API key?",
+            yesText: "Delete",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _isSubmitting = true;
+        _error = null;
+        try
+        {
+            var result = await SelfHostedClient.DeleteAsync(profile.Id, _disposeCts.Token);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            _validationResults.Remove(profile.Id);
+            _healthResults.Remove(profile.Id);
+            Snackbar.Add($"Deleted self-hosted profile '{profile.Name}'.", Severity.Info);
+            await LoadProfilesAsync();
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private static Color GetStatusColor(SelfHostedProfileStatus status) => status switch
+    {
+        SelfHostedProfileStatus.Connected => Color.Success,
+        SelfHostedProfileStatus.Valid => Color.Info,
+        SelfHostedProfileStatus.AuthFailed or SelfHostedProfileStatus.ModelDiscoveryFailed or SelfHostedProfileStatus.Unreachable => Color.Error,
+        _ => Color.Default
+    };
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _editApiKey = string.Empty;
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

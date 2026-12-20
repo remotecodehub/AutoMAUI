@@ -82,9 +82,9 @@ public sealed class ColabNotebookProviderTests
             if (joined.Contains("new")) return new CliProcessResult(0, "allocated T4", string.Empty);
             if (joined.Contains("exec"))
             {
-                // Verify secrets are passed via environment variables, never in CLI arguments.
-                Assert.DoesNotContain(args, a => a.Contains("hf_secret_test", StringComparison.Ordinal));
-                Assert.DoesNotContain(args, a => a.Contains("colab_key_secret", StringComparison.Ordinal));
+                // google-colab-cli 0.8.1 requires --env KEY=VALUE to forward variables into the remote Colab kernel.
+                Assert.Contains("HF_TOKEN=hf_secret_test", args);
+                Assert.Contains("AUTOMAI_COLAB_API_KEY=colab_key_secret", args);
                 Assert.Equal("hf_secret_test", env!["HF_TOKEN"]);
                 Assert.Equal("colab_key_secret", env["AUTOMAI_COLAB_API_KEY"]);
                 return new CliProcessResult(0, "Tunnel ready: https://colab-node-99.trycloudflare.com\n", string.Empty);

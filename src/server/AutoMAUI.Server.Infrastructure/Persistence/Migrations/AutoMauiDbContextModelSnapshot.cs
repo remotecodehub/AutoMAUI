@@ -548,5 +548,30 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.HasIndex("Category").HasDatabaseName("IX_RuntimeConfigurationOverrides_Category");
             b.ToTable("RuntimeConfigurationOverrides", (string?)null);
         });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.SelfHostedInferenceProfileEntity", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+            b.Property<bool>("AllowPrivateNetwork").HasColumnType("INTEGER");
+            b.Property<int>("BackendKind").HasColumnType("INTEGER");
+            b.Property<string>("BaseUrl").IsRequired().HasMaxLength(512).HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("DiscoveredModelId").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<bool>("IsActive").HasColumnType("INTEGER");
+            b.Property<string>("LastErrorCode").HasMaxLength(64).HasColumnType("TEXT");
+            b.Property<string>("LastErrorMessage").HasMaxLength(1024).HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("LastHealthCheckAtUtc").HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("LastValidatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("Name").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("NormalizedName").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<bool>("RequiresApiKey").HasColumnType("INTEGER");
+            b.Property<string>("SecretReference").HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<int>("Status").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("IsActive").HasDatabaseName("IX_SelfHostedInferenceProfiles_IsActive");
+            b.HasIndex("NormalizedName").IsUnique().HasDatabaseName("IX_SelfHostedInferenceProfiles_NormalizedName");
+            b.ToTable("SelfHostedInferenceProfiles", (string?)null);
+        });
     }
 }

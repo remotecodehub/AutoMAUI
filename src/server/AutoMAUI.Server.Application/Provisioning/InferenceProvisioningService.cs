@@ -955,6 +955,29 @@ public sealed class InferenceProvisioningService(
         var now = timeProvider.GetUtcNow();
         if (!result.IsSuccess)
         {
+            if (!string.IsNullOrWhiteSpace(result.NotebookUrl) ||
+                !string.IsNullOrWhiteSpace(result.ExecutionMode) ||
+                !string.IsNullOrWhiteSpace(result.DetectedAccelerator) ||
+                !string.IsNullOrWhiteSpace(result.OutputArtifactsSummary))
+            {
+                operation.UpdateNotebookMetadata(
+                    result.NotebookUrl,
+                    result.ExecutionMode,
+                    result.DetectedAccelerator,
+                    result.OutputArtifactsSummary,
+                    now);
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.ProviderResourceId) ||
+                !string.IsNullOrWhiteSpace(result.NotebookExecutionStatus))
+            {
+                operation.TransitionTo(
+                    ProvisioningLifecycleState.ExecutingNotebook,
+                    now,
+                    providerResourceId: result.ProviderResourceId,
+                    notebookExecutionStatus: result.NotebookExecutionStatus);
+            }
+
             operation.MarkFailed(
                 result.ErrorCode ?? "PROVISION_FAILED",
                 result.SafeErrorMessage ?? "Compute provider failed to provision the inference instance.",

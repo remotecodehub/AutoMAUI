@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Provisioning.Contracts;
 using AutoMAUI.Server.Application.Provisioning.Ports;
@@ -19,7 +21,7 @@ namespace AutoMAUI.Server.Infrastructure.Provisioning;
 /// <param name="options">Configured provisioning options.</param>
 /// <param name="logger">Structured logger (never logs credentials or tokens).</param>
 /// <param name="scopeFactory">Optional scope factory for dynamic per-profile secret resolution on status/termination calls.</param>
-internal sealed class ColabNotebookComputeProvider(
+internal sealed partial class ColabNotebookComputeProvider(
     ICliProcessRunner cliRunner,
     IOptionsMonitor<ProvisioningOptions> options,
     ILogger<ColabNotebookComputeProvider> logger,
@@ -38,6 +40,17 @@ internal sealed class ColabNotebookComputeProvider(
         "automaui-colab-verify"
     ];
 
+    /// <summary>Cell identifier for the manual shutdown cell excluded during automated startup execution.</summary>
+    private const string ManualShutdownCellId = "automaui-colab-shutdown";
+
+    /// <summary>Matches <c>[CELL:cell-id]</c> diagnostic markers emitted by notebook cells.</summary>
+    [GeneratedRegex(@"\[CELL:(?<cellId>[a-zA-Z0-9_-]+)\]", RegexOptions.CultureInvariant)]
+    private static partial Regex CellMarkerRegex();
+
+    /// <summary>Matches common secret-bearing patterns (Bearer tokens, Hugging Face tokens, Google OAuth refresh tokens).</summary>
+    [GeneratedRegex(@"(Bearer\s+\S+|hf_[A-Za-z0-9]{8,}|1//[A-Za-z0-9_\-]{10,}|ya29\.[A-Za-z0-9_\-\.]{10,})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SensitivePatternRegex();
+
     /// <summary>
     /// Gets the provider kind (<see cref="ComputeProviderKind.GoogleColab"/>).
     /// </summary>
@@ -45,7 +58,8 @@ internal sealed class ColabNotebookComputeProvider(
 
     /// <summary>
     /// Validates Colab ADC credentials, required secrets, and notebook structure, allocates a Colab GPU runtime,
-    /// executes the inference notebook, and extracts the dynamically generated Cloudflare Quick Tunnel endpoint.
+    /// executes the startup cells of the inference notebook (excluding manual shutdown), and extracts the
+    /// dynamically generated Cloudflare Quick Tunnel endpoint with rich secret-free diagnostics.
     /// </summary>
     public async Task<ComputeProvisionResult> ProvisionAsync(
         ComputeProvisionRequest request,
@@ -104,7 +118,11 @@ internal sealed class ColabNotebookComputeProvider(
         {
             effectiveAuthBase64 = colab.AuthBase64;
         }
+
         string? tempAdcPath = null;
+        string? tempExecNotebookPath = null;
+        string[] secretsToRedact = [hfToken, apiKey, effectiveAuthBase64 ?? string.Empty];
+
         try
         {
             if (!TryPrepareAdcFile(effectiveAuthBase64, out var adcPath, out tempAdcPath, out var authError))
@@ -142,7 +160,7 @@ internal sealed class ColabNotebookComputeProvider(
                     false,
                     ProvisioningLifecycleState.Failed,
                     ErrorCode: ClassifyCliFailure(authCheck.StandardError, "COLAB_AUTH_INVALID"),
-                    SafeErrorMessage: "Google Colab ADC authentication was rejected or expired. Refresh ADC credentials using scripts/start.sh --reset.");
+                    SafeErrorMessage: "Google Colab ADC authentication was rejected or expired. Reauthenticate the Colab profile in Provider Profiles.");
             }
 
             // 5. Ensure Colab GPU session exists (allocate if needed).
@@ -178,7 +196,12 @@ internal sealed class ColabNotebookComputeProvider(
                 }
             }
 
-            // 6. Execute notebook passing secrets strictly via child process environment variables (never in logs).
+            // 6. Prepare an execution copy of the notebook excluding the manual shutdown cell (automaui-colab-shutdown)
+            //    so automated execution never immediately terminates llama-server and cloudflared.
+            tempExecNotebookPath = PrepareExecutionNotebookWithoutShutdown(notebookPath);
+
+            // Pass secrets and model settings both via remote kernel --env flags (required by google-colab-cli)
+            // and child process environment, without ever logging secret values.
             var execEnv = new Dictionary<string, string>(baseEnv, StringComparer.Ordinal)
             {
                 ["HF_TOKEN"] = hfToken,
@@ -189,43 +212,76 @@ internal sealed class ColabNotebookComputeProvider(
                 ["AUTOMAI_GPU_LAYERS"] = request.GpuLayers.ToString()
             };
 
+            var execArgs = new List<string>
+            {
+                "--auth=adc",
+                "exec",
+                "-s", sessionName,
+                "--file", tempExecNotebookPath,
+                "--timeout", colab.ExecutionTimeoutSeconds.ToString(),
+                "--env", $"HF_TOKEN={hfToken}",
+                "--env", $"AUTOMAI_COLAB_API_KEY={apiKey}",
+                "--env", $"HF_REPO_ID={request.ModelRepoId}",
+                "--env", $"HF_FILENAME={request.ModelFilename}",
+                "--env", $"AUTOMAI_CONTEXT_SIZE={request.ContextSize}",
+                "--env", $"AUTOMAI_GPU_LAYERS={request.GpuLayers}"
+            };
+
+            if (!string.IsNullOrWhiteSpace(request.ModelRevision))
+            {
+                execEnv["HF_REVISION"] = request.ModelRevision;
+                execArgs.Add("--env");
+                execArgs.Add($"HF_REVISION={request.ModelRevision}");
+            }
+
             var execResult = await cliRunner.RunAsync(
                 colab.CliExecutable,
-                ["--auth=adc", "exec", "-s", sessionName, "--file", notebookPath, "--timeout", colab.ExecutionTimeoutSeconds.ToString()],
+                execArgs,
                 execEnv,
                 timeout,
                 cancellationToken);
 
+            var combinedOutput = execResult.StandardOutput + "\n" + execResult.StandardError;
+            var sanitizedOutput = SanitizeDiagnosticText(combinedOutput, secretsToRedact);
+
             if (execResult.TimedOut)
             {
+                var lastCell = ExtractLastExecutedCellId(sanitizedOutput);
                 return new ComputeProvisionResult(
                     false,
                     ProvisioningLifecycleState.Failed,
                     ProviderResourceId: sessionName,
-                    NotebookExecutionStatus: "TimedOut",
+                    NotebookExecutionStatus: lastCell is null ? "TimedOut" : $"TimedOut:{lastCell}",
                     ErrorCode: "COLAB_EXECUTION_TIMEOUT",
-                    SafeErrorMessage: $"Colab notebook execution timed out after {colab.ExecutionTimeoutSeconds}s.");
+                    SafeErrorMessage: lastCell is null
+                        ? $"Colab notebook execution timed out after {colab.ExecutionTimeoutSeconds}s."
+                        : $"Colab notebook execution timed out after {colab.ExecutionTimeoutSeconds}s while running cell '{lastCell}'.",
+                    OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
             }
 
             if (!execResult.IsSuccess)
             {
-                var combined = execResult.StandardError + "\n" + execResult.StandardOutput;
-                var code = ClassifyCliFailure(combined, "COLAB_NOTEBOOK_EXECUTION_FAILED");
+                var (errorCode, failingCell, safeMessage) = AnalyzeNotebookFailure(sanitizedOutput);
+                logger.LogWarning(
+                    "Google Colab notebook execution failed in session '{Session}' (Code={ErrorCode}, Cell={CellId}): {Diagnostic}",
+                    sessionName,
+                    errorCode,
+                    failingCell ?? "unknown",
+                    safeMessage);
+
                 return new ComputeProvisionResult(
                     false,
                     ProvisioningLifecycleState.Failed,
                     ProviderResourceId: sessionName,
-                    NotebookExecutionStatus: "Failed",
-                    ErrorCode: code,
-                    SafeErrorMessage: code == "COLAB_UNSUPPORTED_CLI_OPTION"
-                        ? "Installed google-colab-cli rejected one or more CLI options. Verify CLI version compatibility."
-                        : "Colab notebook execution failed. Inspect cell outputs in Colab for non-secret diagnostics.");
+                    NotebookExecutionStatus: failingCell is null ? "Failed" : $"Failed:{failingCell}",
+                    ErrorCode: errorCode,
+                    SafeErrorMessage: safeMessage,
+                    OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
             }
 
             // 7. Extract dynamic Cloudflare Quick Tunnel URL from CLI output or fallback to configured endpoint.
-            var combinedOutput = execResult.StandardOutput + "\n" + execResult.StandardError;
             string? endpoint = null;
-            if (CloudflareTunnelHelper.TryExtractQuickTunnelUrl(combinedOutput, out var discovered))
+            if (CloudflareTunnelHelper.TryExtractQuickTunnelUrl(sanitizedOutput, out var discovered))
             {
                 endpoint = discovered;
             }
@@ -243,7 +299,8 @@ internal sealed class ColabNotebookComputeProvider(
                     ProviderResourceId: sessionName,
                     NotebookExecutionStatus: "CompletedNoEndpoint",
                     ErrorCode: "COLAB_ENDPOINT_NOT_FOUND",
-                    SafeErrorMessage: "Colab notebook finished executing, but no Cloudflare Quick Tunnel endpoint URL was published.");
+                    SafeErrorMessage: "Colab notebook finished executing, but no Cloudflare Quick Tunnel endpoint URL was published.",
+                    OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
             }
 
             return new ComputeProvisionResult(
@@ -252,13 +309,19 @@ internal sealed class ColabNotebookComputeProvider(
                 ProviderResourceId: sessionName,
                 InferenceEndpoint: endpoint,
                 TunnelEndpoint: endpoint,
-                NotebookExecutionStatus: "Completed");
+                NotebookExecutionStatus: "Completed",
+                OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
         }
         finally
         {
             if (tempAdcPath is not null && File.Exists(tempAdcPath))
             {
                 try { File.Delete(tempAdcPath); } catch (IOException) { }
+            }
+
+            if (tempExecNotebookPath is not null && File.Exists(tempExecNotebookPath))
+            {
+                try { File.Delete(tempExecNotebookPath); } catch (IOException) { }
             }
         }
     }
@@ -403,6 +466,161 @@ internal sealed class ColabNotebookComputeProvider(
     }
 
     /// <summary>
+    /// Creates a temporary copy of the notebook excluding the manual shutdown cell (<c>automaui-colab-shutdown</c>)
+    /// so automated provisioning leaves <c>llama-server</c> and <c>cloudflared</c> running.
+    /// </summary>
+    internal static string PrepareExecutionNotebookWithoutShutdown(string sourceNotebookPath)
+    {
+        var rawJson = File.ReadAllText(sourceNotebookPath, Encoding.UTF8);
+        var root = JsonNode.Parse(rawJson)?.AsObject()
+            ?? throw new InvalidOperationException("Colab notebook root is not a JSON object.");
+
+        if (root["cells"] is JsonArray cells)
+        {
+            for (var i = cells.Count - 1; i >= 0; i--)
+            {
+                var cellId = cells[i]?["id"]?.GetValue<string>();
+                if (string.Equals(cellId, ManualShutdownCellId, StringComparison.Ordinal))
+                {
+                    cells.RemoveAt(i);
+                }
+            }
+        }
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"automaui-colab-exec-{Guid.NewGuid():N}.ipynb");
+        File.WriteAllText(tempPath, root.ToJsonString(), Encoding.UTF8);
+        return tempPath;
+    }
+
+    /// <summary>
+    /// Analyzes sanitized Colab CLI output to identify the failing cell ID, specific stable error code,
+    /// and actionable non-secret diagnostic message.
+    /// </summary>
+    internal static (string ErrorCode, string? FailingCellId, string SafeMessage) AnalyzeNotebookFailure(string sanitizedOutput)
+    {
+        var cellId = ExtractLastExecutedCellId(sanitizedOutput);
+        var lower = sanitizedOutput.ToLowerInvariant();
+        var errorLine = ExtractPrimaryErrorLine(sanitizedOutput);
+
+        string code;
+        if (lower.Contains("unrecognized arguments") || lower.Contains("unknown option") || lower.Contains("no such option"))
+        {
+            code = "COLAB_UNSUPPORTED_CLI_OPTION";
+        }
+        else if (lower.Contains("quota") || lower.Contains("usage limit") || lower.Contains("cannot connect to gpu"))
+        {
+            code = "COLAB_GPU_QUOTA_EXHAUSTED";
+        }
+        else if (lower.Contains("invalid_grant") || lower.Contains("unauthorized") || lower.Contains("required credentials are missing"))
+        {
+            code = "COLAB_AUTH_INVALID";
+        }
+        else if (cellId == "automaui-colab-install" || lower.Contains("modulenotfounderror") || lower.Contains("no compatible llama.cpp") || lower.Contains("llama-server executable was not found"))
+        {
+            code = "COLAB_DEPENDENCY_MISSING";
+        }
+        else if (cellId == "automaui-colab-model" || lower.Contains("hf_hub_download") || lower.Contains("repositorynotfounderror") || lower.Contains("entrynotfounderror"))
+        {
+            code = "COLAB_MODEL_DOWNLOAD_FAILED";
+        }
+        else if (cellId == "automaui-colab-start-server" || lower.Contains("llama-server exited early") || lower.Contains("llama-server did not become ready"))
+        {
+            code = "COLAB_SERVER_STARTUP_FAILED";
+        }
+        else if (cellId == "automaui-colab-tunnel" || lower.Contains("cloudflared exited early") || lower.Contains("temporary https tunnel url"))
+        {
+            code = "COLAB_TUNNEL_FAILED";
+        }
+        else if (cellId == "automaui-colab-verify" || lower.Contains("public inference endpoint failed") || lower.Contains("nameresolutionerror") || lower.Contains("gaierror") || lower.Contains("transient tunnel"))
+        {
+            code = "COLAB_DNS_OR_READINESS_FAILED";
+        }
+        else
+        {
+            code = "COLAB_NOTEBOOK_EXECUTION_FAILED";
+        }
+
+        var cellPrefix = string.IsNullOrWhiteSpace(cellId) ? string.Empty : $"Cell '{cellId}' failed: ";
+        var detail = string.IsNullOrWhiteSpace(errorLine)
+            ? "Colab notebook execution failed. Inspect non-secret diagnostic summary for details."
+            : errorLine;
+
+        return (code, cellId, $"{cellPrefix}{detail}");
+    }
+
+    /// <summary>
+    /// Redacts all known secret values and common token formats from diagnostic output.
+    /// </summary>
+    internal static string SanitizeDiagnosticText(string? rawText, IEnumerable<string> secrets)
+    {
+        if (string.IsNullOrEmpty(rawText))
+        {
+            return string.Empty;
+        }
+
+        var result = rawText;
+        foreach (var secret in secrets)
+        {
+            if (!string.IsNullOrWhiteSpace(secret) && secret.Length >= 4)
+            {
+                result = result.Replace(secret, "[REDACTED]", StringComparison.Ordinal);
+            }
+        }
+
+        result = SensitivePatternRegex().Replace(result, "[REDACTED]");
+        return result;
+    }
+
+    /// <summary>Extracts the last <c>[CELL:...]</c> marker seen in the output.</summary>
+    private static string? ExtractLastExecutedCellId(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var matches = CellMarkerRegex().Matches(text);
+        return matches.Count > 0 ? matches[^1].Groups["cellId"].Value : null;
+    }
+
+    /// <summary>Extracts the most informative non-empty error line from Python/CLI output.</summary>
+    private static string? ExtractPrimaryErrorLine(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (var i = lines.Length - 1; i >= 0; i--)
+        {
+            var line = lines[i];
+            if (line.Contains("Error:", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("Exception:", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("failed", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("missing", StringComparison.OrdinalIgnoreCase))
+            {
+                return line.Length > 360 ? line[..360] + "..." : line;
+            }
+        }
+
+        var last = lines.Length > 0 ? lines[^1] : null;
+        return last is not null && last.Length > 360 ? last[..360] + "..." : last;
+    }
+
+    /// <summary>Truncates sanitized diagnostic output to fit safely inside persistence limits.</summary>
+    private static string? TruncateForSummary(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var trimmed = text.Trim();
+        return trimmed.Length <= 950 ? trimmed : trimmed[^950..];
+    }
+
+    /// <summary>
     /// Dynamically resolves the Google Colab ADC credentials for an existing operation.
     /// When <see cref="ProvisioningOperation.ProviderProfileId"/> is set, strictly uses that profile's secret
     /// and never falls back to global <see cref="ProvisioningOptions.ColabProviderSettings.AuthBase64"/>.
@@ -451,7 +669,7 @@ internal sealed class ColabNotebookComputeProvider(
     }
 
     /// <summary>
-    /// Validates base64-encoded Google ADC JSON or an existing <c>GOOGLE_APPLICATION_CREDENTIALS</c> file.
+    /// Validates base64-encoded Google ADC JSON (or raw ADC JSON) or an existing <c>GOOGLE_APPLICATION_CREDENTIALS</c> file.
     /// </summary>
     internal static bool TryPrepareAdcFile(
         string? authBase64,
@@ -465,20 +683,28 @@ internal sealed class ColabNotebookComputeProvider(
 
         if (!string.IsNullOrWhiteSpace(authBase64))
         {
+            var trimmed = authBase64.Trim();
             byte[] decoded;
-            try
+            if (trimmed.StartsWith('{'))
             {
-                decoded = Convert.FromBase64String(authBase64.Trim());
+                decoded = Encoding.UTF8.GetBytes(trimmed);
             }
-            catch (FormatException)
+            else
             {
-                error = "AUTOMAI_COLAB_AUTH_B64 is not valid base64.";
-                return false;
+                try
+                {
+                    decoded = Convert.FromBase64String(trimmed);
+                }
+                catch (FormatException)
+                {
+                    error = "AUTOMAI_COLAB_AUTH_B64 is not valid base64 or raw ADC JSON.";
+                    return false;
+                }
             }
 
             if (!IsValidAdcJson(decoded))
             {
-                error = "AUTOMAI_COLAB_AUTH_B64 decoded JSON is missing required 'refresh_token' or 'client_id' fields.";
+                error = "Colab ADC JSON is missing required 'refresh_token' or 'client_id' fields.";
                 return false;
             }
 
@@ -500,7 +726,7 @@ internal sealed class ColabNotebookComputeProvider(
             }
         }
 
-        error = "Google Colab ADC credentials are not configured. Set AUTOMAI_COLAB_AUTH_B64 or GOOGLE_APPLICATION_CREDENTIALS.";
+        error = "Google Colab ADC credentials are not configured. Set AUTOMAI_COLAB_AUTH_B64 or configure a Colab Provider Profile.";
         return false;
     }
 
@@ -575,7 +801,6 @@ internal sealed class ColabNotebookComputeProvider(
     /// <summary>
     /// Resolves a configured notebook path deterministically against <see cref="AppContext.BaseDirectory"/> and its ancestors
     /// without depending on the process current working directory.
-    /// When not found, returns the expected resolved path for actionable diagnostics.
     /// </summary>
     internal static string ResolveNotebookPath(string configuredPath)
     {

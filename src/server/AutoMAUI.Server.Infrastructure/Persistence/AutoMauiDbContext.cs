@@ -78,6 +78,11 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
     public DbSet<RuntimeConfigOverrideEntity> RuntimeConfigurationOverrides => Set<RuntimeConfigOverrideEntity>();
 
     /// <summary>
+    /// Gets the self-hosted OpenAI-compatible inference profiles table.
+    /// </summary>
+    public DbSet<SelfHostedInferenceProfileEntity> SelfHostedInferenceProfiles => Set<SelfHostedInferenceProfileEntity>();
+
+    /// <summary>
     /// Configures relational tables, constraints, and indexes for workflow, Identity, and operational persistence.
     /// </summary>
     /// <param name="modelBuilder">The EF Core model builder.</param>
@@ -428,6 +433,32 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
 
             entity.HasIndex(static item => item.Category)
                 .HasDatabaseName("IX_RuntimeConfigurationOverrides_Category");
+        });
+
+        modelBuilder.Entity<SelfHostedInferenceProfileEntity>(static entity =>
+        {
+            entity.ToTable("SelfHostedInferenceProfiles");
+            entity.HasKey(static item => item.Id);
+
+            entity.Property(static item => item.Name).HasMaxLength(128).IsRequired();
+            entity.Property(static item => item.NormalizedName).HasMaxLength(128).IsRequired();
+            entity.Property(static item => item.BackendKind).IsRequired();
+            entity.Property(static item => item.BaseUrl).HasMaxLength(512).IsRequired();
+            entity.Property(static item => item.SecretReference).HasMaxLength(256);
+            entity.Property(static item => item.DiscoveredModelId).HasMaxLength(256);
+            entity.Property(static item => item.Status).IsRequired();
+            entity.Property(static item => item.IsActive).IsRequired();
+            entity.Property(static item => item.LastErrorCode).HasMaxLength(64);
+            entity.Property(static item => item.LastErrorMessage).HasMaxLength(1024);
+            entity.Property(static item => item.CreatedAtUtc).IsRequired();
+            entity.Property(static item => item.UpdatedAtUtc).IsRequired();
+
+            entity.HasIndex(static item => item.NormalizedName)
+                .IsUnique()
+                .HasDatabaseName("IX_SelfHostedInferenceProfiles_NormalizedName");
+
+            entity.HasIndex(static item => item.IsActive)
+                .HasDatabaseName("IX_SelfHostedInferenceProfiles_IsActive");
         });
     }
 }

@@ -315,3 +315,11 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [x] **Documentation:** `docs/server/admin-reset-and-lifecycle.md`.
 
 **Validation:** `AdminOverhaulTests` 3 passed, 0 failed (full Server suite: 233 passed, 5 skipped opt-in GGUF, 1 pre-existing `EmbeddedLlamaSharpProviderTests` failure unrelated to this overhaul); Client suite 99 passed, 0 failed.
+
+## Google Colab Execution Fixes & Self-Hosted Inference Provider
+
+- [x] **Google Colab notebook & backend diagnostics:** Fixed missing remote `--env` forwarding in `ColabNotebookComputeProvider` (verified against `google-colab-cli 0.8.1`), excluded manual `automaui-colab-shutdown` cell during automated runs, fixed Cell 2–7 dependency ordering/idempotency/CPU fallback/DNS-tunnel retries in `docs/server/colab/automaui_gguf_inference.ipynb`, added per-cell failure classification and secret-redacted `OutputArtifactsSummary` preservation.
+- [x] **Self-Hosted OpenAI-Compatible `IInferenceProvider`:** Added `SelfHostedInferenceProfile` aggregate, additive migration `20261220010000_AddSelfHostedInferenceProfiles`, `SsrfSafeSelfHostedEndpointValidator`, `SelfHostedInferenceProvider` (`IInferenceProvider`), `DynamicInferenceProviderRouter` (live switching without server restart or automatic fallback), `SelfHostedInferenceService` (strict single-model `/models` discovery and encrypted `ISecretStore` credential isolation), and `/api/v1/inference/self-hosted` REST API.
+- [x] **Documentation:** `docs/server/self-hosted-and-colab-execution.md`.
+
+**Validation:** `ColabNotebookProviderTests` + `ColabExecutionAndDiagnosticsTests` + `SelfHostedInferenceTests` + `SecretManagementTests` + `AdminOverhaulTests`: **24 passed, 0 failed**; Client suite: **103 passed, 0 failed**.

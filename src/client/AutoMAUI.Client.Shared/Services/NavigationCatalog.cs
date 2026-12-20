@@ -62,6 +62,12 @@ public sealed class NavigationCatalog : INavigationCatalog
             Match: NavLinkMatch.Prefix,
             Description: "Server-owned GGUF model discovery, configuration, and downloads"),
         new(
+            Title: "Self-Hosted AI",
+            Href: "/self-hosted",
+            Icon: Icons.Material.Filled.Dns,
+            Match: NavLinkMatch.Prefix,
+            Description: "Connect self-hosted OpenAI-compatible inference servers (llama.cpp, vLLM, LM Studio, Ollama)"),
+        new(
             Title: "Inference Chat",
             Href: "/inference-chat",
             Icon: Icons.Material.Filled.Chat,
