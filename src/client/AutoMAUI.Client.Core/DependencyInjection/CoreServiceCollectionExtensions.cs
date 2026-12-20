@@ -33,6 +33,9 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton(apiOptions);
         services.TryAddSingleton<IClientHostCapabilities>(new DefaultClientHostCapabilities(hostKind));
         services.TryAddSingleton<ISecretStore>(new InMemorySecretStore(isSupported: false));
+        services.TryAddSingleton<ISecretPreferences>(sp => new SecretPreferencesBase(
+            sp.GetRequiredService<ISecretStore>(),
+            sp.GetRequiredService<ISecretsApiClient>()));
         services.TryAddSingleton<IAuthSessionService, AuthSessionService>();
         services.TryAddSingleton<ISetupProgressStore, InMemorySetupProgressStore>();
         services.AddSingleton<ISetupSectionExtension, PackageSetupExtensionPlaceholder>();
@@ -53,6 +56,8 @@ public static class CoreServiceCollectionExtensions
         services.AddHttpClient<IApiKeysApiClient, ApiKeysApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IProviderProfilesApiClient, ProviderProfilesApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<ISecretsApiClient, SecretsApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IModelsApiClient, ModelsApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();

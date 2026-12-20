@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject ClientAppOptions AppOptions
 @inject IProviderProfilesApiClient ProfilesClient
+@inject ISecretPreferences SecretPreferences
 @inject IAuthSessionService AuthSession
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
@@ -31,7 +32,7 @@
 </PageHeader>
 
 <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4" data-testid="profiles-secret-reference-notice">
-    <strong>External Secret References:</strong> <code>SecretReference</code> stores the <em>name</em> of an environment variable or Server configuration key (for example, <code>env:AUTOMAI_COLAB_AUTH_B64_PERSONAL</code> or <code>env:RUNPOD_API_KEY</code>) — <strong>never enter a raw password, API key, or ADC token</strong>. Because AutoMAUI Server resolves profile secrets from its runtime environment and does not expose an API to create arbitrary custom environment variables, configure the variable on the Server host/container and click <strong>Validate</strong> to confirm presence. AutoMAUI never performs automatic account rotation, fallback, or quota pooling.
+    <strong>Centralized Encrypted Secrets:</strong> Enter a provider credential below to store or rotate it write-only in the encrypted Server Secret Store (generating a stable <code>secret:...</code> reference that takes effect without server restart), or reference a legacy environment key (<code>env:...</code>). Client staging backend: <em>@SecretPreferences.StorageDescription</em>. Never place credentials inside <code>NonSecretConfigJson</code>. AutoMAUI never performs automatic account rotation, fallback, or quota pooling.
 </MudAlert>
 
 @if (_error is not null)
@@ -97,20 +98,30 @@
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudTextField T="string"
-                                  Label="External Secret Reference Key"
+                                  Label="Secret Reference Key (secret:... or legacy env:...)"
                                   @bind-Value="_editSecretReference"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
-                                  HelperText="Server env/config key name (e.g. env:AUTOMAI_COLAB_AUTH_B64_PERSONAL). Never paste raw secrets."
+                                  HelperText="Stable encrypted store reference (e.g. secret:colab.personal) or legacy env: key."
                                   data-testid="profile-secret-ref-input" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
+                    <MudTextField T="string"
+                                  Label="Provider Credential Value (write-only; leave blank to keep existing)"
+                                  @bind-Value="_editSecretPlaintext"
+                                  InputType="InputType.Password"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  HelperText="Encrypted on Server via /api/v1/secrets and cleared immediately after save. Rotates without recreating the profile."
+                                  data-testid="profile-secret-value-input" />
+                </MudItem>
+                <MudItem xs="12">
                     <MudTextField T="string"
                                   Label="Provider Non-Secret Metadata JSON"
                                   @bind-Value="_editMetadataJson"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
-                                  HelperText='Non-secret JSON object, e.g. {"sessionName":"colab-personal"}'
+                                  HelperText='Strictly non-secret JSON object, e.g. {"sessionName":"colab-personal"}'
                                   data-testid="profile-metadata-input" />
                 </MudItem>
             </MudGrid>
@@ -130,7 +141,7 @@
                 </MudButton>
                 <MudButton Variant="Variant.Text"
                            Disabled="@_isSubmitting"
-                           OnClick="@(() => _isEditing = false)">
+                           OnClick="CancelEdit">
                     Cancel
                 </MudButton>
             </MudStack>
@@ -287,7 +298,8 @@ else if (_profiles.Count > 0)
     private ComputeProviderKind _editProvider = ComputeProviderKind.GoogleColab;
     private string _editName = string.Empty;
     private string _editAccountLabel = string.Empty;
-    private string _editSecretReference = "env:AUTOMAI_COLAB_AUTH_B64";
+    private string _editSecretReference = "secret:colab.default";
+    private string _editSecretPlaintext = string.Empty;
     private string _editMetadataJson = "{}";
     private bool _editIsEnabled = true;
     private bool _editIsDefault;
@@ -333,13 +345,14 @@ else if (_profiles.Count > 0)
         _editProvider = _providerFilter ?? ComputeProviderKind.GoogleColab;
         _editName = string.Empty;
         _editAccountLabel = string.Empty;
+        _editSecretPlaintext = string.Empty;
         _editSecretReference = _editProvider == ComputeProviderKind.GoogleColab
-            ? "env:AUTOMAI_COLAB_AUTH_B64"
+            ? "secret:colab.default"
             : _editProvider == ComputeProviderKind.RunPod
-                ? "env:RUNPOD_API_KEY"
+                ? "secret:runpod.default"
                 : _editProvider == ComputeProviderKind.VastAi
-                    ? "env:VASTAI_API_KEY"
-                    : "env:LAMBDA_API_KEY";
+                    ? "secret:vastai.default"
+                    : "secret:lambda.default";
         _editMetadataJson = "{}";
         _editIsEnabled = true;
         _editIsDefault = false;
@@ -353,10 +366,17 @@ else if (_profiles.Count > 0)
         _editName = profile.DisplayName;
         _editAccountLabel = profile.AccountIdentifier ?? string.Empty;
         _editSecretReference = profile.SecretReference;
+        _editSecretPlaintext = string.Empty;
         _editMetadataJson = profile.NonSecretConfigJson;
         _editIsEnabled = profile.IsEnabled;
         _editIsDefault = profile.IsDefault;
         _isEditing = true;
+    }
+
+    private void CancelEdit()
+    {
+        _editSecretPlaintext = string.Empty;
+        _isEditing = false;
     }
 
     private async Task SaveProfileAsync()
@@ -370,13 +390,45 @@ else if (_profiles.Count > 0)
 
         if (string.IsNullOrWhiteSpace(_editSecretReference))
         {
-            _error = new ApiError(ApiErrorKind.Validation, "External secret reference key (e.g. env:AUTOMAI_COLAB_AUTH_B64) is required.");
+            _error = new ApiError(ApiErrorKind.Validation, "Secret reference key (e.g. secret:colab.personal or env:RUNPOD_API_KEY) is required.");
             return;
         }
 
         _isSubmitting = true;
         try
         {
+            var effectiveSecretRef = _editSecretReference.Trim();
+
+            // If the user supplied a credential value, store/rotate it write-only in the encrypted Server Secret Store first.
+            if (!string.IsNullOrWhiteSpace(_editSecretPlaintext))
+            {
+                if (!effectiveSecretRef.StartsWith("secret:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var slug = new string(_editName.Trim().ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+                    effectiveSecretRef = $"secret:{_editProvider.ToString().ToLowerInvariant()}.{(string.IsNullOrWhiteSpace(slug) ? "profile" : slug)}";
+                }
+
+                var secretResult = await SecretPreferences.SubmitSecretAsync(
+                    effectiveSecretRef,
+                    _editSecretPlaintext,
+                    _editProvider,
+                    category: "ProviderCredential",
+                    description: $"Credential for provider profile '{_editName.Trim()}'",
+                    rotateIfExists: true,
+                    cancellationToken: _disposeCts.Token);
+
+                _editSecretPlaintext = string.Empty;
+
+                if (!secretResult.IsSuccess || secretResult.Value is null)
+                {
+                    _error = secretResult.Error;
+                    return;
+                }
+
+                effectiveSecretRef = secretResult.Value.Reference;
+                _editSecretReference = effectiveSecretRef;
+            }
+
             ApiResult<ProviderAccountProfileResponse> result;
             if (_editingProfileId.HasValue)
             {
@@ -385,7 +437,7 @@ else if (_profiles.Count > 0)
                     new UpdateProviderProfileRequest(
                         _editName.Trim(),
                         string.IsNullOrWhiteSpace(_editAccountLabel) ? null : _editAccountLabel.Trim(),
-                        _editSecretReference.Trim(),
+                        effectiveSecretRef,
                         string.IsNullOrWhiteSpace(_editMetadataJson) ? "{}" : _editMetadataJson.Trim(),
                         _editIsDefault,
                         _editIsEnabled),
@@ -398,7 +450,7 @@ else if (_profiles.Count > 0)
                         _editProvider,
                         _editName.Trim(),
                         string.IsNullOrWhiteSpace(_editAccountLabel) ? null : _editAccountLabel.Trim(),
-                        _editSecretReference.Trim(),
+                        effectiveSecretRef,
                         string.IsNullOrWhiteSpace(_editMetadataJson) ? "{}" : _editMetadataJson.Trim(),
                         _editIsDefault,
                         _editIsEnabled),
@@ -534,6 +586,7 @@ else if (_profiles.Count > 0)
     /// <inheritdoc />
     public void Dispose()
     {
+        _editSecretPlaintext = string.Empty;
         _disposeCts.Cancel();
         _disposeCts.Dispose();
     }

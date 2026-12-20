@@ -513,5 +513,25 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
                 .OnDelete(DeleteBehavior.Cascade)
                 .IsRequired();
         });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.EncryptedSecretEntity", b =>
+        {
+            b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+            b.Property<string>("Category").IsRequired().HasMaxLength(64).HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("CreatedByUserId").IsRequired().HasMaxLength(450).HasColumnType("TEXT");
+            b.Property<string>("Description").HasMaxLength(512).HasColumnType("TEXT");
+            b.Property<string>("EncryptedValue").IsRequired().HasColumnType("TEXT");
+            b.Property<int>("KeyVersion").HasColumnType("INTEGER");
+            b.Property<DateTimeOffset?>("LastRotatedAtUtc").HasColumnType("TEXT");
+            b.Property<int?>("Provider").HasColumnType("INTEGER");
+            b.Property<string>("Reference").IsRequired().HasMaxLength(256).HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("UpdatedByUserId").IsRequired().HasMaxLength(450).HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("Provider").HasDatabaseName("IX_EncryptedSecrets_Provider");
+            b.HasIndex("Reference").IsUnique().HasDatabaseName("IX_EncryptedSecrets_Reference");
+            b.ToTable("EncryptedSecrets", (string?)null);
+        });
     }
 }

@@ -128,7 +128,7 @@ COPY docker/entrypoint.sh /app/scripts/entrypoint.sh
 
 RUN sed -i 's/\r$//' /app/scripts/entrypoint.sh \
     && chmod 0755 /app/scripts/entrypoint.sh \
-    && mkdir -p /models /data
+    && mkdir -p /models /data /data/keys
 
 # Portable runtime defaults (non-secret; override via runtime env vars / provider secret injection)
 # Flat-to-hierarchical (.NET __) resolution for runtime overrides and secrets is performed in /app/scripts/entrypoint.sh.
@@ -156,6 +156,9 @@ ENV AUTOMAI_CONTAINER_ROLE=api \
     Server__EnableHttpsRedirection=false \
     Database__ConnectionString="Data Source=/data/automaui.db;Cache=Shared;Foreign Keys=True;" \
     Database__AutoMigrateOnStartup=true \
+    SecretProtection__KeyDirectory=/data/keys \
+    SecretProtection__RequireHttpsForRemoteApi=true \
+    SecretProtection__AutoImportLegacyEnvSecretsOnStartup=true \
     Jwt__Issuer=AutoMAUI.Server \
     Jwt__Audience=AutoMAUI.Client \
     Jwt__AccessTokenExpirationMinutes=60 \

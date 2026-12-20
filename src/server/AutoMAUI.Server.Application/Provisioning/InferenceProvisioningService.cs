@@ -141,7 +141,9 @@ public sealed class InferenceProvisioningService(
 
             if (boundProfile is not null && !string.IsNullOrWhiteSpace(boundProfile.SecretReference))
             {
-                resolvedProfileSecret = secretResolver?.Resolve(boundProfile.SecretReference);
+                resolvedProfileSecret = secretResolver is null
+                    ? null
+                    : await secretResolver.ResolveAsync(boundProfile.SecretReference, cancellationToken);
                 if (string.IsNullOrWhiteSpace(resolvedProfileSecret))
                 {
                     return ApplicationResult<ProvisioningOperation>.ValidationFailed(
@@ -150,7 +152,7 @@ public sealed class InferenceProvisioningService(
                             new WorkflowValidationError(
                                 "PROVIDER_PROFILE_SECRET_UNAVAILABLE",
                                 "providerProfileId",
-                                $"The external secret reference configured for profile '{boundProfile.DisplayName}' is not present in the runtime environment. No automatic fallback to another account is performed.")
+                                $"The secret reference configured for profile '{boundProfile.DisplayName}' could not be resolved from the encrypted Secret Store or runtime environment. No automatic fallback to another account is performed.")
                         ]);
                 }
             }
@@ -437,9 +439,9 @@ public sealed class InferenceProvisioningService(
             if (boundProfile is not null && boundProfile.IsEnabled)
             {
                 retryMetadataJson = boundProfile.NonSecretConfigJson;
-                if (!string.IsNullOrWhiteSpace(boundProfile.SecretReference))
+                if (!string.IsNullOrWhiteSpace(boundProfile.SecretReference) && secretResolver is not null)
                 {
-                    retryResolvedSecret = secretResolver?.Resolve(boundProfile.SecretReference);
+                    retryResolvedSecret = await secretResolver.ResolveAsync(boundProfile.SecretReference, cancellationToken);
                 }
             }
         }

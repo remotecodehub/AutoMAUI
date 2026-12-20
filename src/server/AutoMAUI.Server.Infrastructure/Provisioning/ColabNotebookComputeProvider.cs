@@ -3,7 +3,9 @@ using System.Text.Json;
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Provisioning.Contracts;
 using AutoMAUI.Server.Application.Provisioning.Ports;
+using AutoMAUI.Server.Application.Security;
 using AutoMAUI.Server.Domain.Provisioning;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -16,10 +18,12 @@ namespace AutoMAUI.Server.Infrastructure.Provisioning;
 /// <param name="cliRunner">Bounded process runner for invoking <c>colab</c> CLI commands.</param>
 /// <param name="options">Configured provisioning options.</param>
 /// <param name="logger">Structured logger (never logs credentials or tokens).</param>
+/// <param name="scopeFactory">Optional scope factory for dynamic per-profile secret resolution on status/termination calls.</param>
 internal sealed class ColabNotebookComputeProvider(
     ICliProcessRunner cliRunner,
     IOptionsMonitor<ProvisioningOptions> options,
-    ILogger<ColabNotebookComputeProvider> logger) : IComputeProvider
+    ILogger<ColabNotebookComputeProvider> logger,
+    IServiceScopeFactory? scopeFactory = null) : IComputeProvider
 {
     /// <summary>
     /// Required notebook code cell identifiers matching <c>scripts/start.sh</c>.
@@ -81,10 +85,25 @@ internal sealed class ColabNotebookComputeProvider(
                 SafeErrorMessage: notebookError);
         }
 
-        // 3. Validate Google ADC authentication (profile-scoped secret override, base64 env, or existing ADC file).
-        var effectiveAuthBase64 = !string.IsNullOrWhiteSpace(request.ResolvedProfileSecret)
-            ? request.ResolvedProfileSecret
-            : colab.AuthBase64;
+        // 3. Validate Google ADC authentication (profile-scoped secret override, never falling back to global when a profile is bound).
+        string? effectiveAuthBase64;
+        if (request.ProviderProfileId.HasValue)
+        {
+            if (string.IsNullOrWhiteSpace(request.ResolvedProfileSecret))
+            {
+                return new ComputeProvisionResult(
+                    IsSuccess: false,
+                    ResultingState: ProvisioningLifecycleState.Failed,
+                    ErrorCode: "COLAB_PROFILE_SECRET_UNAVAILABLE",
+                    SafeErrorMessage: "The bound Google Colab provider profile secret could not be resolved. No automatic fallback to global credentials is performed.");
+            }
+
+            effectiveAuthBase64 = request.ResolvedProfileSecret;
+        }
+        else
+        {
+            effectiveAuthBase64 = colab.AuthBase64;
+        }
         string? tempAdcPath = null;
         try
         {
@@ -259,7 +278,19 @@ internal sealed class ColabNotebookComputeProvider(
         string? tempAdcPath = null;
         try
         {
-            if (!TryPrepareAdcFile(colab.AuthBase64, out var adcPath, out tempAdcPath, out var authError))
+            var (resolvedAuthBase64, profileError) = await ResolveOperationAuthBase64Async(operation, colab, cancellationToken);
+            if (profileError is not null)
+            {
+                return new ComputeInstanceStatusResult(
+                    IsReachable: false,
+                    State: ProvisioningLifecycleState.Unhealthy,
+                    InferenceEndpoint: operation.InferenceEndpoint,
+                    TunnelEndpoint: operation.TunnelEndpoint,
+                    NotebookExecutionStatus: "AuthUnavailable",
+                    SafeDiagnosticMessage: profileError);
+            }
+
+            if (!TryPrepareAdcFile(resolvedAuthBase64, out var adcPath, out tempAdcPath, out var authError))
             {
                 return new ComputeInstanceStatusResult(
                     IsReachable: false,
@@ -337,7 +368,13 @@ internal sealed class ColabNotebookComputeProvider(
         string? tempAdcPath = null;
         try
         {
-            if (!TryPrepareAdcFile(colab.AuthBase64, out var adcPath, out tempAdcPath, out _))
+            var (resolvedAuthBase64, profileError) = await ResolveOperationAuthBase64Async(operation, colab, cancellationToken);
+            if (profileError is not null)
+            {
+                return false;
+            }
+
+            if (!TryPrepareAdcFile(resolvedAuthBase64, out var adcPath, out tempAdcPath, out _))
             {
                 return false;
             }
@@ -363,6 +400,54 @@ internal sealed class ColabNotebookComputeProvider(
                 try { File.Delete(tempAdcPath); } catch (IOException) { }
             }
         }
+    }
+
+    /// <summary>
+    /// Dynamically resolves the Google Colab ADC credentials for an existing operation.
+    /// When <see cref="ProvisioningOperation.ProviderProfileId"/> is set, strictly uses that profile's secret
+    /// and never falls back to global <see cref="ProvisioningOptions.ColabProviderSettings.AuthBase64"/>.
+    /// </summary>
+    private async Task<(string? AuthBase64, string? Error)> ResolveOperationAuthBase64Async(
+        ProvisioningOperation operation,
+        ProvisioningOptions.ColabProviderSettings colab,
+        CancellationToken cancellationToken)
+    {
+        if (!operation.ProviderProfileId.HasValue)
+        {
+            return (colab.AuthBase64, null);
+        }
+
+        if (scopeFactory is null)
+        {
+            return (null, "Provider profile secret resolver is unavailable; refusing to fall back to global Colab credentials.");
+        }
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var profileRepo = scope.ServiceProvider.GetService<IProviderProfileRepository>();
+        var secretResolver = scope.ServiceProvider.GetService<ISecretReferenceResolver>();
+        if (profileRepo is null || secretResolver is null)
+        {
+            return (null, "Provider profile repository or secret resolver is unavailable; refusing to fall back to global Colab credentials.");
+        }
+
+        var profile = await profileRepo.GetByIdAsync(operation.ProviderProfileId.Value, cancellationToken);
+        if (profile is null)
+        {
+            return (null, $"Bound Colab provider profile '{operation.ProviderProfileId.Value}' no longer exists; refusing to fall back to global Colab credentials.");
+        }
+
+        if (!profile.IsEnabled)
+        {
+            return (null, $"Bound Colab provider profile '{profile.DisplayName}' is disabled; refusing to fall back to global Colab credentials.");
+        }
+
+        var resolved = await secretResolver.ResolveAsync(profile.SecretReference, cancellationToken);
+        if (string.IsNullOrWhiteSpace(resolved))
+        {
+            return (null, $"Secret reference '{profile.SecretReference}' for Colab profile '{profile.DisplayName}' could not be resolved.");
+        }
+
+        return (resolved, null);
     }
 
     /// <summary>

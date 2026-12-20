@@ -34,6 +34,8 @@ var healthCheckTimeoutSeconds = int.TryParse(
     : ServerApiOptions.DefaultHealthCheckTimeoutSeconds;
 
 builder.Services.AddSingleton<IFormFactor, FormFactor>();
+builder.Services.AddSingleton<ISecretStore>(new InMemorySecretStore(isSupported: false));
+builder.Services.AddSingleton<ISecretPreferences, WasmSecretPreferences>();
 builder.Services.AddAutoMauiClientShared(
     configure: options =>
     {

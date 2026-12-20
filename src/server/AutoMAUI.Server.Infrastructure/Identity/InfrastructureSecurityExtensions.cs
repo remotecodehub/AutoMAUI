@@ -7,6 +7,7 @@ using AutoMAUI.Server.Infrastructure.Provisioning;
 using AutoMAUI.Server.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -32,7 +33,21 @@ public static class InfrastructureSecurityExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddDataProtection();
+        services.AddDataProtection()
+            .SetApplicationName("AutoMAUI.Server");
+
+        services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>()
+            .Configure<IOptions<SecretProtectionOptions>>(static (dpOptions, secretOptions) =>
+            {
+                var configuredDir = secretOptions.Value.KeyDirectory;
+                var fullPath = Path.IsPathRooted(configuredDir)
+                    ? configuredDir
+                    : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, configuredDir));
+                Directory.CreateDirectory(fullPath);
+                dpOptions.XmlRepository = new Microsoft.AspNetCore.DataProtection.Repositories.FileSystemXmlRepository(
+                    new DirectoryInfo(fullPath),
+                    Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+            });
 
         services
             .AddIdentityCore<ApplicationUser>(static options =>
@@ -53,9 +68,12 @@ public static class InfrastructureSecurityExtensions
             .AddDefaultTokenProviders();
 
         services.AddSingleton<JwtTokenGenerator>();
+        services.AddSingleton<DurableSecretKeyRing>();
         services.AddSingleton<ISecretReferenceResolver, EnvironmentSecretReferenceResolver>();
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
+        services.AddScoped<ISecretStore, EncryptedSecretStore>();
+        services.AddScoped<ISecretBootstrapMigrationService, SecretBootstrapMigrationService>();
         services.AddScoped<ISecurityAuditRepository, EfSecurityAuditRepository>();
         services.AddScoped<IProviderProfileRepository, EfProviderProfileRepository>();
         services.AddScoped<IProviderProfileService, ProviderProfileService>();

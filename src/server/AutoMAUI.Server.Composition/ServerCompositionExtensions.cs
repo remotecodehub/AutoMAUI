@@ -104,6 +104,12 @@ public static class ServerCompositionExtensions
             .PostConfigure(opts => opts.SeedUserEmail ??= configuration["SEED_USER_EMAIL"])
             .ValidateOnStart();
 
+        services.AddOptions<SecretProtectionOptions>()
+            .Bind(configuration.GetSection(SecretProtectionOptions.SectionName))
+            .PostConfigure(opts => ApplySecretProtectionEnvironmentFallbacks(opts, configuration))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
         services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();
@@ -221,6 +227,28 @@ public static class ServerCompositionExtensions
         if (bool.TryParse(config["SMTP_USE_STARTTLS"], out var startTls))
         {
             opts.UseStartTls = startTls;
+        }
+    }
+
+    /// <summary>
+    /// Applies flat environment variable fallbacks (<c>AUTOMAI_SECRET_MASTER_KEY</c>, <c>AUTOMAI_SECRET_KEY_DIR</c>) into <see cref="SecretProtectionOptions"/>.
+    /// </summary>
+    private static void ApplySecretProtectionEnvironmentFallbacks(SecretProtectionOptions opts, IConfiguration config)
+    {
+        opts.MasterKey ??= config["AUTOMAI_SECRET_MASTER_KEY"];
+        if (!string.IsNullOrWhiteSpace(config["AUTOMAI_SECRET_KEY_DIR"]))
+        {
+            opts.KeyDirectory = config["AUTOMAI_SECRET_KEY_DIR"]!;
+        }
+
+        if (bool.TryParse(config["AUTOMAI_SECRET_REQUIRE_HTTPS"], out var requireHttps))
+        {
+            opts.RequireHttpsForRemoteApi = requireHttps;
+        }
+
+        if (bool.TryParse(config["AUTOMAI_SECRET_AUTO_IMPORT_ENV"], out var autoImport))
+        {
+            opts.AutoImportLegacyEnvSecretsOnStartup = autoImport;
         }
     }
 }

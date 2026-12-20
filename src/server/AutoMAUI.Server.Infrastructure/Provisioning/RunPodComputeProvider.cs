@@ -5,7 +5,9 @@ using System.Text.Json;
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Provisioning.Contracts;
 using AutoMAUI.Server.Application.Provisioning.Ports;
+using AutoMAUI.Server.Application.Security;
 using AutoMAUI.Server.Domain.Provisioning;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace AutoMAUI.Server.Infrastructure.Provisioning;
@@ -16,9 +18,11 @@ namespace AutoMAUI.Server.Infrastructure.Provisioning;
 /// </summary>
 /// <param name="httpClientFactory">Named HTTP client factory for provider API calls.</param>
 /// <param name="options">Configured provisioning options.</param>
+/// <param name="scopeFactory">Optional scope factory for dynamic per-profile secret resolution on status/termination calls.</param>
 internal sealed class RunPodComputeProvider(
     IHttpClientFactory httpClientFactory,
-    IOptionsMonitor<ProvisioningOptions> options) : IComputeProvider
+    IOptionsMonitor<ProvisioningOptions> options,
+    IServiceScopeFactory? scopeFactory = null) : IComputeProvider
 {
     /// <summary>
     /// Named HTTP client identifier for RunPod API calls.
@@ -132,7 +136,8 @@ internal sealed class RunPodComputeProvider(
 
         var settings = options.CurrentValue;
         var runpod = settings.RunPod;
-        if (string.IsNullOrWhiteSpace(runpod.ApiKey) || string.IsNullOrWhiteSpace(operation.ProviderResourceId))
+        var effectiveApiKey = await ResolveOperationApiKeyAsync(operation, runpod, cancellationToken);
+        if (string.IsNullOrWhiteSpace(effectiveApiKey) || string.IsNullOrWhiteSpace(operation.ProviderResourceId))
         {
             return new ComputeInstanceStatusResult(false, ProvisioningLifecycleState.Unhealthy,
                 SafeDiagnosticMessage: "RunPod API key or pod ID is missing.");
@@ -141,7 +146,7 @@ internal sealed class RunPodComputeProvider(
         var client = httpClientFactory.CreateClient(HttpClientName);
         var url = $"{runpod.ApiBaseUrl.TrimEnd('/')}/pods/{Uri.EscapeDataString(operation.ProviderResourceId)}";
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", runpod.ApiKey.Trim());
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", effectiveApiKey.Trim());
 
         using var response = await client.SendAsync(req, cancellationToken);
         if (!response.IsSuccessStatusCode)
@@ -184,7 +189,8 @@ internal sealed class RunPodComputeProvider(
         CancellationToken cancellationToken = default)
     {
         var runpod = options.CurrentValue.RunPod;
-        if (string.IsNullOrWhiteSpace(runpod.ApiKey) || string.IsNullOrWhiteSpace(operation.ProviderResourceId))
+        var effectiveApiKey = await ResolveOperationApiKeyAsync(operation, runpod, cancellationToken);
+        if (string.IsNullOrWhiteSpace(effectiveApiKey) || string.IsNullOrWhiteSpace(operation.ProviderResourceId))
         {
             return false;
         }
@@ -192,10 +198,46 @@ internal sealed class RunPodComputeProvider(
         var client = httpClientFactory.CreateClient(HttpClientName);
         var url = $"{runpod.ApiBaseUrl.TrimEnd('/')}/pods/{Uri.EscapeDataString(operation.ProviderResourceId)}";
         using var req = new HttpRequestMessage(HttpMethod.Delete, url);
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", runpod.ApiKey.Trim());
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", effectiveApiKey.Trim());
 
         using var response = await client.SendAsync(req, cancellationToken);
         return response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound;
+    }
+
+    /// <summary>
+    /// Dynamically resolves the RunPod API key bound to <paramref name="operation"/>'s provider profile,
+    /// without falling back to the global key when a profile is bound.
+    /// </summary>
+    private async Task<string?> ResolveOperationApiKeyAsync(
+        ProvisioningOperation operation,
+        ProvisioningOptions.RunPodProviderSettings runpod,
+        CancellationToken cancellationToken)
+    {
+        if (!operation.ProviderProfileId.HasValue)
+        {
+            return runpod.ApiKey;
+        }
+
+        if (scopeFactory is null)
+        {
+            return null;
+        }
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var profileRepo = scope.ServiceProvider.GetService<IProviderProfileRepository>();
+        var secretResolver = scope.ServiceProvider.GetService<ISecretReferenceResolver>();
+        if (profileRepo is null || secretResolver is null)
+        {
+            return null;
+        }
+
+        var profile = await profileRepo.GetByIdAsync(operation.ProviderProfileId.Value, cancellationToken);
+        if (profile is null || !profile.IsEnabled)
+        {
+            return null;
+        }
+
+        return await secretResolver.ResolveAsync(profile.SecretReference, cancellationToken);
     }
 
     /// <summary>

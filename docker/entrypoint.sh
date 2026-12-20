@@ -134,6 +134,12 @@ resolve_api_environment() {
     map_env Database__ConnectionString DATABASE_CONNECTION_STRING
     map_env Database__AutoMigrateOnStartup DATABASE_AUTO_MIGRATE_ON_STARTUP
 
+    # SecretProtectionOptions (durable key directory + master key; never printed)
+    map_env SecretProtection__KeyDirectory AUTOMAI_SECRET_KEY_DIR
+    map_env SecretProtection__MasterKey AUTOMAI_SECRET_MASTER_KEY
+    map_env SecretProtection__RequireHttpsForRemoteApi AUTOMAI_SECRET_REQUIRE_HTTPS
+    map_env SecretProtection__AutoImportLegacyEnvSecretsOnStartup AUTOMAI_SECRET_AUTO_IMPORT_ENV
+
     # JwtOptions
     map_env Jwt__SigningKey JWT_KEY
     map_env Jwt__Issuer JWT_ISSUER

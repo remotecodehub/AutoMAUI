@@ -260,5 +260,11 @@ internal static class ServerHostExtensions
 
         var bootstrapService = scope.ServiceProvider.GetRequiredService<IIdentityBootstrapService>();
         await bootstrapService.BootstrapAsync(cancellationToken);
+
+        var secretMigration = scope.ServiceProvider.GetService<ISecretBootstrapMigrationService>();
+        if (secretMigration is not null)
+        {
+            await secretMigration.MigrateLegacyEnvironmentSecretsAsync(cancellationToken);
+        }
     }
 }

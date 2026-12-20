@@ -243,10 +243,10 @@ internal sealed class ProviderProfileService(
                 ValidatedAtUtc: now));
         }
 
-        var present = secretResolver.IsPresent(profile.SecretReference);
+        var present = await secretResolver.IsPresentAsync(profile.SecretReference, cancellationToken);
         var message = present
-            ? $"Profile '{profile.DisplayName}' ({profile.Provider}) is enabled and its external secret reference resolved successfully."
-            : $"External secret reference '{profile.SecretReference}' is not present in the runtime environment.";
+            ? $"Profile '{profile.DisplayName}' ({profile.Provider}) is enabled and its secret reference resolved successfully."
+            : $"Secret reference '{profile.SecretReference}' could not be resolved in the encrypted Secret Store or runtime environment.";
 
         return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
             profile.Id,

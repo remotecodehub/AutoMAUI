@@ -1,4 +1,5 @@
 ﻿using AutoMAUI.Client.Cli;
+using AutoMAUI.Client.Cli.Services;
 using AutoMAUI.Client.Core.Api.Clients;
 using AutoMAUI.Client.Core.Api.Configuration;
 using AutoMAUI.Client.Core.DependencyInjection;
@@ -49,6 +50,8 @@ if (parsed.IsBridgeMode)
 }
 
 var services = new ServiceCollection();
+services.AddSingleton<ISecretStore, ConsoleOsSecretStore>();
+services.AddSingleton<ISecretPreferences, ConsoleSecretPreferences>();
 services.AddAutoMauiClientCore(
     hostKind: ClientHostKind.Cli,
     configureApi: options => options.BaseAddress = parsed.ServerEndpoint);

@@ -20,8 +20,15 @@ internal sealed class ProviderProfilesHealthCheck(
     {
         var profiles = await profileRepository.ListAsync(provider: null, cancellationToken);
         var enabled = profiles.Where(static p => p.IsEnabled).ToArray();
-        var missingSecrets = enabled.Count(p =>
-            !string.IsNullOrWhiteSpace(p.SecretReference) && !secretResolver.IsPresent(p.SecretReference));
+        var missingSecrets = 0;
+        foreach (var profile in enabled)
+        {
+            if (!string.IsNullOrWhiteSpace(profile.SecretReference) &&
+                !await secretResolver.IsPresentAsync(profile.SecretReference, cancellationToken))
+            {
+                missingSecrets++;
+            }
+        }
 
         var data = new Dictionary<string, object>
         {

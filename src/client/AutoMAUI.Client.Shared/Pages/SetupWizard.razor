@@ -5,6 +5,7 @@
 @inject IClientHostCapabilities HostCapabilities
 @inject ISetupProgressStore SetupProgressStore
 @inject ISecretStore SecretStore
+@inject ISecretPreferences SecretPreferences
 @inject IServerConnectivityService ConnectivityService
 @inject IProvisioningApiClient ProvisioningApiClient
 @inject IProviderProfilesApiClient ProviderProfilesClient
@@ -102,7 +103,43 @@
 
         case 1:
             <MudStack Spacing="3">
-                <MudText Typo="Typo.h6">2. Backend Configuration &amp; Secrets</MudText>
+                <MudText Typo="Typo.h6">2. Backend Configuration &amp; Centralized Encrypted Secrets</MudText>
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="setup-central-secrets-info">
+                    <strong>Centralized Secret Store (no .env editing or container restart required):</strong>
+                    Store provider credentials encrypted at rest on AutoMAUI Server and receive a stable <code>secret:...</code> reference.
+                    Client protection mode: <em>@SecretPreferences.StorageDescription</em>.
+                </MudAlert>
+                <MudPaper Outlined="true" Class="pa-4" data-testid="setup-central-secret-panel">
+                    <MudStack Spacing="2">
+                        <MudText Typo="Typo.subtitle1">Store or Rotate Provider Credential in Encrypted Secret Store</MudText>
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="4">
+                                <MudSelect T="ComputeProviderKind" Label="Provider" @bind-Value="_centralSecretProvider" Variant="Variant.Outlined" Margin="Margin.Dense">
+                                    <MudSelectItem Value="ComputeProviderKind.GoogleColab">Google Colab</MudSelectItem>
+                                    <MudSelectItem Value="ComputeProviderKind.RunPod">RunPod</MudSelectItem>
+                                    <MudSelectItem Value="ComputeProviderKind.VastAi">Vast.ai</MudSelectItem>
+                                    <MudSelectItem Value="ComputeProviderKind.LambdaCloud">Lambda Cloud</MudSelectItem>
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudTextField T="string" Label="Secret Reference" @bind-Value="_centralSecretRef" Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="e.g. secret:colab.personal" data-testid="setup-central-secret-ref" />
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudTextField T="string" Label="Credential Value (write-only)" @bind-Value="_centralSecretValue" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" data-testid="setup-central-secret-value" />
+                            </MudItem>
+                        </MudGrid>
+                        <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_isBusy" data-testid="setup-central-secret-save" OnClick="SaveCentralSecretAsync">
+                                Save Encrypted Secret
+                            </MudButton>
+                            @if (!string.IsNullOrWhiteSpace(_lastSavedSecretReference))
+                            {
+                                <MudChip T="string" Color="Color.Success" Size="Size.Small">Stored: @_lastSavedSecretReference</MudChip>
+                            }
+                        </MudStack>
+                    </MudStack>
+                </MudPaper>
+
                 @if (!HostCapabilities.SupportsDesktopSetup)
                 {
                     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
@@ -486,6 +523,10 @@
 
     /// <summary>In-memory write-only secret inputs (never persisted in preferences).</summary>
     private string _adminKey = string.Empty;
+    private ComputeProviderKind _centralSecretProvider = ComputeProviderKind.GoogleColab;
+    private string _centralSecretRef = "secret:colab.default";
+    private string _centralSecretValue = string.Empty;
+    private string? _lastSavedSecretReference;
     private string _runPodKey = string.Empty;
     private string _vastAiKey = string.Empty;
     private string _lambdaKey = string.Empty;
@@ -606,6 +647,46 @@
             else
             {
                 _stepError = result.Error!.UserMessage;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <summary>Submits a write-only provider credential to the centralized encrypted Server Secret Store without requiring .env edits or container restart.</summary>
+    private async Task SaveCentralSecretAsync()
+    {
+        _stepError = null;
+        if (string.IsNullOrWhiteSpace(_centralSecretRef) || string.IsNullOrWhiteSpace(_centralSecretValue))
+        {
+            _stepError = "Enter both a secret reference (e.g. secret:colab.personal) and a credential value.";
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var result = await SecretPreferences.SubmitSecretAsync(
+                _centralSecretRef.Trim(),
+                _centralSecretValue,
+                _centralSecretProvider,
+                category: "ProviderCredential",
+                description: $"Configured via SetupWizard for {_centralSecretProvider}",
+                rotateIfExists: true,
+                cancellationToken: _cts.Token);
+
+            _centralSecretValue = string.Empty;
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _lastSavedSecretReference = result.Value.Reference;
+                Snackbar.Add($"Encrypted secret '{result.Value.Reference}' saved (v{result.Value.KeyVersion}).", Severity.Success);
+            }
+            else
+            {
+                _stepError = result.Error?.UserMessage ?? "Failed to store encrypted secret.";
             }
         }
         finally

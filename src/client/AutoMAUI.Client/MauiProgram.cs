@@ -36,6 +36,7 @@ public static class MauiProgram
 
         builder.Services.AddSingleton<IFormFactor, FormFactor>();
         builder.Services.AddSingleton<ISecretStore, MauiSecureSecretStore>();
+        builder.Services.AddSingleton<ISecretPreferences, MauiSecretPreferences>();
         builder.Services.AddSingleton<ISetupProgressStore, MauiPreferencesSetupProgressStore>();
         builder.Services.AddAutoMauiClientShared(
             configure: options =>

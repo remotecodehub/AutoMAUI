@@ -39,6 +39,13 @@ public sealed class TestServerFactory(
         $"automaui-server-test-{Guid.NewGuid():N}.db");
 
     /// <summary>
+    /// Isolated temporary directory for Data Protection and Secret Store key rings.
+    /// </summary>
+    private readonly string _keyDirectory = Path.Combine(
+        Path.GetTempPath(),
+        $"automaui-server-keys-{Guid.NewGuid():N}");
+
+    /// <summary>
     /// Gets the in-memory fake email sender capturing transactional emails dispatched by the test host.
     /// </summary>
     public RecordingEmailSender EmailSender { get; } = new();
@@ -76,7 +83,9 @@ public sealed class TestServerFactory(
             {
                 ["Database:ConnectionString"] = $"Data Source={_databasePath}",
                 ["Database:AutoMigrateOnStartup"] = "true",
-                ["Jwt:SigningKey"] = DefaultTestJwtKey
+                ["Jwt:SigningKey"] = DefaultTestJwtKey,
+                ["SecretProtection:KeyDirectory"] = _keyDirectory,
+                ["SecretProtection:MasterKey"] = DefaultTestJwtKey
             };
 
             configBuilder.AddInMemoryCollection(defaults);
@@ -116,6 +125,10 @@ public sealed class TestServerFactory(
         DeleteIfExists(_databasePath);
         DeleteIfExists($"{_databasePath}-wal");
         DeleteIfExists($"{_databasePath}-shm");
+        if (Directory.Exists(_keyDirectory))
+        {
+            try { Directory.Delete(_keyDirectory, recursive: true); } catch (IOException) { }
+        }
     }
 
     /// <summary>

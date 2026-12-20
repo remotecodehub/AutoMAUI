@@ -68,6 +68,11 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
     public DbSet<SecurityAuditEntity> SecurityAuditEntries => Set<SecurityAuditEntity>();
 
     /// <summary>
+    /// Gets the centralized encrypted secrets table.
+    /// </summary>
+    public DbSet<EncryptedSecretEntity> EncryptedSecrets => Set<EncryptedSecretEntity>();
+
+    /// <summary>
     /// Configures relational tables, constraints, and indexes for workflow, Identity, and operational persistence.
     /// </summary>
     /// <param name="modelBuilder">The EF Core model builder.</param>
@@ -380,6 +385,29 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
 
             entity.HasIndex(static item => item.OccurredAtUtc)
                 .HasDatabaseName("IX_SecurityAuditEntries_OccurredAtUtc");
+        });
+
+        modelBuilder.Entity<EncryptedSecretEntity>(static entity =>
+        {
+            entity.ToTable("EncryptedSecrets");
+            entity.HasKey(static item => item.Id);
+
+            entity.Property(static item => item.Reference).HasMaxLength(256).IsRequired();
+            entity.Property(static item => item.Category).HasMaxLength(64).IsRequired();
+            entity.Property(static item => item.Description).HasMaxLength(512);
+            entity.Property(static item => item.EncryptedValue).IsRequired();
+            entity.Property(static item => item.KeyVersion).IsRequired();
+            entity.Property(static item => item.CreatedByUserId).HasMaxLength(450).IsRequired();
+            entity.Property(static item => item.UpdatedByUserId).HasMaxLength(450).IsRequired();
+            entity.Property(static item => item.CreatedAtUtc).IsRequired();
+            entity.Property(static item => item.UpdatedAtUtc).IsRequired();
+
+            entity.HasIndex(static item => item.Reference)
+                .IsUnique()
+                .HasDatabaseName("IX_EncryptedSecrets_Reference");
+
+            entity.HasIndex(static item => item.Provider)
+                .HasDatabaseName("IX_EncryptedSecrets_Provider");
         });
     }
 }
