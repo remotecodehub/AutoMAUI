@@ -39,7 +39,7 @@ public sealed class ProvisioningApiClient(
             HttpMethod.Post,
             "api/v1/provision",
             request,
-            TimeSpan.FromSeconds(Math.Max(options.RequestTimeout.TotalSeconds, 45)),
+            TimeSpan.FromSeconds(Math.Max(options.RequestTimeout.TotalSeconds, 900)),
             cancellationToken);
 
     /// <inheritdoc />
