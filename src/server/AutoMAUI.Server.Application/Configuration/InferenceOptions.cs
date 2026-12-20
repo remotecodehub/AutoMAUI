@@ -61,25 +61,25 @@ public sealed class InferenceOptions
     /// Gets or sets the maximum duration, in seconds, for a structured generation request.
     /// </summary>
     [Range(1, 300)]
-    public int RequestTimeoutSeconds { get; set; } = 30;
+    public int RequestTimeoutSeconds { get; set; } = 600;
 
     /// <summary>
     /// Gets or sets the maximum duration, in seconds, to establish a TCP/TLS connection to a remote inference endpoint.
     /// </summary>
     [Range(1, 120)]
-    public int ConnectionTimeoutSeconds { get; set; } = 10;
+    public int ConnectionTimeoutSeconds { get; set; } = 120;
 
     /// <summary>
     /// Gets or sets the maximum duration, in seconds, for a remote endpoint health/readiness probe.
     /// </summary>
     [Range(1, 120)]
-    public int HealthCheckTimeoutSeconds { get; set; } = 10;
+    public int HealthCheckTimeoutSeconds { get; set; } = 120;
 
     /// <summary>
     /// Gets or sets the maximum duration, in seconds, for provider initialization and warm-up.
     /// </summary>
     [Range(1, 600)]
-    public int WarmUpTimeoutSeconds { get; set; } = 60;
+    public int WarmUpTimeoutSeconds { get; set; } = 600;
 
     /// <summary>
     /// Gets or sets a value indicating whether non-loopback remote HTTP inference endpoints (such as public Colab tunnels) must use HTTPS.
