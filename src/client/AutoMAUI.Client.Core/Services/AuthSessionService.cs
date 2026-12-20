@@ -61,6 +61,18 @@ public sealed class AuthSessionService(ISecretStore secretStore) : IAuthSessionS
     }
 
     /// <inheritdoc />
+    public bool HasInteractiveSession
+    {
+        get
+        {
+            lock (_syncLock)
+            {
+                return HasValidTokenUnsafe();
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public bool MustChangePassword
     {
         get
@@ -252,6 +264,8 @@ public sealed class AuthSessionService(ISecretStore secretStore) : IAuthSessionS
             _accessToken = null;
             _expiresAtUtc = null;
             _currentUser = null;
+            _email = null;
+            _roles = [];
             _mustChangePassword = false;
             _isSessionExpired = true;
         }

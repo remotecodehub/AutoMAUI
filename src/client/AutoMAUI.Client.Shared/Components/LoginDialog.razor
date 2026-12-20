@@ -1,0 +1,266 @@
+@inject IAuthApiClient AuthApi
+@inject IAuthSessionService AuthSession
+
+<MudDialog AriaLabel="Sign in to AutoMAUI">
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.Lock" Color="Color.Primary" aria-hidden="true" />
+            <MudText Typo="Typo.h6">@(_requiresTwoFactor ? "Two-factor verification" : "Sign in to AutoMAUI")</MudText>
+        </MudStack>
+    </TitleContent>
+    <DialogContent>
+        <form @onsubmit="SubmitAsync" @onsubmit:preventDefault="true">
+            <MudStack Spacing="3">
+                @if (!string.IsNullOrWhiteSpace(ReasonMessage))
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" data-testid="login-dialog-reason">
+                        @ReasonMessage
+                    </MudAlert>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Variant="Variant.Filled" data-testid="login-dialog-error">
+                        @_errorMessage
+                    </MudAlert>
+                }
+
+                @if (!_requiresTwoFactor)
+                {
+                    <MudTextField T="string"
+                                  @bind-Value="_email"
+                                  Label="Email"
+                                  Variant="Variant.Outlined"
+                                  InputType="InputType.Email"
+                                  AutoFocus="true"
+                                  Disabled="_isSubmitting"
+                                  Required="true"
+                                  Immediate="true"
+                                  autocomplete="username"
+                                  data-testid="login-dialog-email" />
+
+                    <MudTextField T="string"
+                                  @bind-Value="_password"
+                                  Label="Password"
+                                  Variant="Variant.Outlined"
+                                  InputType="@(_showPassword ? InputType.Text : InputType.Password)"
+                                  Adornment="Adornment.End"
+                                  AdornmentIcon="@(_showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                                  AdornmentAriaLabel="@(_showPassword ? "Hide password" : "Show password")"
+                                  OnAdornmentClick="TogglePasswordVisibility"
+                                  Disabled="_isSubmitting"
+                                  Required="true"
+                                  Immediate="true"
+                                  autocomplete="current-password"
+                                  data-testid="login-dialog-password" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Enter the 6-digit verification code sent to <strong>@_email</strong>.
+                    </MudText>
+                    <MudTextField T="string"
+                                  @bind-Value="_twoFactorCode"
+                                  Label="Verification code"
+                                  Variant="Variant.Outlined"
+                                  AutoFocus="true"
+                                  Disabled="_isSubmitting"
+                                  Required="true"
+                                  Immediate="true"
+                                  data-testid="login-dialog-2fa-code" />
+                }
+
+                <button type="submit" style="display:none" aria-hidden="true"></button>
+            </MudStack>
+        </form>
+    </DialogContent>
+    <DialogActions>
+        @if (AllowCancel)
+        {
+            <MudButton Variant="Variant.Text"
+                       Disabled="_isSubmitting"
+                       data-testid="login-dialog-cancel"
+                       OnClick="Cancel">
+                Cancel
+            </MudButton>
+        }
+
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Disabled="_isSubmitting"
+                   data-testid="login-dialog-submit"
+                   OnClick="SubmitAsync">
+            @if (_isSubmitting)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+                <span>Signing in...</span>
+            }
+            else
+            {
+                <span>@(_requiresTwoFactor ? "Verify code" : "Sign in")</span>
+            }
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>Gets or sets the active MudBlazor dialog instance.</summary>
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Optional contextual explanation shown above the login inputs.</summary>
+    [Parameter]
+    public string? ReasonMessage { get; set; }
+
+    /// <summary>Whether the user may dismiss the dialog without signing in (only true for manual sign-in on public routes).</summary>
+    [Parameter]
+    public bool AllowCancel { get; set; }
+
+    private string _email = string.Empty;
+    private string _password = string.Empty;
+    private string _twoFactorCode = string.Empty;
+    private string? _twoFactorChallengeToken;
+    private bool _requiresTwoFactor;
+    private bool _showPassword;
+    private bool _isSubmitting;
+    private string? _errorMessage;
+
+    /// <summary>Toggles password field visibility.</summary>
+    private void TogglePasswordVisibility() => _showPassword = !_showPassword;
+
+    /// <summary>Closes the dialog without authenticating when cancellation is permitted.</summary>
+    private void Cancel()
+    {
+        if (AllowCancel && !_isSubmitting)
+        {
+            MudDialog.Cancel();
+        }
+    }
+
+    /// <summary>Validates inputs, authenticates against <c>IAuthApiClient</c>, persists the JWT, and loads the user profile.</summary>
+    private async Task SubmitAsync()
+    {
+        if (_isSubmitting)
+        {
+            return;
+        }
+
+        _errorMessage = null;
+
+        if (!_requiresTwoFactor)
+        {
+            var email = _email.Trim();
+            if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
+            {
+                _errorMessage = "Enter a valid email address.";
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(_password))
+            {
+                _errorMessage = "Enter your password.";
+                return;
+            }
+
+            _isSubmitting = true;
+            try
+            {
+                var loginResult = await AuthApi.LoginAsync(new LoginRequest(email, _password));
+                if (!loginResult.IsSuccess || loginResult.Value is null)
+                {
+                    _errorMessage = FormatError(loginResult.Error, "Sign in failed. Check your credentials and try again.");
+                    return;
+                }
+
+                if (loginResult.Value.RequiresTwoFactor)
+                {
+                    _requiresTwoFactor = true;
+                    _twoFactorChallengeToken = loginResult.Value.TwoFactorChallengeToken;
+                    _password = string.Empty;
+                    return;
+                }
+
+                if (loginResult.Value.Token is null)
+                {
+                    _errorMessage = "Server did not return an authentication token.";
+                    return;
+                }
+
+                await CompleteAuthenticationAsync(loginResult.Value.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _errorMessage = "Unable to reach the AutoMAUI Server. Verify connectivity and try again.";
+            }
+            finally
+            {
+                _isSubmitting = false;
+            }
+        }
+        else
+        {
+            var code = _twoFactorCode.Trim();
+            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(_twoFactorChallengeToken))
+            {
+                _errorMessage = "Enter the verification code.";
+                return;
+            }
+
+            _isSubmitting = true;
+            try
+            {
+                var confirmResult = await AuthApi.ConfirmTwoFactorLoginAsync(
+                    new ConfirmTwoFactorLoginRequest(_twoFactorChallengeToken, code));
+                if (!confirmResult.IsSuccess || confirmResult.Value is null)
+                {
+                    _errorMessage = FormatError(confirmResult.Error, "Verification code was rejected. Try again.");
+                    return;
+                }
+
+                await CompleteAuthenticationAsync(confirmResult.Value);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _errorMessage = "Unable to verify two-factor code against the AutoMAUI Server.";
+            }
+            finally
+            {
+                _isSubmitting = false;
+            }
+        }
+    }
+
+    /// <summary>Persists the issued JWT, loads <c>/api/v1/auth/me</c>, clears transient password state, and closes the dialog.</summary>
+    private async Task CompleteAuthenticationAsync(AuthTokenResult token)
+    {
+        await AuthSession.SetTokenAsync(token);
+
+        var meResult = await AuthApi.GetMeAsync();
+        if (meResult.IsSuccess && meResult.Value is not null)
+        {
+            AuthSession.SetCurrentUser(meResult.Value);
+        }
+
+        _password = string.Empty;
+        _twoFactorCode = string.Empty;
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    /// <summary>Formats a user-friendly, secret-free error message from an <see cref="ApiError"/>.</summary>
+    private static string FormatError(ApiError? error, string fallback)
+    {
+        if (error is null)
+        {
+            return fallback;
+        }
+
+        return error.Kind switch
+        {
+            ApiErrorKind.NetworkUnavailable or ApiErrorKind.ConnectionRefused or ApiErrorKind.Timeout =>
+                "AutoMAUI Server is currently unreachable. Check the server connection and try again.",
+            ApiErrorKind.Unauthorized =>
+                string.IsNullOrWhiteSpace(error.UserMessage) ? "Invalid email or password." : error.UserMessage,
+            _ => string.IsNullOrWhiteSpace(error.UserMessage) ? fallback : error.UserMessage
+        };
+    }
+}

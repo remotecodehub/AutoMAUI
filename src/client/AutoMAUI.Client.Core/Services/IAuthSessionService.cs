@@ -11,6 +11,12 @@ public interface IAuthSessionService
     /// <summary>Gets whether the session currently holds an active non-expired JWT Bearer token or API key.</summary>
     bool IsAuthenticated { get; }
 
+    /// <summary>
+    /// Gets whether the session holds an active non-expired interactive user JWT Bearer token
+    /// (distinct from a scoped machine API key).
+    /// </summary>
+    bool HasInteractiveSession => !string.IsNullOrWhiteSpace(GetAccessToken());
+
     /// <summary>Gets whether the current user must change their temporary password before normal use.</summary>
     bool MustChangePassword { get; }
 

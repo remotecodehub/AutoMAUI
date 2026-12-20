@@ -37,6 +37,10 @@ public static class CoreServiceCollectionExtensions
             sp.GetRequiredService<ISecretStore>(),
             sp.GetRequiredService<ISecretsApiClient>()));
         services.TryAddSingleton<IAuthSessionService, AuthSessionService>();
+        services.TryAddSingleton<IAuthUiCoordinator>(sp =>
+            new AuthUiCoordinator(
+                sp.GetRequiredService<IAuthSessionService>(),
+                sp.GetRequiredService<IAuthApiClient>));
         services.TryAddSingleton<ISetupProgressStore, InMemorySetupProgressStore>();
         services.AddSingleton<ISetupSectionExtension, PackageSetupExtensionPlaceholder>();
         services.AddTransient<AuthenticatedServerHttpHandler>();

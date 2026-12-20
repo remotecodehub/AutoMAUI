@@ -15,18 +15,28 @@ $ContainerName = "automaui-api"
 $BuildRequested = $false
 $StopRequested = $false
 $LogsRequested = $false
+$DesktopRequested = $false
+$RemoveRequested = $false
 
 foreach ($argument in $args) {
     switch ($argument.ToLowerInvariant()) {
-        "-b"      { $BuildRequested = $true }
-        "--build" { $BuildRequested = $true }
-        "-build"  { $BuildRequested = $true }
-	"-s"      { $StopRequested = $true }
-	"--stop"  { $StopRequested = $true }
-	"-stop"   { $StopRequested = $true }
-	"-l"      { $LogsRequested = $true }
-	"--logs"  { $LogsRequested = $true }
-	"-logs"   { $LogsRequested = $true }
+        "-b"      	{ $BuildRequested = $true }
+        "--build" 	{ $BuildRequested = $true }
+        "-build"  	{ $BuildRequested = $true }
+	"-s"      	{ $StopRequested = $true }
+	"--stop"  	{ $StopRequested = $true }
+	"-stop"   	{ $StopRequested = $true }
+	"-l"      	{ $LogsRequested = $true }
+	"--logs"  	{ $LogsRequested = $true }
+	"-logs"   	{ $LogsRequested = $true }
+	"-d"     	{ $DesktopRequested = $true }
+	"--desktop"  	{ $DesktopRequested = $true }
+	"-desk"   	{ $DesktopRequested = $true }
+	"-r"     	{ $RemoveRequested = $true }
+	"--rm"     	{ $RemoveRequested = $true }
+	"--remove"  	{ $RemoveRequested = $true }
+
+
         default {
             throw "Unknown argument: $argument. Supported arguments: -b, --build, -s, --stop, -l, --logs"
         }
@@ -48,6 +58,19 @@ function Invoke-Docker {
     }
 }
 
+
+function Invoke-Dotnet {
+    param(
+	[Parameter(Mandatory)]
+	[string[]]$Arguments
+    )
+
+    & dotnet @Arguments
+    
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet command failed with exit code $LASTEXITCODE."
+    }
+}
 
 function Remove-Container { 
     # Remove the previous container, if present.
@@ -95,6 +118,21 @@ function Start-Container {
 
 }
 
+function Start-Desktop {
+    Write-Host ""
+    Write-Host "Starting Desktop client..." -ForegroundColor Cyan
+	
+    Push-Location $ProjectRoot
+    Invoke-Dotnet -Arguments @(
+	"run",
+	"--project",
+	".\src\client\AutoMAUI.Client",
+	"--framework",
+	"net11.0-windows10.0.19041.0"
+    )
+    Pop-Location
+}
+
 # Validate required files.
 if (-not (Test-Path $Dockerfile)) {
     throw "Dockerfile not found: $Dockerfile"
@@ -125,7 +163,11 @@ if ($BuildRequested -or -not $ImageExists) {
 
     Remove-Container
     Start-Container    
-
+    
+    if ($DesktopRequested) {
+	Start-Desktop
+    } 	
+    
     exit 0
 } 
 
@@ -136,6 +178,7 @@ if ($LogsRequested) {
     )
     exit 0
 } 
+
 if ($StopRequested) {
     Invoke-Docker -Arguments @(
 	"stop",
@@ -144,8 +187,20 @@ if ($StopRequested) {
     exit 0
 }
 
+if ($DesktopRequested) {
+    Start-Desktop
+    exit 0	
+}
+
+if ($RemoveRequested) {
+    Invoke-Docker -Arguments @(
+	"rm",
+	$ContainerName
+    )
+    exit 0
+}
+
 Write-Host "Using existing local image: $ImageName" -ForegroundColor Cyan
 Remove-Container
 Start-Container
-
-
+Start-Desktop

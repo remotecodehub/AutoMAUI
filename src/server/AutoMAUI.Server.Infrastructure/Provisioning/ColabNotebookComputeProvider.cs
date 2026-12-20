@@ -88,15 +88,34 @@ internal sealed partial class ColabNotebookComputeProvider(
                 SafeErrorMessage: "Required secrets HF_TOKEN and AUTOMAI_COLAB_API_KEY (or AUTOMAI_INFERENCE_API_KEY) must be configured before provisioning Colab.");
         }
 
-        // 2. Validate notebook file and required cell IDs.
+        // 2. Validate notebook file, UTF-8 encoding (no BOM), JSON/nbformat schema, and required cell IDs BEFORE allocating Colab.
         var notebookPath = ResolveNotebookPath(colab.NotebookPath);
-        if (!TryValidateNotebook(notebookPath, out var notebookError))
+        var sourceValidation = ColabNotebookValidator.ValidateFile(notebookPath, RequiredCellIds, rejectUtf8Bom: true);
+        if (!sourceValidation.IsValid)
         {
+            logger.LogWarning(
+                "Colab notebook pre-flight validation failed (Code={ErrorCode}, Path={NotebookPath}, Bytes={Bytes}, Sha256={Sha256}, HasBom={HasBom}): {Message}",
+                sourceValidation.ErrorCode ?? "COLAB_NOTEBOOK_INVALID",
+                sourceValidation.ResolvedPath,
+                sourceValidation.ByteLength,
+                sourceValidation.Sha256 ?? "none",
+                sourceValidation.HasUtf8Bom,
+                sourceValidation.ErrorMessage);
+
             return new ComputeProvisionResult(
                 IsSuccess: false,
                 ResultingState: ProvisioningLifecycleState.Failed,
                 ErrorCode: "COLAB_NOTEBOOK_INVALID",
-                SafeErrorMessage: notebookError);
+                SafeErrorMessage: sourceValidation.ErrorMessage,
+                OutputArtifactsSummary: BuildDiagnosticHeader(
+                    cliVersion: "not-checked",
+                    commandCategory: "preflight-validate",
+                    notebookPath: sourceValidation.ResolvedPath,
+                    notebookBytes: sourceValidation.ByteLength,
+                    notebookSha256: sourceValidation.Sha256,
+                    exitCode: null,
+                    scope: "local",
+                    detail: $"validation_code={sourceValidation.ErrorCode}; has_bom={sourceValidation.HasUtf8Bom}"));
         }
 
         // 3. Validate Google ADC authentication (profile-scoped secret override, never falling back to global when a profile is bound).
@@ -120,8 +139,9 @@ internal sealed partial class ColabNotebookComputeProvider(
         }
 
         string? tempAdcPath = null;
-        string? tempExecNotebookPath = null;
+        ColabExecutionNotebookArtifact? execArtifact = null;
         string[] secretsToRedact = [hfToken, apiKey, effectiveAuthBase64 ?? string.Empty];
+        var cliVersion = "unknown";
 
         try
         {
@@ -140,6 +160,9 @@ internal sealed partial class ColabNotebookComputeProvider(
             };
 
             var timeout = TimeSpan.FromSeconds(colab.ExecutionTimeoutSeconds);
+
+            // 3b. Best-effort CLI version probe (google-colab-cli uses `colab version`, not `--version`).
+            cliVersion = await ProbeCliVersionAsync(colab.CliExecutable, baseEnv, cancellationToken);
 
             // 4. Verify Colab CLI authentication without exposing credentials.
             var authCheck = await cliRunner.RunAsync(
@@ -196,9 +219,21 @@ internal sealed partial class ColabNotebookComputeProvider(
                 }
             }
 
-            // 6. Prepare an execution copy of the notebook excluding the manual shutdown cell (automaui-colab-shutdown)
-            //    so automated execution never immediately terminates llama-server and cloudflared.
-            tempExecNotebookPath = PrepareExecutionNotebookWithoutShutdown(notebookPath);
+            // 6. Prepare an immutable, BOM-free UTF-8 execution copy of the notebook excluding the manual shutdown cell
+            //    (automaui-colab-shutdown) and verify the exact written bytes + SHA-256 before invoking `colab exec`.
+            execArtifact = ColabNotebookValidator.CreateExecutionArtifact(
+                notebookPath,
+                ManualShutdownCellId,
+                RequiredCellIds);
+
+            logger.LogInformation(
+                "Prepared verified Colab execution notebook (CliVersion={CliVersion}, SourcePath={SourcePath}, SourceSha256={SourceSha256}, ExecBytes={ExecBytes}, ExecSha256={ExecSha256}, Cells={CellCount}).",
+                cliVersion,
+                execArtifact.SourceNotebookPath,
+                execArtifact.SourceSha256,
+                execArtifact.ExecutionByteLength,
+                execArtifact.ExecutionSha256,
+                execArtifact.ExecutedCellCount);
 
             // Pass secrets and model settings both via remote kernel --env flags (required by google-colab-cli)
             // and child process environment, without ever logging secret values.
@@ -217,7 +252,7 @@ internal sealed partial class ColabNotebookComputeProvider(
                 "--auth=adc",
                 "exec",
                 "-s", sessionName,
-                "--file", tempExecNotebookPath,
+                "--file", execArtifact.ExecutionNotebookPath,
                 "--timeout", colab.ExecutionTimeoutSeconds.ToString(),
                 "--env", $"HF_TOKEN={hfToken}",
                 "--env", $"AUTOMAI_COLAB_API_KEY={apiKey}",
@@ -241,12 +276,34 @@ internal sealed partial class ColabNotebookComputeProvider(
                 timeout,
                 cancellationToken);
 
+            // Parse `<stem>_output.ipynb` written by google-colab-cli before cleanup to recover exact cell errors & markers.
+            var outputDiag = ColabNotebookValidator.TryParseOutputNotebook(
+                execArtifact.ExpectedOutputNotebookPath,
+                secretsToRedact,
+                SanitizeDiagnosticText);
+
             var combinedOutput = execResult.StandardOutput + "\n" + execResult.StandardError;
             var sanitizedOutput = SanitizeDiagnosticText(combinedOutput, secretsToRedact);
+            var combinedForAnalysis = string.IsNullOrWhiteSpace(outputDiag?.SanitizedStreamExcerpt)
+                ? sanitizedOutput
+                : sanitizedOutput + "\n" + outputDiag.SanitizedStreamExcerpt;
 
             if (execResult.TimedOut)
             {
-                var lastCell = ExtractLastExecutedCellId(sanitizedOutput);
+                var lastCell = outputDiag?.FailingCellId
+                    ?? (outputDiag?.ExecutedCellIds.Count > 0 ? outputDiag.ExecutedCellIds[^1] : null)
+                    ?? ExtractLastExecutedCellId(combinedForAnalysis);
+
+                var diagSummary = BuildDiagnosticHeader(
+                    cliVersion,
+                    commandCategory: "exec",
+                    notebookPath: execArtifact.SourceNotebookPath,
+                    notebookBytes: execArtifact.ExecutionByteLength,
+                    notebookSha256: execArtifact.ExecutionSha256,
+                    exitCode: execResult.ExitCode,
+                    scope: "remote",
+                    detail: $"timeout={colab.ExecutionTimeoutSeconds}s; cell={lastCell ?? "unknown"}; {combinedForAnalysis}");
+
                 return new ComputeProvisionResult(
                     false,
                     ProvisioningLifecycleState.Failed,
@@ -256,18 +313,56 @@ internal sealed partial class ColabNotebookComputeProvider(
                     SafeErrorMessage: lastCell is null
                         ? $"Colab notebook execution timed out after {colab.ExecutionTimeoutSeconds}s."
                         : $"Colab notebook execution timed out after {colab.ExecutionTimeoutSeconds}s while running cell '{lastCell}'.",
-                    OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
+                    OutputArtifactsSummary: TruncateForSummary(diagSummary));
             }
 
             if (!execResult.IsSuccess)
             {
-                var (errorCode, failingCell, safeMessage) = AnalyzeNotebookFailure(sanitizedOutput);
+                var (errorCode, failingCell, failureScope, safeMessage) = AnalyzeNotebookFailure(combinedForAnalysis, outputDiag);
                 logger.LogWarning(
-                    "Google Colab notebook execution failed in session '{Session}' (Code={ErrorCode}, Cell={CellId}): {Diagnostic}",
+                    "Google Colab notebook execution failed in session '{Session}' (Scope={Scope}, Code={ErrorCode}, Cell={CellId}, CellIndex={CellIndex}, ExceptionType={ExceptionType}, ExitCode={ExitCode}, CliVersion={CliVersion}, NotebookSha256={Sha256}): {Diagnostic}",
                     sessionName,
+                    failureScope,
                     errorCode,
                     failingCell ?? "unknown",
+                    outputDiag?.FailingCellIndex,
+                    outputDiag?.ExceptionType ?? "unknown",
+                    execResult.ExitCode,
+                    cliVersion,
+                    execArtifact.ExecutionSha256,
                     safeMessage);
+
+                var detailParts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(failingCell))
+                {
+                    detailParts.Add($"cell={failingCell}");
+                }
+                if (outputDiag?.FailingCellIndex is not null)
+                {
+                    detailParts.Add($"cell_index={outputDiag.FailingCellIndex.Value}");
+                }
+                if (!string.IsNullOrWhiteSpace(outputDiag?.ExceptionType))
+                {
+                    detailParts.Add($"exception={outputDiag.ExceptionType}");
+                }
+                if (!string.IsNullOrWhiteSpace(outputDiag?.SanitizedTraceback))
+                {
+                    detailParts.Add(outputDiag.SanitizedTraceback);
+                }
+                else if (!string.IsNullOrWhiteSpace(combinedForAnalysis))
+                {
+                    detailParts.Add(combinedForAnalysis);
+                }
+
+                var diagSummary = BuildDiagnosticHeader(
+                    cliVersion,
+                    commandCategory: "exec",
+                    notebookPath: execArtifact.SourceNotebookPath,
+                    notebookBytes: execArtifact.ExecutionByteLength,
+                    notebookSha256: execArtifact.ExecutionSha256,
+                    exitCode: execResult.ExitCode,
+                    scope: failureScope,
+                    detail: string.Join(" | ", detailParts));
 
                 return new ComputeProvisionResult(
                     false,
@@ -276,12 +371,20 @@ internal sealed partial class ColabNotebookComputeProvider(
                     NotebookExecutionStatus: failingCell is null ? "Failed" : $"Failed:{failingCell}",
                     ErrorCode: errorCode,
                     SafeErrorMessage: safeMessage,
-                    OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
+                    OutputArtifactsSummary: TruncateForSummary(diagSummary));
             }
 
-            // 7. Extract dynamic Cloudflare Quick Tunnel URL from CLI output or fallback to configured endpoint.
+            // 7. Extract verified endpoint from AUTOMAUI_READY marker (preferred), output notebook, or verified CLI output.
             string? endpoint = null;
-            if (CloudflareTunnelHelper.TryExtractQuickTunnelUrl(sanitizedOutput, out var discovered))
+            if (!string.IsNullOrWhiteSpace(outputDiag?.ReadyEndpoint))
+            {
+                endpoint = outputDiag.ReadyEndpoint;
+            }
+            else if (ColabNotebookValidator.TryExtractReadyMarker(combinedForAnalysis, out var readyEndpoint, out _))
+            {
+                endpoint = readyEndpoint;
+            }
+            else if (CloudflareTunnelHelper.TryExtractQuickTunnelUrl(combinedForAnalysis, out var discovered))
             {
                 endpoint = discovered;
             }
@@ -291,6 +394,16 @@ internal sealed partial class ColabNotebookComputeProvider(
                 endpoint = colab.Endpoint.Trim().TrimEnd('/');
             }
 
+            var successDiag = BuildDiagnosticHeader(
+                cliVersion,
+                commandCategory: "exec",
+                notebookPath: execArtifact.SourceNotebookPath,
+                notebookBytes: execArtifact.ExecutionByteLength,
+                notebookSha256: execArtifact.ExecutionSha256,
+                exitCode: execResult.ExitCode,
+                scope: "remote",
+                detail: combinedForAnalysis);
+
             if (string.IsNullOrWhiteSpace(endpoint))
             {
                 return new ComputeProvisionResult(
@@ -299,8 +412,8 @@ internal sealed partial class ColabNotebookComputeProvider(
                     ProviderResourceId: sessionName,
                     NotebookExecutionStatus: "CompletedNoEndpoint",
                     ErrorCode: "COLAB_ENDPOINT_NOT_FOUND",
-                    SafeErrorMessage: "Colab notebook finished executing, but no Cloudflare Quick Tunnel endpoint URL was published.",
-                    OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
+                    SafeErrorMessage: "Colab notebook finished executing, but no verified Cloudflare Quick Tunnel endpoint URL was published.",
+                    OutputArtifactsSummary: TruncateForSummary(successDiag));
             }
 
             return new ComputeProvisionResult(
@@ -310,7 +423,7 @@ internal sealed partial class ColabNotebookComputeProvider(
                 InferenceEndpoint: endpoint,
                 TunnelEndpoint: endpoint,
                 NotebookExecutionStatus: "Completed",
-                OutputArtifactsSummary: TruncateForSummary(sanitizedOutput));
+                OutputArtifactsSummary: TruncateForSummary(successDiag));
         }
         finally
         {
@@ -319,9 +432,17 @@ internal sealed partial class ColabNotebookComputeProvider(
                 try { File.Delete(tempAdcPath); } catch (IOException) { }
             }
 
-            if (tempExecNotebookPath is not null && File.Exists(tempExecNotebookPath))
+            if (execArtifact is not null)
             {
-                try { File.Delete(tempExecNotebookPath); } catch (IOException) { }
+                if (File.Exists(execArtifact.ExecutionNotebookPath))
+                {
+                    try { File.Delete(execArtifact.ExecutionNotebookPath); } catch (IOException) { }
+                }
+
+                if (File.Exists(execArtifact.ExpectedOutputNotebookPath))
+                {
+                    try { File.Delete(execArtifact.ExpectedOutputNotebookPath); } catch (IOException) { }
+                }
             }
         }
     }
@@ -466,44 +587,55 @@ internal sealed partial class ColabNotebookComputeProvider(
     }
 
     /// <summary>
-    /// Creates a temporary copy of the notebook excluding the manual shutdown cell (<c>automaui-colab-shutdown</c>)
-    /// so automated provisioning leaves <c>llama-server</c> and <c>cloudflared</c> running.
+    /// Creates a temporary BOM-free UTF-8 copy of the notebook excluding the manual shutdown cell
+    /// (<c>automaui-colab-shutdown</c>) so automated provisioning leaves <c>llama-server</c> and <c>cloudflared</c> running.
     /// </summary>
     internal static string PrepareExecutionNotebookWithoutShutdown(string sourceNotebookPath)
     {
-        var rawJson = File.ReadAllText(sourceNotebookPath, Encoding.UTF8);
-        var root = JsonNode.Parse(rawJson)?.AsObject()
-            ?? throw new InvalidOperationException("Colab notebook root is not a JSON object.");
-
-        if (root["cells"] is JsonArray cells)
-        {
-            for (var i = cells.Count - 1; i >= 0; i--)
-            {
-                var cellId = cells[i]?["id"]?.GetValue<string>();
-                if (string.Equals(cellId, ManualShutdownCellId, StringComparison.Ordinal))
-                {
-                    cells.RemoveAt(i);
-                }
-            }
-        }
-
-        var tempPath = Path.Combine(Path.GetTempPath(), $"automaui-colab-exec-{Guid.NewGuid():N}.ipynb");
-        File.WriteAllText(tempPath, root.ToJsonString(), Encoding.UTF8);
-        return tempPath;
+        return ColabNotebookValidator
+            .CreateExecutionArtifact(sourceNotebookPath, ManualShutdownCellId, RequiredCellIds)
+            .ExecutionNotebookPath;
     }
 
     /// <summary>
-    /// Analyzes sanitized Colab CLI output to identify the failing cell ID, specific stable error code,
-    /// and actionable non-secret diagnostic message.
+    /// Analyzes sanitized Colab CLI output and optional <c>_output.ipynb</c> diagnostics to identify the failing cell ID,
+    /// failure scope (<c>local</c> vs <c>remote</c>), stable error code, and actionable non-secret diagnostic message.
     /// </summary>
-    internal static (string ErrorCode, string? FailingCellId, string SafeMessage) AnalyzeNotebookFailure(string sanitizedOutput)
+    internal static (string ErrorCode, string? FailingCellId, string FailureScope, string SafeMessage) AnalyzeNotebookFailure(
+        string sanitizedOutput,
+        ColabOutputNotebookDiagnostic? outputDiag = null)
     {
-        var cellId = ExtractLastExecutedCellId(sanitizedOutput);
+        var cellId = outputDiag?.FailingCellId
+            ?? (outputDiag?.ExecutedCellIds.Count > 0 ? outputDiag.ExecutedCellIds[^1] : null)
+            ?? ExtractLastExecutedCellId(sanitizedOutput);
         var lower = sanitizedOutput.ToLowerInvariant();
-        var errorLine = ExtractPrimaryErrorLine(sanitizedOutput);
+        var structuredCode = outputDiag?.StructuredErrorCode ?? ColabNotebookValidator.TryExtractStructuredErrorCode(sanitizedOutput);
+
+        var errorLine = !string.IsNullOrWhiteSpace(outputDiag?.ExceptionType) && !string.IsNullOrWhiteSpace(outputDiag.ExceptionValue)
+            ? $"{outputDiag.ExceptionType}: {outputDiag.ExceptionValue}"
+            : ExtractPrimaryErrorLine(sanitizedOutput);
+
+        var isLocalCliError =
+            lower.Contains("notjsonerror") ||
+            lower.Contains("notebook does not appear to be json") ||
+            lower.Contains("unrecognized arguments") ||
+            lower.Contains("unknown option") ||
+            lower.Contains("no such option") ||
+            lower.Contains("no such file or directory") ||
+            lower.Contains("invalid_grant");
+
+        var scope = isLocalCliError && outputDiag?.FailingCellId is null ? "local" : "remote";
 
         string code;
-        if (lower.Contains("unrecognized arguments") || lower.Contains("unknown option") || lower.Contains("no such option"))
+        if (!string.IsNullOrWhiteSpace(structuredCode))
+        {
+            code = structuredCode;
+        }
+        else if (lower.Contains("notjsonerror") || lower.Contains("notebook does not appear to be json"))
+        {
+            code = "COLAB_NOTEBOOK_INVALID";
+        }
+        else if (lower.Contains("unrecognized arguments") || lower.Contains("unknown option") || lower.Contains("no such option"))
         {
             code = "COLAB_UNSUPPORTED_CLI_OPTION";
         }
@@ -540,12 +672,76 @@ internal sealed partial class ColabNotebookComputeProvider(
             code = "COLAB_NOTEBOOK_EXECUTION_FAILED";
         }
 
-        var cellPrefix = string.IsNullOrWhiteSpace(cellId) ? string.Empty : $"Cell '{cellId}' failed: ";
+        var cellPrefix = string.IsNullOrWhiteSpace(cellId)
+            ? (scope == "local" ? "Local Colab CLI failed: " : string.Empty)
+            : $"Cell '{cellId}' failed: ";
         var detail = string.IsNullOrWhiteSpace(errorLine)
             ? "Colab notebook execution failed. Inspect non-secret diagnostic summary for details."
             : errorLine;
 
-        return (code, cellId, $"{cellPrefix}{detail}");
+        return (code, cellId, scope, $"{cellPrefix}{detail}");
+    }
+
+    /// <summary>
+    /// Best-effort probe of the installed <c>google-colab-cli</c> version via <c>colab version</c>.
+    /// </summary>
+    private async Task<string> ProbeCliVersionAsync(
+        string cliExecutable,
+        IReadOnlyDictionary<string, string> env,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await cliRunner.RunAsync(
+                cliExecutable,
+                ["version"],
+                env,
+                TimeSpan.FromSeconds(10),
+                cancellationToken);
+
+            if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.StandardOutput))
+            {
+                return "unknown";
+            }
+
+            var line = result.StandardOutput
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault();
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return "unknown";
+            }
+
+            return line.StartsWith("Version:", StringComparison.OrdinalIgnoreCase)
+                ? line["Version:".Length..].Trim()
+                : line;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return "unknown";
+        }
+    }
+
+    /// <summary>
+    /// Formats a structured, secret-free diagnostic summary header with CLI version, notebook hash/size, exit code, and scope.
+    /// </summary>
+    private static string BuildDiagnosticHeader(
+        string cliVersion,
+        string commandCategory,
+        string notebookPath,
+        long notebookBytes,
+        string? notebookSha256,
+        int? exitCode,
+        string scope,
+        string? detail)
+    {
+        var shortHash = string.IsNullOrWhiteSpace(notebookSha256)
+            ? "none"
+            : (notebookSha256.Length > 16 ? notebookSha256[..16] : notebookSha256);
+        var fileName = string.IsNullOrWhiteSpace(notebookPath) ? "unknown" : Path.GetFileName(notebookPath);
+        var header = $"[colab-diag cli={cliVersion} cmd={commandCategory} scope={scope} exit={(exitCode?.ToString() ?? "n/a")} file={fileName} bytes={notebookBytes} sha256={shortHash}]";
+        return string.IsNullOrWhiteSpace(detail) ? header : $"{header} {detail.Trim()}";
     }
 
     /// <summary>
@@ -710,6 +906,17 @@ internal sealed partial class ColabNotebookComputeProvider(
 
             var path = Path.Combine(Path.GetTempPath(), $"automaui-colab-adc-{Guid.NewGuid():N}.json");
             File.WriteAllBytes(path, decoded);
+            if (!OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+                catch (IOException)
+                {
+                }
+            }
+
             adcPath = path;
             tempFileToCleanup = path;
             return true;
@@ -750,52 +957,14 @@ internal sealed partial class ColabNotebookComputeProvider(
     }
 
     /// <summary>
-    /// Validates that the configured Colab notebook exists and defines all required AutoMAUI cell identifiers.
+    /// Validates that the configured Colab notebook exists, is BOM-free valid UTF-8 nbformat v4 JSON,
+    /// and defines all required non-empty AutoMAUI code cell identifiers.
     /// </summary>
     internal static bool TryValidateNotebook(string notebookPath, out string? error)
     {
-        error = null;
-        if (!File.Exists(notebookPath))
-        {
-            error = $"Colab notebook was not found at '{notebookPath}'.";
-            return false;
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(notebookPath, Encoding.UTF8));
-            if (!doc.RootElement.TryGetProperty("cells", out var cells) || cells.ValueKind != JsonValueKind.Array)
-            {
-                error = "Colab notebook JSON is missing a valid 'cells' array.";
-                return false;
-            }
-
-            var foundIds = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var cell in cells.EnumerateArray())
-            {
-                if (cell.TryGetProperty("cell_type", out var ct) &&
-                    string.Equals(ct.GetString(), "code", StringComparison.Ordinal) &&
-                    cell.TryGetProperty("id", out var idEl) &&
-                    idEl.ValueKind == JsonValueKind.String)
-                {
-                    foundIds.Add(idEl.GetString()!);
-                }
-            }
-
-            var missing = RequiredCellIds.Where(id => !foundIds.Contains(id)).ToArray();
-            if (missing.Length > 0)
-            {
-                error = $"Colab notebook is missing required cell IDs: {string.Join(", ", missing)}.";
-                return false;
-            }
-
-            return true;
-        }
-        catch (JsonException)
-        {
-            error = "Colab notebook file is not valid JSON.";
-            return false;
-        }
+        var result = ColabNotebookValidator.ValidateFile(notebookPath, RequiredCellIds, rejectUtf8Bom: true);
+        error = result.ErrorMessage;
+        return result.IsValid;
     }
 
     /// <summary>

@@ -2,6 +2,7 @@
 @inject INavigationCatalog NavigationCatalog
 @inject ClientAppOptions AppOptions
 @inject IAuthSessionService AuthSession
+@inject NavigationManager Navigation
 
 <MudStack Justify="Justify.SpaceBetween" Style="height: 100%;" Class="pa-3">
     <div>
@@ -9,27 +10,31 @@
             Navigation
         </MudText>
 
-        <MudNavMenu Rounded="true" Margin="Margin.Dense" Color="Color.Primary">
-            @foreach (var item in NavigationCatalog.PrimaryItems)
+        <MudNavMenu Rounded="true" Margin="Margin.Dense" Color="Color.Primary" aria-label="Main navigation">
+            @foreach (var group in NavigationCatalog.Groups)
             {
-                <MudNavLink Href="@item.Href"
-                            Match="@item.Match"
-                            Icon="@item.Icon"
-                            aria-label="@(item.Description ?? item.Title)">
-                    @item.Title
-                </MudNavLink>
-            }
+                var visibleItems = GetVisibleItems(group);
+                if (visibleItems.Count == 0)
+                {
+                    continue;
+                }
 
-            @if (IsRootUser)
-            {
-                <MudDivider Class="my-2" />
-                <MudNavLink Href="/admin"
-                            Match="NavLinkMatch.Prefix"
-                            Icon="@Icons.Material.Filled.AdminPanelSettings"
-                            aria-label="Root-only Server Administration"
-                            data-testid="nav-admin-link">
-                    Server Admin
-                </MudNavLink>
+                <MudNavGroup Title="@group.Title"
+                             Icon="@group.Icon"
+                             Expanded="@IsGroupExpanded(group)"
+                             ExpandedChanged="@(expanded => SetGroupExpanded(group.Id, expanded))"
+                             data-testid="@($"nav-group-{group.Id}")">
+                    @foreach (var item in visibleItems)
+                    {
+                        <MudNavLink Href="@item.Href"
+                                    Match="@item.Match"
+                                    Icon="@item.Icon"
+                                    aria-label="@(item.Description ?? item.Title)"
+                                    data-testid="@item.TestId">
+                            @item.Title
+                        </MudNavLink>
+                    }
+                </MudNavGroup>
             }
         </MudNavMenu>
     </div>
@@ -40,13 +45,16 @@
             @AppOptions.ApplicationName Client
         </MudText>
         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
-            Stage 04 — Workflow Library
+            Categorized Navigation &amp; Auth
         </MudText>
     </div>
 </MudStack>
 
 @code {
-    /// <summary>Gets whether the currently authenticated user holds the Root role.</summary>
+    /// <summary>Tracks per-group expanded state while respecting active-route auto-expansion.</summary>
+    private readonly Dictionary<string, bool> _groupExpandedState = new(StringComparer.Ordinal);
+
+    /// <summary>Gets whether the currently authenticated interactive user holds the Root role.</summary>
     private bool IsRootUser =>
         AuthSession.IsAuthenticated &&
         AuthSession.Roles.Any(static r => string.Equals(r, "Root", StringComparison.OrdinalIgnoreCase));
@@ -54,15 +62,71 @@
     /// <inheritdoc />
     protected override void OnInitialized()
     {
+        foreach (var group in NavigationCatalog.Groups)
+        {
+            _groupExpandedState[group.Id] = group.ExpandedByDefault || GroupContainsActiveRoute(group);
+        }
+
         AuthSession.SessionChanged += OnSessionChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    /// <summary>Returns the items in <paramref name="group"/> visible to the current user.</summary>
+    private IReadOnlyList<NavigationItem> GetVisibleItems(NavigationGroup group) =>
+        group.Items.Where(item => !item.RequiresRoot || IsRootUser).ToArray();
+
+    /// <summary>Returns whether the specified navigation group is currently expanded.</summary>
+    private bool IsGroupExpanded(NavigationGroup group) =>
+        _groupExpandedState.TryGetValue(group.Id, out var expanded) ? expanded : group.ExpandedByDefault;
+
+    /// <summary>Updates the expanded state of a navigation group when toggled by the user.</summary>
+    private void SetGroupExpanded(string groupId, bool expanded) =>
+        _groupExpandedState[groupId] = expanded;
+
+    /// <summary>Returns whether any item in <paramref name="group"/> matches the current route.</summary>
+    private bool GroupContainsActiveRoute(NavigationGroup group)
+    {
+        var currentPath = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split(['?', '#'])[0].Trim('/');
+        foreach (var item in group.Items)
+        {
+            var href = "/" + item.Href.Trim('/');
+            if (string.Equals(currentPath, href, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (item.Match == NavLinkMatch.Prefix &&
+                href != "/" &&
+                currentPath.StartsWith(href + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Re-renders navigation when authentication state changes.</summary>
-    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>Expands the group containing the newly navigated route so active links stay visible.</summary>
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        foreach (var group in NavigationCatalog.Groups)
+        {
+            if (GroupContainsActiveRoute(group))
+            {
+                _groupExpandedState[group.Id] = true;
+            }
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     /// <inheritdoc />
     public void Dispose()
     {
         AuthSession.SessionChanged -= OnSessionChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
     }
 }

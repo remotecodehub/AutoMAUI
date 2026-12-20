@@ -6,10 +6,14 @@ namespace AutoMAUI.Client.Core.Api.Clients;
 
 /// <summary>
 /// Outgoing HTTP delegating handler that attaches the active JWT Bearer token (or scoped API key)
-/// from <see cref="IAuthSessionService"/> to AutoMAUI Server requests and detects expired sessions on HTTP 401.
+/// from <see cref="IAuthSessionService"/> to AutoMAUI Server requests, detects expired sessions on HTTP 401,
+/// and notifies <see cref="IAuthUiCoordinator"/> without logging out the user on HTTP 403 Forbidden.
 /// </summary>
 /// <param name="authSession">The shared client authentication session service.</param>
-public sealed class AuthenticatedServerHttpHandler(IAuthSessionService authSession) : DelegatingHandler
+/// <param name="authUiCoordinator">Optional global UI coordinator notified on HTTP 401 responses.</param>
+public sealed class AuthenticatedServerHttpHandler(
+    IAuthSessionService authSession,
+    IAuthUiCoordinator? authUiCoordinator = null) : DelegatingHandler
 {
     /// <summary>HTTP header name carrying scoped AutoMAUI API keys.</summary>
     public const string ApiKeyHeaderName = "X-Api-Key";
@@ -43,9 +47,20 @@ public sealed class AuthenticatedServerHttpHandler(IAuthSessionService authSessi
 
         var response = await base.SendAsync(request, cancellationToken);
 
-        if (response.StatusCode == HttpStatusCode.Unauthorized && attachedBearer)
+        // HTTP 401 Unauthorized invalidates an expired/rejected interactive JWT and triggers the single login dialog.
+        // HTTP 403 Forbidden (insufficient permissions) intentionally leaves the authenticated session intact.
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
-            await authSession.MarkSessionExpiredAsync(cancellationToken);
+            var requestPath = request.RequestUri?.AbsolutePath;
+            if (attachedBearer)
+            {
+                await authSession.MarkSessionExpiredAsync(cancellationToken);
+            }
+
+            if (!AuthUiCoordinator.IsAuthEndpointPath(requestPath))
+            {
+                authUiCoordinator?.NotifyUnauthorized(requestPath);
+            }
         }
 
         return response;

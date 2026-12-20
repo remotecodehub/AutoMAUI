@@ -3,6 +3,11 @@
 @inject ClientAppOptions AppOptions
 @inject IThemeStateService ThemeState
 @inject IInferenceReadinessService InferenceReadiness
+@inject IAuthSessionService AuthSession
+@inject IAuthUiCoordinator AuthUiCoordinator
+@inject INavigationCatalog NavigationCatalog
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
 
 <MudThemeProvider @ref="_themeProvider"
                   Theme="_theme"
@@ -46,6 +51,32 @@
                  Class="d-none d-sm-inline-flex mr-2">
             @AppOptions.HostName
         </MudChip>
+
+        @if (AuthSession.HasInteractiveSession)
+        {
+            <MudChip T="string"
+                     Size="Size.Small"
+                     Variant="Variant.Text"
+                     Color="Color.Success"
+                     Icon="@Icons.Material.Filled.AccountCircle"
+                     Href="/account"
+                     Class="d-none d-md-inline-flex mr-2"
+                     data-testid="appbar-user-chip">
+                @(AuthSession.Email ?? "Signed in")
+            </MudChip>
+        }
+        else
+        {
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Inherit"
+                       Size="Size.Small"
+                       StartIcon="@Icons.Material.Filled.Login"
+                       Class="mr-2"
+                       data-testid="appbar-signin-button"
+                       OnClick="TriggerManualSignInAsync">
+                Sign in
+            </MudButton>
+        }
 
         <MudTooltip Text="@ThemeToggleLabel">
             <MudIconButton Icon="@ThemeToggleIcon"
@@ -121,28 +152,48 @@
     {
         ThemeState.Changed += HandleThemeStateChanged;
         InferenceReadiness.Changed += HandleInferenceStateChanged;
+        AuthSession.SessionChanged += HandleAuthSessionChanged;
+        AuthUiCoordinator.LoginPromptHandler += ShowLoginDialogAsync;
+        Navigation.LocationChanged += HandleLocationChanged;
     }
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || _themeProvider is null)
+        if (!firstRender)
         {
             return;
         }
 
-        try
+        if (_themeProvider is not null)
         {
-            var prefersDark = await _themeProvider.GetSystemDarkModeAsync();
-            ThemeState.SetDarkMode(prefersDark);
+            try
+            {
+                var prefersDark = await _themeProvider.GetSystemDarkModeAsync();
+                ThemeState.SetDarkMode(prefersDark);
+            }
+            catch (JSException)
+            {
+                // Ignore when JS interop is unavailable (for example, during offline component tests).
+            }
+            catch (InvalidOperationException)
+            {
+                // Ignore when JS runtime is not active in the current host context.
+            }
         }
-        catch (JSException)
+
+        var initState = await AuthUiCoordinator.InitializeSessionAsync();
+        var currentPath = GetCurrentRelativePath();
+
+        if (!AuthSession.HasInteractiveSession &&
+            initState is not (AuthInitializationState.ServerUnavailable or AuthInitializationState.AuthEndpointUnavailable) &&
+            NavigationCatalog.IsProtectedRoute(currentPath))
         {
-            // Ignore when JS interop is unavailable (for example, during offline component tests).
-        }
-        catch (InvalidOperationException)
-        {
-            // Ignore when JS runtime is not active in the current host context.
+            var reason = initState is AuthInitializationState.ExpiredSession or AuthInitializationState.RejectedSession
+                ? AuthPromptReason.SessionExpired
+                : AuthPromptReason.StartupUnauthenticated;
+
+            _ = InvokeAsync(() => AuthUiCoordinator.EnsureAuthenticatedAsync(reason, intendedRoute: currentPath));
         }
     }
 
@@ -182,6 +233,85 @@
     /// Triggers a re-render when <see cref="IInferenceReadinessService.Changed"/> fires.
     /// </summary>
     private void HandleInferenceStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Triggers a re-render when <see cref="IAuthSessionService.SessionChanged"/> fires.
+    /// </summary>
+    private void HandleAuthSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// Prompts for interactive authentication when navigating to a protected route without an active session.
+    /// </summary>
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        var path = GetCurrentRelativePath();
+        if (!AuthSession.HasInteractiveSession && NavigationCatalog.IsProtectedRoute(path))
+        {
+            _ = InvokeAsync(() => AuthUiCoordinator.EnsureAuthenticatedAsync(
+                AuthPromptReason.ProtectedRoute,
+                intendedRoute: path));
+        }
+    }
+
+    /// <summary>
+    /// Opens the interactive login dialog when requested from the AppBar Sign in button.
+    /// </summary>
+    private Task TriggerManualSignInAsync() =>
+        AuthUiCoordinator.EnsureAuthenticatedAsync(
+            AuthPromptReason.ManualSignIn,
+            intendedRoute: GetCurrentRelativePath());
+
+    /// <summary>
+    /// Displays the global <see cref="LoginDialog"/> via <see cref="IDialogService"/> and navigates to any
+    /// preserved intended route upon successful authentication.
+    /// </summary>
+    private async Task<bool> ShowLoginDialogAsync(AuthPromptReason reason, string? message)
+    {
+        var allowCancel = reason == AuthPromptReason.ManualSignIn || !NavigationCatalog.IsProtectedRoute(GetCurrentRelativePath());
+        var parameters = new DialogParameters<LoginDialog>
+        {
+            { x => x.ReasonMessage, message },
+            { x => x.AllowCancel, allowCancel }
+        };
+
+        var options = new DialogOptions
+        {
+            CloseButton = allowCancel,
+            CloseOnEscapeKey = allowCancel,
+            BackdropClick = false,
+            MaxWidth = MaxWidth.ExtraSmall,
+            FullWidth = true
+        };
+
+        var authenticated = false;
+        await InvokeAsync(async () =>
+        {
+            var dialogRef = await DialogService.ShowAsync<LoginDialog>("Sign in", parameters, options);
+            var result = await dialogRef.Result;
+            authenticated = result is { Canceled: false, Data: true };
+
+            if (authenticated)
+            {
+                var intended = AuthUiCoordinator.ConsumeIntendedRoute();
+                if (!string.IsNullOrWhiteSpace(intended) &&
+                    !string.Equals(intended, GetCurrentRelativePath(), StringComparison.OrdinalIgnoreCase))
+                {
+                    Navigation.NavigateTo(intended);
+                }
+
+                StateHasChanged();
+            }
+        });
+
+        return authenticated;
+    }
+
+    /// <summary>Returns the normalized leading-slash relative path for the current browser/WebView URI.</summary>
+    private string GetCurrentRelativePath()
+    {
+        var relative = Navigation.ToBaseRelativePath(Navigation.Uri).Split(['?', '#'])[0].Trim('/');
+        return string.IsNullOrEmpty(relative) ? "/" : "/" + relative;
+    }
 
     /// <summary>
     /// Maps an <see cref="InferenceProviderState"/> to a compact app bar label.
@@ -231,5 +361,8 @@
     {
         ThemeState.Changed -= HandleThemeStateChanged;
         InferenceReadiness.Changed -= HandleInferenceStateChanged;
+        AuthSession.SessionChanged -= HandleAuthSessionChanged;
+        AuthUiCoordinator.LoginPromptHandler -= ShowLoginDialogAsync;
+        Navigation.LocationChanged -= HandleLocationChanged;
     }
 }
