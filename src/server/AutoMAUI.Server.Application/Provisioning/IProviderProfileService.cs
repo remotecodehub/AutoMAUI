@@ -64,10 +64,12 @@ public interface IProviderProfileService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Explicitly validates a profile's configuration and secret reference availability without leaking secret values.
+    /// Explicitly validates a profile's configuration, credential payload format, and (when <paramref name="verifyWithProvider"/> is true)
+    /// live authorization against the provider without leaking secret values.
     /// </summary>
     Task<ApplicationResult<ProviderProfileValidationResult>> ValidateAsync(
         Guid id,
+        bool verifyWithProvider = false,
         CancellationToken cancellationToken = default);
 
     /// <summary>

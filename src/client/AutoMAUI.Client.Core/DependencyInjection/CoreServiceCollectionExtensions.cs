@@ -71,6 +71,8 @@ public static class CoreServiceCollectionExtensions
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IProvisioningApiClient, ProvisioningApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IAdminApiClient, AdminApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IBridgeClient, HttpBridgeClient>();
 
         return services;

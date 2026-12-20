@@ -1,7 +1,9 @@
+using AutoMAUI.Server.Application.Admin;
 using AutoMAUI.Server.Application.Configuration;
 using AutoMAUI.Server.Application.Provisioning;
 using AutoMAUI.Server.Application.Provisioning.Ports;
 using AutoMAUI.Server.Application.Security;
+using AutoMAUI.Server.Infrastructure.Admin;
 using AutoMAUI.Server.Infrastructure.Persistence;
 using AutoMAUI.Server.Infrastructure.Provisioning;
 using AutoMAUI.Server.Infrastructure.Security;
@@ -83,6 +85,7 @@ public static class InfrastructureSecurityExtensions
         services.AddScoped<ITunnelConfigurationService, TunnelConfigurationService>();
         services.AddScoped<ISetupStatusService, SetupStatusService>();
         services.AddScoped<ISystemHealthProbe, EfSystemHealthProbe>();
+        services.AddScoped<IAdminOperationsService, AdminOperationsService>();
 
         services
             .AddAuthentication(static options =>

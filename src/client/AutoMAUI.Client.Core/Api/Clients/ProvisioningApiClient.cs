@@ -44,12 +44,13 @@ public sealed class ProvisioningApiClient(
 
     /// <inheritdoc />
     public Task<ApiResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListInstancesAsync(
+        bool includeArchived = false,
         CancellationToken cancellationToken = default) =>
         ServerApiHttpExecutor.SendAsync<IReadOnlyList<ProvisionedInstanceResponse>>(
             httpClient,
             options,
             HttpMethod.Get,
-            "api/v1/provision/instances",
+            includeArchived ? "api/v1/provision/instances?includeArchived=true" : "api/v1/provision/instances",
             options.RequestTimeout,
             cancellationToken);
 
@@ -167,6 +168,56 @@ public sealed class ProvisioningApiClient(
             HttpMethod.Post,
             $"api/v1/provision/instances/{instanceId:D}/refresh-endpoint",
             options.RequestTimeout,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ApiResult<ProvisionedInstanceResponse>> ConnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default) =>
+        ServerApiHttpExecutor.SendAsync<ProvisionedInstanceResponse>(
+            httpClient,
+            options,
+            HttpMethod.Post,
+            $"api/v1/provision/instances/{instanceId:D}/connect",
+            options.RequestTimeout,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ApiResult<ProvisionedInstanceResponse>> DisconnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default) =>
+        ServerApiHttpExecutor.SendAsync<ProvisionedInstanceResponse>(
+            httpClient,
+            options,
+            HttpMethod.Post,
+            $"api/v1/provision/instances/{instanceId:D}/disconnect",
+            options.RequestTimeout,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ApiResult<ArchiveInstanceResult>> ArchiveAsync(
+        Guid instanceId,
+        bool forceLocalRemoval = false,
+        CancellationToken cancellationToken = default) =>
+        ServerApiHttpExecutor.SendAsync<ArchiveInstanceResult>(
+            httpClient,
+            options,
+            HttpMethod.Post,
+            forceLocalRemoval
+                ? $"api/v1/provision/instances/{instanceId:D}/archive?forceLocalRemoval=true"
+                : $"api/v1/provision/instances/{instanceId:D}/archive",
+            options.RequestTimeout,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ApiResult<ReconcileInstancesReport>> ReconcileAsync(
+        CancellationToken cancellationToken = default) =>
+        ServerApiHttpExecutor.SendAsync<ReconcileInstancesReport>(
+            httpClient,
+            options,
+            HttpMethod.Post,
+            "api/v1/provision/reconcile",
+            TimeSpan.FromSeconds(Math.Max(options.RequestTimeout.TotalSeconds, 30)),
             cancellationToken);
 
     /// <inheritdoc />

@@ -338,9 +338,32 @@
         case 6:
             <MudStack Spacing="3">
                 <MudText Typo="Typo.h6">7. GPU Resource Configuration (@_progress.SelectedProvider)</MudText>
+                @{
+                    var gpuCapability = _providerCapabilities.FirstOrDefault(p => p.Provider == _progress.SelectedProvider);
+                    IReadOnlyList<string> allowedGpus = gpuCapability?.SupportedGpuTypes is { Count: > 0 } serverGpus
+                        ? serverGpus
+                        : _progress.SelectedProvider switch
+                        {
+                            ComputeProviderKind.GoogleColab => ["T4", "L4", "A100", "CPU"],
+                            ComputeProviderKind.RunPod => ["NVIDIA GeForce RTX 4090", "NVIDIA RTX A5000", "NVIDIA A40", "NVIDIA L4", "NVIDIA A100 80GB PCIe"],
+                            ComputeProviderKind.VastAi => ["RTX 3090", "RTX 4090", "A40", "A100"],
+                            ComputeProviderKind.LambdaCloud => ["gpu_1x_a10", "gpu_1x_a100", "gpu_1x_h100_pcie"],
+                            _ => ["T4"]
+                        };
+                }
                 <MudGrid Spacing="2">
                     <MudItem xs="12" sm="6">
-                        <MudTextField T="string" Label="GPU / Instance Type" @bind-Value="_progress.GpuType" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <MudSelect T="string"
+                                   Label="GPU / Instance Type"
+                                   @bind-Value="_progress.GpuType"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense"
+                                   data-testid="setup-gpu-type-select">
+                            @foreach (var gpu in allowedGpus)
+                            {
+                                <MudSelectItem T="string" Value="@gpu">@gpu</MudSelectItem>
+                            }
+                        </MudSelect>
                     </MudItem>
                     <MudItem xs="12" sm="3">
                         <MudNumericField T="int" Label="GPU Count" @bind-Value="_progress.GpuCount" Min="1" Max="8" Variant="Variant.Outlined" Margin="Margin.Dense" />

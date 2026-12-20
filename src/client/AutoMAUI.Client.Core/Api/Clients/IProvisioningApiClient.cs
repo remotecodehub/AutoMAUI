@@ -18,8 +18,9 @@ public interface IProvisioningApiClient
         ProvisionInferenceRequest request,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Lists all tracked instances via <c>GET /api/v1/provision/instances</c>.</summary>
+    /// <summary>Lists tracked instances via <c>GET /api/v1/provision/instances</c>.</summary>
     Task<ApiResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListInstancesAsync(
+        bool includeArchived = false,
         CancellationToken cancellationToken = default);
 
     /// <summary>Lists active instances via <c>GET /api/v1/provision/instances/active</c>.</summary>
@@ -66,6 +67,26 @@ public interface IProvisioningApiClient
     /// <summary>Refreshes endpoint metadata via <c>POST /api/v1/provision/instances/{instanceId}/refresh-endpoint</c>.</summary>
     Task<ApiResult<ProvisionedInstanceResponse>> RefreshEndpointAsync(
         Guid instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Connects AutoMAUI inference routing to an active instance via <c>POST /api/v1/provision/instances/{instanceId}/connect</c>.</summary>
+    Task<ApiResult<ProvisionedInstanceResponse>> ConnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Locally disconnects an active instance without terminating it via <c>POST /api/v1/provision/instances/{instanceId}/disconnect</c>.</summary>
+    Task<ApiResult<ProvisionedInstanceResponse>> DisconnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Safely archives a local historical instance record via <c>POST /api/v1/provision/instances/{instanceId}/archive</c>.</summary>
+    Task<ApiResult<ArchiveInstanceResult>> ArchiveAsync(
+        Guid instanceId,
+        bool forceLocalRemoval = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Reconciles stale, orphaned, or failed instance records via <c>POST /api/v1/provision/reconcile</c>.</summary>
+    Task<ApiResult<ReconcileInstancesReport>> ReconcileAsync(
         CancellationToken cancellationToken = default);
 
     /// <summary>

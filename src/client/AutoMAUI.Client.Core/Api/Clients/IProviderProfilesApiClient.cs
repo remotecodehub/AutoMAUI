@@ -29,7 +29,10 @@ public interface IProviderProfilesApiClient
     Task<ApiResult<ProviderAccountProfileResponse>> SetDefaultAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Explicitly validates a profile and its runtime secret reference via <c>POST /api/v1/provider-profiles/{id}/validate</c>.</summary>
-    Task<ApiResult<ProviderProfileValidationResult>> ValidateAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<ApiResult<ProviderProfileValidationResult>> ValidateAsync(
+        Guid id,
+        bool verifyWithProvider = false,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Deletes a provider profile via <c>DELETE /api/v1/provider-profiles/{id}</c>.</summary>
     Task<ApiResult<bool>> DeleteAsync(Guid id, CancellationToken cancellationToken = default);

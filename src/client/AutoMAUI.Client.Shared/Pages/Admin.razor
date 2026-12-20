@@ -1,0 +1,566 @@
+@page "/admin"
+@implements IDisposable
+@inject ClientAppOptions AppOptions
+@inject IAuthSessionService AuthSession
+@inject IAdminApiClient AdminClient
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>@AppOptions.ApplicationName — Server Administration</PageTitle>
+
+<PageHeader Title="Server Administration (Root Only)"
+            Subtitle="Granular state reset with dry-run preview, allowlisted runtime configuration, safe supervisor restart, and audit history">
+    <Actions>
+        @if (IsRootUser)
+        {
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Refresh"
+                       Disabled="@_isBusy"
+                       data-testid="admin-refresh-button"
+                       OnClick="LoadAllAsync">
+                Refresh
+            </MudButton>
+        }
+    </Actions>
+</PageHeader>
+
+@if (!IsRootUser)
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" data-testid="admin-root-required-alert">
+        <strong>Root Privileges Required:</strong> This administration console is restricted strictly to authenticated <code>Root</code> users.
+    </MudAlert>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <ErrorState Title="Administrative operation failed"
+                    Message="@_error.UserMessage"
+                    RetryLabel="Retry"
+                    OnRetry="LoadAllAsync" />
+    }
+
+    <MudTabs Elevation="0" Outlined="true" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-4" data-testid="admin-tabs">
+        <MudTabPanel Text="Reset Operations" Icon="@Icons.Material.Filled.RestartAlt">
+            <MudStack Spacing="3">
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true">
+                    Administrative resets always preserve the durable encryption key ring, SQLite database file, Docker volumes, GGUF models, and Root account. Always run a dry-run preview first.
+                </MudAlert>
+
+                <MudSelect T="AdminResetScope"
+                           Label="Reset Scopes"
+                           MultiSelection="true"
+                           @bind-SelectedValues="_selectedResetScopes"
+                           Variant="Variant.Outlined"
+                           HelperText="Choose one or more explicit operational reset scopes"
+                           data-testid="admin-reset-scopes-select">
+                    @foreach (var scope in AllResetScopes)
+                    {
+                        <MudSelectItem T="AdminResetScope" Value="@scope">@scope</MudSelectItem>
+                    }
+                </MudSelect>
+
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               Disabled="@_isBusy"
+                               data-testid="admin-reset-preview-button"
+                               OnClick="PreviewResetAsync">
+                        Preview Impact (Dry-Run)
+                    </MudButton>
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Error"
+                               Disabled="@(_isBusy || !_selectedResetScopes.Any())"
+                               data-testid="admin-reset-execute-button"
+                               OnClick="ExecuteResetAsync">
+                        Execute Selected Reset
+                    </MudButton>
+                </MudStack>
+
+                @if (_resetReport is not null)
+                {
+                    <MudAlert Severity="@(_resetReport.DryRun ? Severity.Info : Severity.Success)" Variant="Variant.Outlined" data-testid="admin-reset-report">
+                        <strong>@(_resetReport.DryRun ? "Dry-Run Preview" : "Reset Executed"):</strong> @_resetReport.SummaryMessage
+                        <div class="mt-2">
+                            Encryption keys preserved: <strong>@(_resetReport.EncryptionKeysPreserved ? "Yes" : "No")</strong> ·
+                            Database file preserved: <strong>@(_resetReport.DatabaseFilePreserved ? "Yes" : "No")</strong> ·
+                            Total affected records: <strong>@_resetReport.TotalAffectedCount</strong>
+                        </div>
+                    </MudAlert>
+
+                    <MudSimpleTable Dense="true" Outlined="true">
+                        <thead>
+                            <tr>
+                                <th>Scope</th>
+                                <th>Affected</th>
+                                <th>Executed</th>
+                                <th>Effect</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _resetReport.ScopeReports)
+                            {
+                                <tr>
+                                    <td><code>@row.Scope</code></td>
+                                    <td>@row.AffectedCount</td>
+                                    <td>@(row.Executed ? "Yes" : "Preview Only")</td>
+                                    <td>@row.EffectDescription</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+            </MudStack>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Runtime Configuration" Icon="@Icons.Material.Filled.Tune">
+            <MudStack Spacing="3">
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true">
+                    Only allowlisted settings are editable here. Secret values are write-only, always masked (<code>********</code>), and persisted encrypted in <code>ISecretStore</code>.
+                </MudAlert>
+
+                @foreach (var group in _configEntries.GroupBy(static e => e.Category))
+                {
+                    <MudPaper Outlined="true" Class="pa-4">
+                        <MudText Typo="Typo.subtitle1" Class="mb-3"><strong>@group.Key</strong></MudText>
+                        <MudGrid Spacing="2">
+                            @foreach (var entry in group)
+                            {
+                                var key = entry.Key;
+                                <MudItem xs="12" md="6">
+                                    @if (entry.AllowedValues is { Count: > 0 } allowed)
+                                    {
+                                        <MudSelect T="string"
+                                                   Label="@($"{entry.Key}{(entry.RequiresRestart ? " (Restart Required)" : string.Empty)}")"
+                                                   Value="@GetDraftValue(key)"
+                                                   ValueChanged="@(v => SetDraftValue(key, v))"
+                                                   Variant="Variant.Outlined"
+                                                   Margin="Margin.Dense"
+                                                   HelperText="@entry.Description">
+                                            @foreach (var opt in allowed)
+                                            {
+                                                <MudSelectItem T="string" Value="@opt">@opt</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                    }
+                                    else
+                                    {
+                                        <MudTextField T="string"
+                                                      Label="@($"{entry.Key}{(entry.IsSecret ? " [Secret]" : string.Empty)}{(entry.RequiresRestart ? " (Restart Required)" : string.Empty)}")"
+                                                      Value="@GetDraftValue(key)"
+                                                      ValueChanged="@(v => SetDraftValue(key, v))"
+                                                      InputType="@(entry.IsSecret ? InputType.Password : InputType.Text)"
+                                                      Placeholder="@(entry.IsSecret && entry.IsConfigured ? "******** (leave blank to keep existing)" : entry.DefaultValue)"
+                                                      Variant="Variant.Outlined"
+                                                      Margin="Margin.Dense"
+                                                      HelperText="@entry.Description" />
+                                    }
+                                </MudItem>
+                            }
+                        </MudGrid>
+                    </MudPaper>
+                }
+
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               Disabled="@_isBusy"
+                               data-testid="admin-config-preview-button"
+                               OnClick="PreviewConfigAsync">
+                        Preview Changes
+                    </MudButton>
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Disabled="@(_isBusy || _configPreview is null || !_configPreview.IsValid)"
+                               data-testid="admin-config-apply-button"
+                               OnClick="ApplyConfigAsync">
+                        Apply Validated Changes
+                    </MudButton>
+                </MudStack>
+
+                @if (_configPreview is not null)
+                {
+                    <MudAlert Severity="@(_configPreview.IsValid ? Severity.Info : Severity.Warning)" Variant="Variant.Outlined" data-testid="admin-config-preview-result">
+                        <strong>@(_configPreview.IsValid ? "Configuration Preview Valid" : "Validation Issues Detected")</strong>
+                        · Restart required: <strong>@(_configPreview.RequiresRestart ? "Yes" : "No")</strong>
+                        @if (_configPreview.ValidationErrors.Count > 0)
+                        {
+                            <ul>
+                                @foreach (var err in _configPreview.ValidationErrors)
+                                {
+                                    <li>@err</li>
+                                }
+                            </ul>
+                        }
+                    </MudAlert>
+                }
+            </MudStack>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Safe Restart & Health" Icon="@Icons.Material.Filled.PowerSettingsNew">
+            <MudStack Spacing="3">
+                @if (_restartStatus is not null)
+                {
+                    <MudAlert Severity="@(_restartStatus.SupervisorConfigured ? Severity.Success : Severity.Info)" Variant="Variant.Outlined" data-testid="admin-restart-status-alert">
+                        <strong>Supervisor Configured:</strong> @(_restartStatus.SupervisorConfigured ? "Yes" : "No") ·
+                        <strong>Restart In Progress:</strong> @(_restartStatus.RestartInProgress ? "Yes" : "No")
+                        @if (!string.IsNullOrWhiteSpace(_restartStatus.LastRestartOutcome))
+                        {
+                            <span> · <strong>Last Outcome:</strong> @_restartStatus.LastRestartOutcome</span>
+                        }
+                        <div class="mt-1">@_restartStatus.DiagnosticMessage</div>
+                    </MudAlert>
+                }
+
+                <MudTextField T="string"
+                              Label="Restart Reason (audited)"
+                              @bind-Value="_restartReason"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              HelperText="Recorded in the security audit trail when requesting a supervised container restart." />
+
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Warning"
+                           StartIcon="@Icons.Material.Filled.PowerSettingsNew"
+                           Disabled="@(_isBusy || _restartStatus is null || !_restartStatus.SupervisorConfigured || _restartStatus.RestartInProgress)"
+                           data-testid="admin-restart-button"
+                           OnClick="RequestSafeRestartAsync">
+                    Request Safe Server Restart
+                </MudButton>
+            </MudStack>
+        </MudTabPanel>
+
+        <MudTabPanel Text="Audit History" Icon="@Icons.Material.Filled.History">
+            @if (_auditEntries.Count == 0)
+            {
+                <EmptyState Icon="@Icons.Material.Filled.History"
+                            Title="No audit entries recorded yet"
+                            Description="Administrative and security operations will appear here." />
+            }
+            else
+            {
+                <MudSimpleTable Dense="true" Hover="true" Outlined="true" data-testid="admin-audit-table">
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Event</th>
+                            <th>Target</th>
+                            <th>Result</th>
+                            <th>Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in _auditEntries)
+                        {
+                            <tr>
+                                <td>@entry.OccurredAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td><code>@entry.EventType</code></td>
+                                <td><code>@(entry.TargetId ?? "—")</code></td>
+                                <td>@(entry.Succeeded ? "OK" : "Failed")</td>
+                                <td>@entry.Details</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        </MudTabPanel>
+    </MudTabs>
+}
+
+@code {
+    private static readonly AdminResetScope[] AllResetScopes =
+    [
+        AdminResetScope.ProviderProfiles,
+        AdminResetScope.ProviderSecrets,
+        AdminResetScope.AuthSessions,
+        AdminResetScope.ApiKeys,
+        AdminResetScope.ProvisionedInstances,
+        AdminResetScope.RuntimeConfiguration,
+        AdminResetScope.WorkflowState,
+        AdminResetScope.CompleteReset
+    ];
+
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly Dictionary<string, string?> _configDrafts = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _isBusy;
+    private ApiError? _error;
+
+    private IReadOnlyCollection<AdminResetScope> _selectedResetScopes = [AdminResetScope.ProvisionedInstances];
+    private AdminResetReport? _resetReport;
+
+    private IReadOnlyList<RuntimeConfigEntryDescriptor> _configEntries = [];
+    private RuntimeConfigPreviewResult? _configPreview;
+
+    private ServerRestartStatus? _restartStatus;
+    private string _restartReason = string.Empty;
+
+    private IReadOnlyList<SecurityAuditEntryResponse> _auditEntries = [];
+
+    /// <summary>Gets whether the currently authenticated user holds the Root role.</summary>
+    private bool IsRootUser =>
+        AuthSession.IsAuthenticated &&
+        AuthSession.Roles.Any(static r => string.Equals(r, "Root", StringComparison.OrdinalIgnoreCase));
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthSession.RestoreAsync(_disposeCts.Token);
+        if (IsRootUser)
+        {
+            await LoadAllAsync();
+        }
+    }
+
+    private async Task LoadAllAsync()
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var configTask = AdminClient.GetRuntimeConfigAsync(_disposeCts.Token);
+            var restartTask = AdminClient.GetRestartStatusAsync(_disposeCts.Token);
+            var auditTask = AdminClient.GetRecentAuditAsync(50, _disposeCts.Token);
+            await Task.WhenAll(configTask, restartTask, auditTask);
+
+            if (configTask.Result.IsSuccess && configTask.Result.Value is not null)
+            {
+                _configEntries = configTask.Result.Value;
+                _configDrafts.Clear();
+                foreach (var entry in _configEntries)
+                {
+                    _configDrafts[entry.Key] = entry.IsSecret ? string.Empty : (entry.CurrentValue ?? string.Empty);
+                }
+            }
+            else if (configTask.Result.Error is not null)
+            {
+                _error = configTask.Result.Error;
+            }
+
+            if (restartTask.Result.IsSuccess)
+            {
+                _restartStatus = restartTask.Result.Value;
+            }
+
+            if (auditTask.Result.IsSuccess && auditTask.Result.Value is not null)
+            {
+                _auditEntries = auditTask.Result.Value;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private string GetDraftValue(string key) => _configDrafts.TryGetValue(key, out var val) ? val ?? string.Empty : string.Empty;
+
+    private void SetDraftValue(string key, string? value)
+    {
+        _configDrafts[key] = value;
+        _configPreview = null;
+    }
+
+    private IReadOnlyList<RuntimeConfigUpdateItem> BuildChangedUpdates()
+    {
+        var list = new List<RuntimeConfigUpdateItem>();
+        foreach (var entry in _configEntries)
+        {
+            var draft = GetDraftValue(entry.Key);
+            if (entry.IsSecret)
+            {
+                if (!string.IsNullOrWhiteSpace(draft))
+                {
+                    list.Add(new RuntimeConfigUpdateItem(entry.Key, draft));
+                }
+            }
+            else if (!string.Equals(draft, entry.CurrentValue ?? string.Empty, StringComparison.Ordinal))
+            {
+                list.Add(new RuntimeConfigUpdateItem(entry.Key, draft));
+            }
+        }
+
+        return list;
+    }
+
+    private async Task PreviewResetAsync()
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var scopes = _selectedResetScopes.ToArray();
+            var result = await AdminClient.ExecuteResetAsync(
+                new AdminResetRequest(scopes, DryRun: true, ConfirmDestructive: false),
+                _disposeCts.Token);
+
+            if (result.IsSuccess)
+            {
+                _resetReport = result.Value;
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ExecuteResetAsync()
+    {
+        var scopes = _selectedResetScopes.ToArray();
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Confirm Root Administrative Reset",
+            $"Execute administrative reset for scope(s): {string.Join(", ", scopes)}? Encryption keys, SQLite database file, models, and the Root account will be preserved.",
+            yesText: "Execute Reset",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var result = await AdminClient.ExecuteResetAsync(
+                new AdminResetRequest(scopes, DryRun: false, ConfirmDestructive: true),
+                _disposeCts.Token);
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _resetReport = result.Value;
+                Snackbar.Add(result.Value.SummaryMessage, Severity.Success);
+                await LoadAllAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task PreviewConfigAsync()
+    {
+        var updates = BuildChangedUpdates();
+        if (updates.Count == 0)
+        {
+            Snackbar.Add("No configuration values have been modified.", Severity.Info);
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var result = await AdminClient.PreviewRuntimeConfigAsync(
+                new PreviewRuntimeConfigRequest(updates),
+                _disposeCts.Token);
+
+            if (result.IsSuccess)
+            {
+                _configPreview = result.Value;
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ApplyConfigAsync()
+    {
+        var updates = BuildChangedUpdates();
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Apply Runtime Configuration",
+            $"Apply {updates.Count} validated configuration update(s)?{(_configPreview?.RequiresRestart == true ? " At least one setting requires a server restart." : string.Empty)}",
+            yesText: "Apply",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var result = await AdminClient.ApplyRuntimeConfigAsync(
+                new ApplyRuntimeConfigRequest(updates, ConfirmApply: true),
+                _disposeCts.Token);
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                Snackbar.Add(result.Value.SummaryMessage, Severity.Success);
+                _configPreview = null;
+                await LoadAllAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task RequestSafeRestartAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Request Safe Server Restart",
+            "Request an authenticated restart of the AutoMAUI Server container via the host-side supervisor? Active requests will drain gracefully.",
+            yesText: "Restart Server",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            var result = await AdminClient.RequestSafeRestartAsync(
+                new SafeRestartRequest(ConfirmRestart: true, Reason: _restartReason),
+                _disposeCts.Token);
+
+            if (result.IsSuccess && result.Value is not null)
+            {
+                Snackbar.Add(result.Value.DiagnosticMessage, Severity.Warning);
+                await LoadAllAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _disposeCts.Cancel();
+        _disposeCts.Dispose();
+    }
+}

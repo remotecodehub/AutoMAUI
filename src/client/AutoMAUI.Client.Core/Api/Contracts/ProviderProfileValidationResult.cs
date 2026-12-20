@@ -8,4 +8,7 @@ public sealed record ProviderProfileValidationResult(
     bool IsValid,
     bool SecretReferencePresent,
     string DiagnosticMessage,
-    DateTimeOffset ValidatedAtUtc);
+    DateTimeOffset ValidatedAtUtc,
+    CredentialValidationStatus CredentialStatus = CredentialValidationStatus.Valid,
+    bool VerifiedWithProvider = false,
+    string? RecommendedAction = null);

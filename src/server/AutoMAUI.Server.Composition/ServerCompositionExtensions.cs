@@ -110,6 +110,12 @@ public static class ServerCompositionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<AdminSupervisorOptions>()
+            .Bind(configuration.GetSection(AdminSupervisorOptions.SectionName))
+            .PostConfigure(opts => ApplyAdminSupervisorEnvironmentFallbacks(opts, configuration))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IWorkflowService, WorkflowService>();
         services.AddScoped<IWorkflowExecutionService, WorkflowExecutionService>();
@@ -249,6 +255,19 @@ public static class ServerCompositionExtensions
         if (bool.TryParse(config["AUTOMAI_SECRET_AUTO_IMPORT_ENV"], out var autoImport))
         {
             opts.AutoImportLegacyEnvSecretsOnStartup = autoImport;
+        }
+    }
+
+    /// <summary>
+    /// Applies flat environment variable fallbacks (<c>AUTOMAI_SUPERVISOR_URL</c>, <c>AUTOMAI_SUPERVISOR_TOKEN</c>) into <see cref="AdminSupervisorOptions"/>.
+    /// </summary>
+    private static void ApplyAdminSupervisorEnvironmentFallbacks(AdminSupervisorOptions opts, IConfiguration config)
+    {
+        opts.SupervisorUrl ??= config["AUTOMAI_SUPERVISOR_URL"];
+        opts.SupervisorToken ??= config["AUTOMAI_SUPERVISOR_TOKEN"];
+        if (int.TryParse(config["AUTOMAI_SUPERVISOR_RESTART_TIMEOUT_SECONDS"], out var timeout) && timeout is >= 5 and <= 300)
+        {
+            opts.RestartTimeoutSeconds = timeout;
         }
     }
 }

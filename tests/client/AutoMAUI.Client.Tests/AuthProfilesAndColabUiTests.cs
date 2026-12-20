@@ -176,7 +176,7 @@ public sealed class AuthProfilesAndColabUiTests : IAsyncLifetime
             Task.FromResult(ApiResult<ProviderAccountProfileResponse>.Success(items[0]));
         public Task<ApiResult<ProviderAccountProfileResponse>> SetDefaultAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<ProviderAccountProfileResponse>.Success(items[0]));
-        public Task<ApiResult<ProviderProfileValidationResult>> ValidateAsync(Guid id, CancellationToken ct = default) =>
+        public Task<ApiResult<ProviderProfileValidationResult>> ValidateAsync(Guid id, bool verifyWithProvider = false, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<ProviderProfileValidationResult>.Success(
                 new ProviderProfileValidationResult(id, ComputeProviderKind.GoogleColab, "Colab Personal", true, true, "OK", DateTimeOffset.UtcNow)));
         public Task<ApiResult<bool>> DeleteAsync(Guid id, CancellationToken ct = default) =>
@@ -189,7 +189,7 @@ public sealed class AuthProfilesAndColabUiTests : IAsyncLifetime
             Task.FromResult(ApiResult<IReadOnlyList<ComputeProviderCapabilityMetadata>>.Success([]));
         public Task<ApiResult<ProvisionedInstanceResponse>> ProvisionAsync(ProvisionInferenceRequest request, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<ProvisionedInstanceResponse>.Success(instances[0]));
-        public Task<ApiResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListInstancesAsync(CancellationToken ct = default) =>
+        public Task<ApiResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListInstancesAsync(bool includeArchived = false, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<IReadOnlyList<ProvisionedInstanceResponse>>.Success(instances));
         public Task<ApiResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListActiveInstancesAsync(CancellationToken ct = default) =>
             Task.FromResult(ApiResult<IReadOnlyList<ProvisionedInstanceResponse>>.Success(instances));
@@ -212,6 +212,14 @@ public sealed class AuthProfilesAndColabUiTests : IAsyncLifetime
             Task.FromResult(ApiResult<ProvisionedInstanceResponse>.Success(instances[0]));
         public Task<ApiResult<ProvisionedInstanceResponse>> RefreshEndpointAsync(Guid instanceId, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<ProvisionedInstanceResponse>.Success(instances[0]));
+        public Task<ApiResult<ProvisionedInstanceResponse>> ConnectAsync(Guid instanceId, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult<ProvisionedInstanceResponse>.Success(instances[0] with { IsConnected = true }));
+        public Task<ApiResult<ProvisionedInstanceResponse>> DisconnectAsync(Guid instanceId, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult<ProvisionedInstanceResponse>.Success(instances[0] with { IsConnected = false }));
+        public Task<ApiResult<ArchiveInstanceResult>> ArchiveAsync(Guid instanceId, bool forceLocalRemoval = false, CancellationToken ct = default) =>
+            Task.FromResult(ApiResult<ArchiveInstanceResult>.Success(new ArchiveInstanceResult(instanceId, true, true, "Archived.", DateTimeOffset.UtcNow)));
+        public Task<ApiResult<ReconcileInstancesReport>> ReconcileAsync(CancellationToken ct = default) =>
+            Task.FromResult(ApiResult<ReconcileInstancesReport>.Success(new ReconcileInstancesReport(instances.Count, 0, 0, 0, DateTimeOffset.UtcNow, "Reconciled.")));
         public Task<ApiResult<AdminConfigurationStatusResponse>> GetAdminConfigurationStatusAsync(string adminKey, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<AdminConfigurationStatusResponse>.Failure(new ApiError(ApiErrorKind.Forbidden, "Disabled")));
         public Task<ApiResult<AdminConfigurationStatusResponse>> UpdateAdminConfigurationAsync(string adminKey, UpdateAdminConfigurationRequest request, CancellationToken ct = default) =>

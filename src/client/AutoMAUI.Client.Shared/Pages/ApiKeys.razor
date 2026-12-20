@@ -70,13 +70,19 @@
                               data-testid="apikey-name-input" />
             </MudItem>
             <MudItem xs="12" sm="5">
-                <MudTextField T="string"
-                              Label="Scopes (comma-separated)"
-                              @bind-Value="_newKeyScopes"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              HelperText="Example: configuration.read, providers.accounts.read, provisioning.instances.read"
-                              data-testid="apikey-scopes-input" />
+                <MudSelect T="string"
+                           Label="Permission Scopes"
+                           MultiSelection="true"
+                           @bind-SelectedValues="_selectedScopes"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           HelperText="Select one or more authoritative permission scopes"
+                           data-testid="apikey-scopes-select">
+                    @foreach (var scope in _availablePermissions)
+                    {
+                        <MudSelectItem T="string" Value="@scope">@scope</MudSelectItem>
+                    }
+                </MudSelect>
             </MudItem>
             <MudItem xs="12" sm="3">
                 <MudNumericField T="int?"
@@ -164,7 +170,25 @@ else if (_keys.Count > 0)
     private ApiKeyCreationResult? _newlyCreatedKey;
 
     private string _newKeyName = string.Empty;
-    private string _newKeyScopes = "configuration.read, providers.accounts.read, provisioning.instances.read";
+    private IReadOnlyCollection<string> _selectedScopes = ["configuration.read", "providers.accounts.read", "provisioning.instances.read"];
+    private IReadOnlyList<string> _availablePermissions =
+    [
+        "configuration.read",
+        "configuration.secrets.manage",
+        "providers.accounts.read",
+        "providers.accounts.create",
+        "providers.accounts.update",
+        "providers.accounts.delete",
+        "providers.accounts.validate",
+        "providers.accounts.setdefault",
+        "provisioning.instances.read",
+        "provisioning.instances.create",
+        "provisioning.instances.refresh",
+        "provisioning.instances.terminate",
+        "workflows.read",
+        "workflows.write",
+        "workflows.execute"
+    ];
     private int? _expiresInDays = 30;
 
     /// <inheritdoc />
@@ -180,14 +204,22 @@ else if (_keys.Count > 0)
         _error = null;
         try
         {
-            var result = await ApiKeysClient.ListAsync(_disposeCts.Token);
-            if (result.IsSuccess && result.Value is not null)
+            var keysTask = ApiKeysClient.ListAsync(_disposeCts.Token);
+            var permsTask = ApiKeysClient.ListSelectablePermissionsAsync(_disposeCts.Token);
+            await Task.WhenAll(keysTask, permsTask);
+
+            if (permsTask.Result.IsSuccess && permsTask.Result.Value?.Items is { Count: > 0 } serverPermissions)
             {
-                _keys = [.. result.Value.Items];
+                _availablePermissions = serverPermissions;
+            }
+
+            if (keysTask.Result.IsSuccess && keysTask.Result.Value is not null)
+            {
+                _keys = [.. keysTask.Result.Value.Items];
             }
             else
             {
-                _error = result.Error;
+                _error = keysTask.Result.Error;
             }
         }
         finally
@@ -205,14 +237,14 @@ else if (_keys.Count > 0)
             return;
         }
 
-        var scopes = _newKeyScopes
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        var scopes = _selectedScopes
+            .Where(static s => !string.IsNullOrWhiteSpace(s))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         if (scopes.Length == 0)
         {
-            _error = new ApiError(ApiErrorKind.Validation, "At least one permission scope is required.");
+            _error = new ApiError(ApiErrorKind.Validation, "Select at least one permission scope.");
             return;
         }
 

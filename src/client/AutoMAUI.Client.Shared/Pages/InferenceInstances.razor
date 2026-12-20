@@ -9,8 +9,22 @@
 <PageTitle>@AppOptions.ApplicationName — Inference Instances</PageTitle>
 
 <PageHeader Title="Inference Instances & Health"
-            Subtitle="Monitor provisioned GPU compute instances and execute on-demand inference health sweeps">
+            Subtitle="Monitor, connect, disconnect, reconcile, and manage provisioned GPU compute instances">
     <Actions>
+        <MudSwitch T="bool"
+                   Value="_includeArchived"
+                   ValueChanged="OnIncludeArchivedChangedAsync"
+                   Color="Color.Secondary"
+                   Label="Show Archived"
+                   data-testid="toggle-archived-instances" />
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Secondary"
+                   StartIcon="@Icons.Material.Filled.Sync"
+                   Disabled="@(_isLoading || _isMutating)"
+                   data-testid="reconcile-instances-button"
+                   OnClick="ReconcileInstancesAsync">
+            Reconcile
+        </MudButton>
         <MudButton Variant="Variant.Outlined"
                    Color="Color.Primary"
                    StartIcon="@Icons.Material.Filled.Refresh"
@@ -33,7 +47,7 @@
 @if (!HostCapabilities.SupportsProvisioningManagement)
 {
     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4">
-        Provisioning mutations (terminate/retry) are restricted to native desktop MAUI or CLI hosts.
+        Provisioning mutations (connect/disconnect/terminate/archive/retry) are restricted to native desktop MAUI or CLI hosts.
         You can still inspect read-only instance status and health reports here.
     </MudAlert>
 }
@@ -46,10 +60,18 @@
                 OnRetry="LoadInstancesAsync" />
 }
 
+@if (_reconcileReport is not null)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mb-4" data-testid="reconcile-report-banner">
+        <strong>Reconciliation:</strong> @_reconcileReport.SummaryMessage
+        (Inspected: @_reconcileReport.InspectedCount · Updated: @_reconcileReport.UpdatedCount · Marked stale/failed: @_reconcileReport.MarkedStaleOrFailedCount · Disconnected: @_reconcileReport.DisconnectedCount)
+    </MudAlert>
+}
+
 @if (_currentEndpoint is not null)
 {
     <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Class="mb-4" data-testid="current-ready-endpoint-banner">
-        <strong>Current Ready Inference Endpoint:</strong> <code>@_currentEndpoint.InferenceEndpoint</code>
+        <strong>Current Connected Inference Endpoint:</strong> <code>@_currentEndpoint.InferenceEndpoint</code>
         (@_currentEndpoint.Provider · Model: <code>@_currentEndpoint.ModelFilename</code> · Tunnel: @_currentEndpoint.TunnelMode)
     </MudAlert>
 }
@@ -133,22 +155,45 @@ else
     <MudGrid Spacing="3" data-testid="instances-grid">
         @foreach (var instance in _instances)
         {
+            var cap = _capabilitiesByProvider.GetValueOrDefault(instance.Provider);
+            var cardStyle = instance.IsConnected
+                ? "height: 100%; border: 2px solid var(--mud-palette-success);"
+                : "height: 100%;";
             <MudItem xs="12" md="6">
-                <MudCard Outlined="true" Style="height: 100%;" data-testid="@($"instance-card-{instance.Id:D}")">
+                <MudCard Outlined="true" Style="@cardStyle" data-testid="@($"instance-card-{instance.Id:D}")">
                     <MudCardHeader>
                         <CardHeaderContent>
                             <MudText Typo="Typo.h6">@instance.Provider</MudText>
-                            <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                @instance.ModelFilename · @(instance.RequestedGpuType ?? "Default GPU") (x@instance.RequestedGpuCount)
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" data-testid="@($"instance-gpu-summary-{instance.Id:D}")">
+                                @instance.ModelFilename · @(instance.RequestedGpuType ?? "Default GPU") (x@(instance.RequestedGpuCount))
                             </MudText>
                         </CardHeaderContent>
                         <CardHeaderActions>
-                            <MudChip T="string"
-                                     Size="Size.Small"
-                                     Variant="Variant.Filled"
-                                     Color="@GetLifecycleColor(instance.State)">
-                                @instance.State.ToString()
-                            </MudChip>
+                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                @if (instance.IsConnected)
+                                {
+                                    <MudChip T="string"
+                                             Size="Size.Small"
+                                             Variant="Variant.Filled"
+                                             Color="Color.Success"
+                                             Icon="@Icons.Material.Filled.Link"
+                                             data-testid="@($"instance-connected-badge-{instance.Id:D}")">
+                                        Connected
+                                    </MudChip>
+                                }
+                                @if (instance.IsArchived)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default">
+                                        Archived
+                                    </MudChip>
+                                }
+                                <MudChip T="string"
+                                         Size="Size.Small"
+                                         Variant="Variant.Filled"
+                                         Color="@GetLifecycleColor(instance.State)">
+                                    @instance.State.ToString()
+                                </MudChip>
+                            </MudStack>
                         </CardHeaderActions>
                     </MudCardHeader>
                     <MudCardContent>
@@ -198,58 +243,102 @@ else
                             @if (!string.IsNullOrWhiteSpace(instance.LastErrorMessage))
                             {
                                 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2">
+                                    @if (!string.IsNullOrWhiteSpace(instance.LastErrorCode))
+                                    {
+                                        <strong>@instance.LastErrorCode: </strong>
+                                    }
                                     @instance.LastErrorMessage
                                 </MudAlert>
                             }
                         </MudStack>
                     </MudCardContent>
                     <MudCardActions>
-                        <MudButton Variant="Variant.Text"
-                                   Color="Color.Primary"
-                                   Size="Size.Small"
-                                   Disabled="@_isMutating"
-                                   OnClick="@(() => CheckSingleInstanceHealthAsync(instance.Id))">
-                            Check health
-                        </MudButton>
-                        @if (instance.Provider == ComputeProviderKind.GoogleColab)
-                        {
+                        <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                            @if (HostCapabilities.SupportsProvisioningManagement && !instance.IsArchived && instance.State == ProvisioningLifecycleState.Ready && instance.SupportsLiveInferenceEndpoint && !string.IsNullOrWhiteSpace(instance.InferenceEndpoint) && (cap?.SupportsConnect ?? true))
+                            {
+                                @if (!instance.IsConnected)
+                                {
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Success"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.Link"
+                                               Disabled="@_isMutating"
+                                               data-testid="@($"connect-instance-{instance.Id:D}")"
+                                               OnClick="@(() => ConnectInstanceAsync(instance.Id))">
+                                        Connect
+                                    </MudButton>
+                                }
+                                else if (cap?.SupportsDisconnect ?? true)
+                                {
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Warning"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.LinkOff"
+                                               Disabled="@_isMutating"
+                                               data-testid="@($"disconnect-instance-{instance.Id:D}")"
+                                               OnClick="@(() => DisconnectInstanceAsync(instance.Id))">
+                                        Disconnect
+                                    </MudButton>
+                                }
+                            }
                             <MudButton Variant="Variant.Text"
-                                       Color="Color.Info"
+                                       Color="Color.Primary"
                                        Size="Size.Small"
                                        Disabled="@_isMutating"
-                                       data-testid="@($"colab-status-btn-{instance.Id:D}")"
-                                       OnClick="@(() => CheckColabStatusAsync(instance.Id))">
-                                Colab status
+                                       OnClick="@(() => CheckSingleInstanceHealthAsync(instance.Id))">
+                                Check health
                             </MudButton>
-                        }
-                        <MudButton Variant="Variant.Text"
-                                   Color="Color.Primary"
-                                   Size="Size.Small"
-                                   Disabled="@_isMutating"
-                                   OnClick="@(() => RefreshEndpointAsync(instance.Id))">
-                            Refresh endpoint
-                        </MudButton>
-                        @if (HostCapabilities.SupportsProvisioningManagement && instance.State is ProvisioningLifecycleState.Failed or ProvisioningLifecycleState.Unhealthy)
-                        {
+                            @if (instance.Provider == ComputeProviderKind.GoogleColab)
+                            {
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Info"
+                                           Size="Size.Small"
+                                           Disabled="@_isMutating"
+                                           data-testid="@($"colab-status-btn-{instance.Id:D}")"
+                                           OnClick="@(() => CheckColabStatusAsync(instance.Id))">
+                                    Colab status
+                                </MudButton>
+                            }
                             <MudButton Variant="Variant.Text"
-                                       Color="Color.Secondary"
+                                       Color="Color.Primary"
                                        Size="Size.Small"
                                        Disabled="@_isMutating"
-                                       OnClick="@(() => RetryInstanceAsync(instance.Id))">
-                                Retry
+                                       OnClick="@(() => RefreshEndpointAsync(instance.Id))">
+                                Refresh
                             </MudButton>
-                        }
-                        @if (HostCapabilities.SupportsProvisioningManagement && instance.IsActive)
-                        {
-                            <MudButton Variant="Variant.Text"
-                                       Color="Color.Error"
-                                       Size="Size.Small"
-                                       Disabled="@_isMutating"
-                                       data-testid="@($"terminate-instance-{instance.Id:D}")"
-                                       OnClick="@(() => ConfirmTerminateAsync(instance))">
-                                Terminate
-                            </MudButton>
-                        }
+                            @if (HostCapabilities.SupportsProvisioningManagement && !instance.IsArchived && instance.State is ProvisioningLifecycleState.Failed or ProvisioningLifecycleState.Unhealthy)
+                            {
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Secondary"
+                                           Size="Size.Small"
+                                           Disabled="@_isMutating"
+                                           OnClick="@(() => RetryInstanceAsync(instance.Id))">
+                                    Retry
+                                </MudButton>
+                            }
+                            @if (HostCapabilities.SupportsProvisioningManagement && !instance.IsArchived && instance.IsActive && (cap?.SupportsProgrammaticTermination ?? true))
+                            {
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Error"
+                                           Size="Size.Small"
+                                           Disabled="@_isMutating"
+                                           data-testid="@($"terminate-instance-{instance.Id:D}")"
+                                           OnClick="@(() => ConfirmTerminateAsync(instance))">
+                                    Terminate
+                                </MudButton>
+                            }
+                            @if (HostCapabilities.SupportsProvisioningManagement && !instance.IsArchived && (cap?.SupportsArchive ?? true))
+                            {
+                                <MudButton Variant="Variant.Text"
+                                           Color="Color.Default"
+                                           Size="Size.Small"
+                                           Disabled="@_isMutating"
+                                           data-testid="@($"archive-instance-{instance.Id:D}")"
+                                           OnClick="@(() => ConfirmArchiveAsync(instance))">
+                                    Archive
+                                </MudButton>
+                            }
+                        </MudStack>
                     </MudCardActions>
                 </MudCard>
             </MudItem>
@@ -264,8 +353,14 @@ else
     /// <summary>Tracked inference instances returned by the Server.</summary>
     private IReadOnlyList<ProvisionedInstanceResponse> _instances = [];
 
+    /// <summary>Provider capability metadata keyed by provider kind.</summary>
+    private readonly Dictionary<ComputeProviderKind, ComputeProviderCapabilityMetadata> _capabilitiesByProvider = [];
+
     /// <summary>Latest aggregate health report.</summary>
     private AggregateInferenceHealthReport? _healthReport;
+
+    /// <summary>Latest reconciliation report.</summary>
+    private ReconcileInstancesReport? _reconcileReport;
 
     /// <summary>Current ready inference endpoint, when available.</summary>
     private CurrentInferenceEndpointResponse? _currentEndpoint;
@@ -275,6 +370,9 @@ else
 
     /// <summary>Per-instance health check snapshots.</summary>
     private readonly Dictionary<Guid, InferenceInstanceHealthReport> _instanceHealthReports = [];
+
+    /// <summary>Whether archived local historical records are included.</summary>
+    private bool _includeArchived;
 
     /// <summary>Loading flag for instance list.</summary>
     private bool _isLoading = true;
@@ -294,16 +392,24 @@ else
         await LoadInstancesAsync();
     }
 
-    /// <summary>Loads tracked instances and cached health report.</summary>
+    /// <summary>Toggles display of archived historical instance records.</summary>
+    private async Task OnIncludeArchivedChangedAsync(bool includeArchived)
+    {
+        _includeArchived = includeArchived;
+        await LoadInstancesAsync();
+    }
+
+    /// <summary>Loads tracked instances, provider capabilities, and cached health report.</summary>
     private async Task LoadInstancesAsync()
     {
         _isLoading = true;
         _error = null;
 
-        var instancesTask = ProvisioningApiClient.ListInstancesAsync(_pageCts.Token);
+        var instancesTask = ProvisioningApiClient.ListInstancesAsync(_includeArchived, _pageCts.Token);
+        var providersTask = ProvisioningApiClient.ListProvidersAsync(_pageCts.Token);
         var latestHealthTask = ProvisioningApiClient.GetLatestHealthAsync(_pageCts.Token);
         var currentEndpointTask = ProvisioningApiClient.GetCurrentEndpointAsync(_pageCts.Token);
-        await Task.WhenAll(instancesTask, latestHealthTask, currentEndpointTask);
+        await Task.WhenAll(instancesTask, providersTask, latestHealthTask, currentEndpointTask);
 
         if (_pageCts.IsCancellationRequested)
         {
@@ -319,6 +425,15 @@ else
             _error = instancesTask.Result.Error;
         }
 
+        if (providersTask.Result.IsSuccess && providersTask.Result.Value is not null)
+        {
+            _capabilitiesByProvider.Clear();
+            foreach (var cap in providersTask.Result.Value)
+            {
+                _capabilitiesByProvider[cap.Provider] = cap;
+            }
+        }
+
         if (latestHealthTask.Result.IsSuccess)
         {
             _healthReport = latestHealthTask.Result.Value;
@@ -327,6 +442,116 @@ else
         _currentEndpoint = currentEndpointTask.Result.IsSuccess ? currentEndpointTask.Result.Value : null;
 
         _isLoading = false;
+    }
+
+    /// <summary>Connects AutoMAUI inference routing to the selected active instance.</summary>
+    private async Task ConnectInstanceAsync(Guid instanceId)
+    {
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.ConnectAsync(instanceId, _pageCts.Token);
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("Connected as the active AutoMAUI inference endpoint.", Severity.Success);
+                await LoadInstancesAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>Locally disconnects an active instance without terminating the remote cloud host.</summary>
+    private async Task DisconnectInstanceAsync(Guid instanceId)
+    {
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.DisconnectAsync(instanceId, _pageCts.Token);
+            if (result.IsSuccess)
+            {
+                Snackbar.Add("Disconnected locally. Remote provider host was not terminated.", Severity.Info);
+                await LoadInstancesAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>Reconciles stale, orphaned, or failed instance records against provider state.</summary>
+    private async Task ReconcileInstancesAsync()
+    {
+        _isMutating = true;
+        _error = null;
+        try
+        {
+            var result = await ProvisioningApiClient.ReconcileAsync(_pageCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                _reconcileReport = result.Value;
+                Snackbar.Add(result.Value.SummaryMessage, Severity.Info);
+                await LoadInstancesAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
+    }
+
+    /// <summary>Confirms and archives a local historical instance record.</summary>
+    private async Task ConfirmArchiveAsync(ProvisionedInstanceResponse instance)
+    {
+        var isForceNeeded = instance.IsActive;
+        var message = isForceNeeded
+            ? $"Instance '{instance.ModelFilename}' ({instance.Provider}) is still marked {instance.State}. Archiving removes the local record without terminating the remote host. Continue with forced local archive?"
+            : $"Archive local record for '{instance.ModelFilename}' ({instance.Provider}, state: {instance.State})? Historical audit data is preserved.";
+
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Archive Local Instance Record",
+            message,
+            yesText: "Archive",
+            cancelText: "Cancel");
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _isMutating = true;
+        try
+        {
+            var result = await ProvisioningApiClient.ArchiveAsync(instance.Id, isForceNeeded, _pageCts.Token);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                Snackbar.Add(result.Value.DiagnosticMessage, Severity.Info);
+                await LoadInstancesAsync();
+            }
+            else
+            {
+                _error = result.Error;
+            }
+        }
+        finally
+        {
+            _isMutating = false;
+        }
     }
 
     /// <summary>Queries per-instance Google Colab status via <c>GET /api/v1/provision/instances/{id}/colab</c>.</summary>

@@ -160,4 +160,19 @@ internal sealed class ProvisionedInferenceInstanceEntity
     /// Gets or sets the optional multi-account provider profile identifier bound to this operation.
     /// </summary>
     public Guid? ProviderProfileId { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this instance is currently selected as the primary connected inference endpoint.
+    /// </summary>
+    public bool IsConnected { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this local historical record has been archived/removed from active views.
+    /// </summary>
+    public bool IsArchived { get; set; }
+
+    /// <summary>
+    /// Gets or sets the UTC timestamp when this local historical record was archived.
+    /// </summary>
+    public DateTimeOffset? ArchivedAtUtc { get; set; }
 }

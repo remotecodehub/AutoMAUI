@@ -73,6 +73,11 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
     public DbSet<EncryptedSecretEntity> EncryptedSecrets => Set<EncryptedSecretEntity>();
 
     /// <summary>
+    /// Gets the allowlisted non-secret runtime configuration overrides table.
+    /// </summary>
+    public DbSet<RuntimeConfigOverrideEntity> RuntimeConfigurationOverrides => Set<RuntimeConfigOverrideEntity>();
+
+    /// <summary>
     /// Configures relational tables, constraints, and indexes for workflow, Identity, and operational persistence.
     /// </summary>
     /// <param name="modelBuilder">The EF Core model builder.</param>
@@ -408,6 +413,21 @@ internal sealed class AutoMauiDbContext(DbContextOptions<AutoMauiDbContext> opti
 
             entity.HasIndex(static item => item.Provider)
                 .HasDatabaseName("IX_EncryptedSecrets_Provider");
+        });
+
+        modelBuilder.Entity<RuntimeConfigOverrideEntity>(static entity =>
+        {
+            entity.ToTable("RuntimeConfigurationOverrides");
+            entity.HasKey(static item => item.Key);
+
+            entity.Property(static item => item.Key).HasMaxLength(128).IsRequired();
+            entity.Property(static item => item.Category).HasMaxLength(64).IsRequired();
+            entity.Property(static item => item.Value).HasMaxLength(2048);
+            entity.Property(static item => item.UpdatedByUserId).HasMaxLength(450).IsRequired();
+            entity.Property(static item => item.UpdatedAtUtc).IsRequired();
+
+            entity.HasIndex(static item => item.Category)
+                .HasDatabaseName("IX_RuntimeConfigurationOverrides_Category");
         });
     }
 }

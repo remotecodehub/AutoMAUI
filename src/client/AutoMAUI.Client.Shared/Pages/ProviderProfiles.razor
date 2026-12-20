@@ -115,6 +115,14 @@
                                   HelperText="Encrypted on Server via /api/v1/secrets and cleared immediately after save. Rotates without recreating the profile."
                                   data-testid="profile-secret-value-input" />
                 </MudItem>
+                @if (_editProvider == ComputeProviderKind.GoogleColab)
+                {
+                    <MudItem xs="12">
+                        <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="colab-reauth-guide">
+                            <strong>Google Colab ADC Reauthentication:</strong> Run <code>gcloud auth application-default login</code> in your browser, then paste the resulting ADC JSON (or Base64-encoded ADC JSON) into <em>Provider Credential Value</em> above and click Save. Credentials are stored encrypted in the Server Secret Store and take effect immediately without editing <code>.env</code> or restarting the server.
+                        </MudAlert>
+                    </MudItem>
+                }
                 <MudItem xs="12">
                     <MudTextField T="string"
                                   Label="Provider Non-Secret Metadata JSON"
@@ -232,9 +240,13 @@ else if (_profiles.Count > 0)
                                           Dense="true"
                                           Class="mt-2"
                                           data-testid="@($"profile-validation-{profile.Id:D}")">
-                                    <strong>@(validation.IsValid ? "Valid" : "Validation failed")</strong>
-                                    (Secret reference present: @(validation.SecretReferencePresent ? "Yes" : "No")):
+                                    <strong>@validation.CredentialStatus</strong>
+                                    (Secret reference present: @(validation.SecretReferencePresent ? "Yes" : "No") · @(validation.VerifiedWithProvider ? "Live Provider Check" : "Local Check")):
                                     @validation.DiagnosticMessage
+                                    @if (!string.IsNullOrWhiteSpace(validation.RecommendedAction))
+                                    {
+                                        <div class="mt-1"><em>Recommended action:</em> @validation.RecommendedAction</div>
+                                    }
                                 </MudAlert>
                             }
                         </MudStack>
@@ -243,8 +255,18 @@ else if (_profiles.Count > 0)
                         <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
                             <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Disabled="@_isSubmitting"
                                        data-testid="@($"profile-validate-{profile.Id:D}")"
-                                       OnClick="@(() => ValidateProfileAsync(profile.Id))">
+                                       OnClick="@(() => ValidateProfileAsync(profile.Id, verifyWithProvider: false))">
                                 Validate
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Info" Disabled="@_isSubmitting"
+                                       data-testid="@($"profile-verify-provider-{profile.Id:D}")"
+                                       OnClick="@(() => ValidateProfileAsync(profile.Id, verifyWithProvider: true))">
+                                Verify with Provider
+                            </MudButton>
+                            <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Warning" Disabled="@_isSubmitting"
+                                       data-testid="@($"profile-reauth-{profile.Id:D}")"
+                                       OnClick="@(() => StartEditProfile(profile))">
+                                Reauthenticate / Rotate
                             </MudButton>
                             <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@_isSubmitting"
                                        data-testid="@($"profile-edit-{profile.Id:D}")"
@@ -473,12 +495,12 @@ else if (_profiles.Count > 0)
         }
     }
 
-    private async Task ValidateProfileAsync(Guid id)
+    private async Task ValidateProfileAsync(Guid id, bool verifyWithProvider)
     {
         _isSubmitting = true;
         try
         {
-            var result = await ProfilesClient.ValidateAsync(id, _disposeCts.Token);
+            var result = await ProfilesClient.ValidateAsync(id, verifyWithProvider, _disposeCts.Token);
             if (!result.IsSuccess || result.Value is null)
             {
                 _error = result.Error;
@@ -487,7 +509,9 @@ else if (_profiles.Count > 0)
 
             _validationResults[id] = result.Value;
             Snackbar.Add(
-                result.Value.IsValid ? $"Profile '{result.Value.Name}' is valid." : $"Profile '{result.Value.Name}' validation reported issues.",
+                result.Value.IsValid
+                    ? $"Profile '{result.Value.Name}' is valid ({result.Value.CredentialStatus})."
+                    : $"Profile '{result.Value.Name}': {result.Value.CredentialStatus} — {result.Value.DiagnosticMessage}",
                 result.Value.IsValid ? Severity.Success : Severity.Warning);
         }
         finally

@@ -11,4 +11,12 @@ public sealed record ComputeProviderCapabilityMetadata(
     bool SupportsProgrammaticTermination,
     bool IsEphemeralRuntime,
     bool RequiresAccountAuthentication,
-    IReadOnlyList<string> Limitations);
+    IReadOnlyList<string> Limitations,
+    bool SupportsConnect = true,
+    bool SupportsDisconnect = true,
+    bool SupportsStopSuspend = false,
+    bool SupportsResume = false,
+    bool SupportsArchive = true,
+    string AuthMode = "ApiKey",
+    IReadOnlyList<string>? SupportedGpuTypes = null,
+    IReadOnlyList<string>? SupportedTunnelModes = null);

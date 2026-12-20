@@ -93,14 +93,16 @@ public sealed class ProvisionController(
     }
 
     /// <summary>
-    /// Lists all tracked inference instances across all compute providers.
+    /// Lists tracked inference instances across all compute providers (excluding archived local records by default).
     /// </summary>
     [HttpGet("instances")]
     [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRead)]
     [ProducesResponseType<IReadOnlyList<ProvisionedInstanceResponse>>(StatusCodes.Status200OK)]
-    public async Task<ActionResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListInstances(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<ProvisionedInstanceResponse>>> ListInstances(
+        [FromQuery] bool includeArchived = false,
+        CancellationToken cancellationToken = default)
     {
-        var list = await provisioningService.ListInstancesAsync(cancellationToken);
+        var list = await provisioningService.ListInstancesAsync(includeArchived, cancellationToken);
         return Ok(list.Select(MapInstanceResponse).ToArray());
     }
 
@@ -266,6 +268,62 @@ public sealed class ProvisionController(
     {
         var result = await provisioningService.RefreshEndpointAsync(instanceId, cancellationToken);
         return result.IsSuccess ? Ok(MapInstanceResponse(result.Value!)) : ToErrorResult(result);
+    }
+
+    /// <summary>
+    /// Connects the AutoMAUI inference router to an active, ready instance and sets it as the single primary endpoint.
+    /// </summary>
+    [HttpPost("instances/{instanceId:guid}/connect")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRefresh)]
+    [ProducesResponseType<ProvisionedInstanceResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Connect(Guid instanceId, CancellationToken cancellationToken)
+    {
+        var result = await provisioningService.ConnectAsync(instanceId, cancellationToken);
+        return result.IsSuccess ? Ok(MapInstanceResponse(result.Value!)) : ToErrorResult(result);
+    }
+
+    /// <summary>
+    /// Locally disconnects an active instance without terminating the remote cloud host or destroying its configuration.
+    /// </summary>
+    [HttpPost("instances/{instanceId:guid}/disconnect")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRefresh)]
+    [ProducesResponseType<ProvisionedInstanceResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Disconnect(Guid instanceId, CancellationToken cancellationToken)
+    {
+        var result = await provisioningService.DisconnectAsync(instanceId, cancellationToken);
+        return result.IsSuccess ? Ok(MapInstanceResponse(result.Value!)) : ToErrorResult(result);
+    }
+
+    /// <summary>
+    /// Safely archives/removes a local historical instance record after verifying remote cleanup status.
+    /// </summary>
+    [HttpPost("instances/{instanceId:guid}/archive")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesTerminate)]
+    [ProducesResponseType<ArchiveInstanceResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Archive(
+        Guid instanceId,
+        [FromQuery] bool forceLocalRemoval = false,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await provisioningService.ArchiveAsync(instanceId, forceLocalRemoval, cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : ToErrorResult(result);
+    }
+
+    /// <summary>
+    /// Reconciles stale, orphaned, or failed instance records against provider state.
+    /// </summary>
+    [HttpPost("reconcile")]
+    [Authorize(Policy = AutoMauiPermissions.ProvisioningInstancesRefresh)]
+    [ProducesResponseType<ReconcileInstancesReport>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ReconcileInstancesReport>> Reconcile(CancellationToken cancellationToken)
+    {
+        var report = await provisioningService.ReconcileAsync(cancellationToken);
+        return Ok(report);
     }
 
     /// <summary>
@@ -522,6 +580,9 @@ public sealed class ProvisionController(
             op.DetectedAccelerator,
             op.OutputArtifactsSummary,
             op.CompletedAtUtc,
-            op.ProviderProfileId);
+            op.ProviderProfileId,
+            op.IsConnected,
+            op.IsArchived,
+            op.ArchivedAtUtc);
     }
 }

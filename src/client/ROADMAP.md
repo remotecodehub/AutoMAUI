@@ -229,3 +229,12 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 - [ ] Record commands, results, known limitations, and screenshots/reports where applicable.
 
 **MVP exit criteria:** A user can connect to the Server, retrieve the public built-in manifest, discover registered custom action manifests, understand package availability and compatibility, describe an automation, review and approve its Elsa-compatible proposal, save and execute a supported workflow, and inspect execution status/history. Inference warm-up is best-effort and does not block the app. Android and Windows validation evidence is recorded; Web host build/run is verified.
+
+## Authentication, Instance Lifecycle, and Root Administration UI
+
+- [x] **GPU Instances UI (`InferenceInstances.razor`):** Fixed literal `T4 (x@instance.RequestedGpuCount)` rendering to `T4 (x1)`, added primary connected endpoint highlight, capability-driven `Connect`, `Disconnect`, `Archive` (with confirmation), `Reconcile`, and `Show Archived` controls.
+- [x] **Provider Profiles UI (`ProviderProfiles.razor`):** Added `Verify with Provider` live check displaying granular `CredentialStatus` + `RecommendedAction`, and `Reauthenticate / Rotate` workflow with Google Colab ADC guidance.
+- [x] **Typed UI Controls:** Replaced free-text CSV scopes in `ApiKeys.razor` with multi-select checkbox `MudSelect`, and replaced free-text GPU Type in `SetupWizard.razor` with server-driven `MudSelect`.
+- [x] **Root-Only Server Administration (`/admin` & `NavMenu.razor`):** Hidden from non-Root sessions; provides Reset (with dry-run preview), Allowlisted Runtime Configuration (with secret masking & preview), Safe Supervisor Restart & Health, and Audit History tabs.
+
+**Validation:** `AutoMAUI.Client.Tests` 99 passed, 0 failed (including `AdminAndTypedControlsTests`); `AutoMAUI.Client.Web` and `AutoMAUI.Client` (`net11.0-windows10.0.19041.0`) built with 0 warnings and 0 errors.

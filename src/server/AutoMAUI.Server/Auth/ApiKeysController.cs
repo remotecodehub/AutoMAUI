@@ -17,6 +17,24 @@ namespace AutoMAUI.Server.Auth;
 public sealed class ApiKeysController(IApiKeyService apiKeyService) : ControllerBase
 {
     /// <summary>
+    /// Lists the authoritative set of selectable permission scopes that the caller is permitted to grant to new API keys.
+    /// </summary>
+    [HttpGet("permissions")]
+    [Authorize(Policy = AutoMauiPermissions.ConfigurationSecretsManage)]
+    public IActionResult ListSelectablePermissions()
+    {
+        IReadOnlyList<string> allowed = User.IsInRole(AutoMauiRoles.Root)
+            ? AutoMauiPermissions.All.OrderBy(static p => p, StringComparer.Ordinal).ToArray()
+            : User.FindAll(AutoMauiPermissions.ClaimType)
+                .Select(static c => c.Value)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(static p => p, StringComparer.Ordinal)
+                .ToArray();
+
+        return Ok(new { items = allowed, count = allowed.Count });
+    }
+
+    /// <summary>
     /// Lists non-secret API key metadata owned by the caller (or all keys for administrators with <c>apikeys.manage</c>).
     /// </summary>
     [HttpGet]

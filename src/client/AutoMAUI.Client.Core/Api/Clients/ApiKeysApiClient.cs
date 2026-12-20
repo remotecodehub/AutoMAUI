@@ -12,6 +12,11 @@ public sealed class ApiKeysApiClient(
     ServerApiOptions options) : IApiKeysApiClient
 {
     /// <inheritdoc />
+    public Task<ApiResult<SelectablePermissionsResponse>> ListSelectablePermissionsAsync(CancellationToken cancellationToken = default) =>
+        ServerApiHttpExecutor.SendAsync<SelectablePermissionsResponse>(
+            httpClient, options, HttpMethod.Get, "api/v1/api-keys/permissions", options.RequestTimeout, cancellationToken);
+
+    /// <inheritdoc />
     public Task<ApiResult<ApiKeyListResponse>> ListAsync(CancellationToken cancellationToken = default) =>
         ServerApiHttpExecutor.SendAsync<ApiKeyListResponse>(
             httpClient, options, HttpMethod.Get, "api/v1/api-keys", options.RequestTimeout, cancellationToken);

@@ -38,4 +38,7 @@ public sealed record ProvisionedInstanceResponse(
     string? DetectedAccelerator = null,
     string? OutputArtifactsSummary = null,
     DateTimeOffset? CompletedAtUtc = null,
-    Guid? ProviderProfileId = null);
+    Guid? ProviderProfileId = null,
+    bool IsConnected = false,
+    bool IsArchived = false,
+    DateTimeOffset? ArchivedAtUtc = null);

@@ -34,6 +34,11 @@ public sealed class InferenceProvisioningService(
     private static AggregateInferenceHealthReport? s_latestHealthReport;
 
     /// <summary>
+    /// Process-wide concurrency gate preventing conflicting simultaneous lifecycle mutations and duplicate provisioning races.
+    /// </summary>
+    private static readonly SemaphoreSlim LifecycleGate = new(1, 1);
+
+    /// <summary>
     /// Validates and initiates provisioning on the selected compute provider.
     /// </summary>
     public async Task<ApplicationResult<ProvisioningOperation>> ProvisionAsync(
@@ -195,11 +200,251 @@ public sealed class InferenceProvisioningService(
     }
 
     /// <summary>
-    /// Lists all tracked inference instances.
+    /// Lists non-archived tracked inference instances.
     /// </summary>
-    public Task<IReadOnlyList<ProvisioningOperation>> ListInstancesAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ProvisioningOperation>> ListInstancesAsync(CancellationToken cancellationToken = default)
     {
-        return repository.ListAllAsync(cancellationToken);
+        return await ListInstancesAsync(includeArchived: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lists tracked inference instances, optionally including archived historical records.
+    /// </summary>
+    public async Task<IReadOnlyList<ProvisioningOperation>> ListInstancesAsync(
+        bool includeArchived,
+        CancellationToken cancellationToken = default)
+    {
+        var all = await repository.ListAllAsync(cancellationToken);
+        return includeArchived
+            ? all
+            : all.Where(static op => !op.IsArchived).ToArray();
+    }
+
+    /// <summary>
+    /// Connects a ready instance as the authoritative active inference endpoint, disconnecting any previously connected instance.
+    /// </summary>
+    public async Task<ApplicationResult<ProvisioningOperation>> ConnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default)
+    {
+        await LifecycleGate.WaitAsync(cancellationToken);
+        try
+        {
+            var op = await repository.GetByIdAsync(instanceId, cancellationToken);
+            if (op is null || op.IsArchived)
+            {
+                return ApplicationResult<ProvisioningOperation>.NotFound($"Provisioned instance '{instanceId}' was not found.");
+            }
+
+            if (!op.SupportsLiveInferenceEndpoint)
+            {
+                return ApplicationResult<ProvisioningOperation>.ValidationFailed(
+                    $"Provider '{op.Provider}' does not support live inference endpoint connections.",
+                    [new WorkflowValidationError("PROVISION_CONNECT_UNSUPPORTED", "instanceId", $"Provider '{op.Provider}' is batch-only and cannot be connected as a live inference endpoint.")]);
+            }
+
+            var now = timeProvider.GetUtcNow();
+            try
+            {
+                op.MarkConnected(now);
+            }
+            catch (ProvisioningDomainException ex)
+            {
+                return ApplicationResult<ProvisioningOperation>.Conflict(ex.Message);
+            }
+
+            // Enforce single active connected inference endpoint across all instances.
+            var all = await repository.ListAllAsync(cancellationToken);
+            foreach (var other in all)
+            {
+                if (other.Id != op.Id && other.IsConnected)
+                {
+                    other.MarkDisconnected(now);
+                    await repository.UpdateAsync(other, cancellationToken);
+                }
+            }
+
+            await repository.UpdateAsync(op, cancellationToken);
+            return ApplicationResult<ProvisioningOperation>.Success(op);
+        }
+        finally
+        {
+            LifecycleGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Disconnects an active instance locally from inference routing without terminating the remote compute resource.
+    /// </summary>
+    public async Task<ApplicationResult<ProvisioningOperation>> DisconnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default)
+    {
+        await LifecycleGate.WaitAsync(cancellationToken);
+        try
+        {
+            var op = await repository.GetByIdAsync(instanceId, cancellationToken);
+            if (op is null || op.IsArchived)
+            {
+                return ApplicationResult<ProvisioningOperation>.NotFound($"Provisioned instance '{instanceId}' was not found.");
+            }
+
+            op.MarkDisconnected(timeProvider.GetUtcNow());
+            await repository.UpdateAsync(op, cancellationToken);
+            return ApplicationResult<ProvisioningOperation>.Success(op);
+        }
+        finally
+        {
+            LifecycleGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Safely archives a local historical instance record after verifying remote state where possible.
+    /// Failed or terminated records can always be archived; active records require remote verification or explicit force when unreachable.
+    /// </summary>
+    public async Task<ApplicationResult<ArchiveInstanceResult>> ArchiveAsync(
+        Guid instanceId,
+        bool forceWhenRemoteUnreachable = false,
+        CancellationToken cancellationToken = default)
+    {
+        await LifecycleGate.WaitAsync(cancellationToken);
+        try
+        {
+            var op = await repository.GetByIdAsync(instanceId, cancellationToken);
+            if (op is null)
+            {
+                return ApplicationResult<ArchiveInstanceResult>.NotFound($"Provisioned instance '{instanceId}' was not found.");
+            }
+
+            var now = timeProvider.GetUtcNow();
+            if (op.IsArchived)
+            {
+                return ApplicationResult<ArchiveInstanceResult>.Success(new ArchiveInstanceResult(
+                    op.Id,
+                    Archived: true,
+                    RemoteCleanupVerified: op.State is ProvisioningLifecycleState.Terminated or ProvisioningLifecycleState.Failed or ProvisioningLifecycleState.Completed,
+                    DiagnosticMessage: "Instance record was already archived.",
+                    ArchivedAtUtc: op.ArchivedAtUtc ?? now));
+            }
+
+            var remoteCleanupVerified = op.State is ProvisioningLifecycleState.Terminated or ProvisioningLifecycleState.Completed
+                || (op.State == ProvisioningLifecycleState.Failed && string.IsNullOrWhiteSpace(op.ProviderResourceId));
+
+            if (!remoteCleanupVerified)
+            {
+                var provider = providerRegistry.GetProvider(op.Provider);
+                if (provider is not null && !string.IsNullOrWhiteSpace(op.ProviderResourceId))
+                {
+                    try
+                    {
+                        var remoteStatus = await provider.GetStatusAsync(op, cancellationToken);
+                        if (!remoteStatus.IsReachable || remoteStatus.State is ProvisioningLifecycleState.Terminated or ProvisioningLifecycleState.Failed or ProvisioningLifecycleState.Completed)
+                        {
+                            remoteCleanupVerified = true;
+                        }
+                        else if (op.State != ProvisioningLifecycleState.Failed)
+                        {
+                            return ApplicationResult<ArchiveInstanceResult>.Conflict(
+                                $"Remote instance '{op.ProviderResourceId}' on '{op.Provider}' is still active ({remoteStatus.State}). Terminate it first before archiving.");
+                        }
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception)
+                    {
+                        if (!forceWhenRemoteUnreachable && op.State != ProvisioningLifecycleState.Failed)
+                        {
+                            return ApplicationResult<ArchiveInstanceResult>.Conflict(
+                                $"Remote provider '{op.Provider}' could not be reached to verify cleanup. Retry with forceWhenRemoteUnreachable=true to archive the local record anyway.");
+                        }
+                    }
+                }
+                else if (op.State != ProvisioningLifecycleState.Failed && !forceWhenRemoteUnreachable)
+                {
+                    return ApplicationResult<ArchiveInstanceResult>.Conflict(
+                        $"Instance '{op.Id}' is in state '{op.State}'. Terminate it or pass forceWhenRemoteUnreachable=true to archive.");
+                }
+            }
+
+            op.MarkArchived(now);
+            await repository.UpdateAsync(op, cancellationToken);
+
+            var diag = remoteCleanupVerified
+                ? $"Archived instance '{op.Id}' ({op.Provider}); no active remote resource detected."
+                : $"Archived local record '{op.Id}' ({op.Provider}), but remote cleanup could not be verified because the provider was unreachable or unverified.";
+
+            return ApplicationResult<ArchiveInstanceResult>.Success(new ArchiveInstanceResult(
+                op.Id,
+                Archived: true,
+                RemoteCleanupVerified: remoteCleanupVerified,
+                DiagnosticMessage: diag,
+                ArchivedAtUtc: now));
+        }
+        finally
+        {
+            LifecycleGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Reconciles stale, orphaned, and failed non-archived instance records against lifecycle timeouts and provider status.
+    /// </summary>
+    public async Task<ReconcileInstancesReport> ReconcileAsync(CancellationToken cancellationToken = default)
+    {
+        await LifecycleGate.WaitAsync(cancellationToken);
+        try
+        {
+            var now = timeProvider.GetUtcNow();
+            var instances = (await repository.ListAllAsync(cancellationToken))
+                .Where(static op => !op.IsArchived)
+                .ToArray();
+
+            var actions = new List<string>();
+            var reconciledToFailed = 0;
+            var disconnected = 0;
+
+            foreach (var op in instances)
+            {
+                var isTransientInProgress = op.State is ProvisioningLifecycleState.Requested
+                    or ProvisioningLifecycleState.Provisioning
+                    or ProvisioningLifecycleState.Starting
+                    or ProvisioningLifecycleState.DownloadingModel
+                    or ProvisioningLifecycleState.StartingInference
+                    or ProvisioningLifecycleState.EstablishingTunnel
+                    or ProvisioningLifecycleState.ExecutingNotebook;
+
+                if (isTransientInProgress && (now - op.UpdatedAtUtc) > TimeSpan.FromMinutes(30))
+                {
+                    op.MarkFailed("PROVISION_RECONCILED_STALE", "Orphaned provisioning operation exceeded 30 minutes without progress and was reconciled to Failed.", now);
+                    await repository.UpdateAsync(op, cancellationToken);
+                    reconciledToFailed++;
+                    actions.Add($"Marked stale {op.Provider} instance '{op.Id}' as Failed.");
+                    continue;
+                }
+
+                if (op.IsConnected && (op.State != ProvisioningLifecycleState.Ready || op.IsStaleEndpoint || string.IsNullOrWhiteSpace(op.InferenceEndpoint)))
+                {
+                    op.MarkDisconnected(now);
+                    await repository.UpdateAsync(op, cancellationToken);
+                    disconnected++;
+                    actions.Add($"Disconnected non-ready {op.Provider} instance '{op.Id}' from active routing.");
+                }
+            }
+
+            return new ReconcileInstancesReport(
+                EvaluatedCount: instances.Length,
+                ReconciledToFailedCount: reconciledToFailed,
+                DisconnectedCount: disconnected,
+                Actions: actions,
+                ReconciledAtUtc: now);
+        }
+        finally
+        {
+            LifecycleGate.Release();
+        }
     }
 
     /// <summary>
@@ -265,7 +510,7 @@ public sealed class InferenceProvisioningService(
     }
 
     /// <summary>
-    /// Retrieves the most recently ready active inference instance and its endpoint.
+    /// Retrieves the currently connected ready active inference instance (falling back to the most recently ready active instance).
     /// </summary>
     public async Task<ApplicationResult<ProvisioningOperation>> GetCurrentReadyEndpointAsync(
         CancellationToken cancellationToken = default)
@@ -273,11 +518,13 @@ public sealed class InferenceProvisioningService(
         var active = await repository.ListActiveAsync(cancellationToken);
         var ready = active
             .Where(static op =>
+                !op.IsArchived &&
                 op.SupportsLiveInferenceEndpoint &&
                 op.State == ProvisioningLifecycleState.Ready &&
                 !string.IsNullOrWhiteSpace(op.InferenceEndpoint) &&
                 !op.IsStaleEndpoint)
-            .OrderByDescending(static op => op.LastHealthCheckAtUtc ?? op.UpdatedAtUtc)
+            .OrderByDescending(static op => op.IsConnected)
+            .ThenByDescending(static op => op.LastHealthCheckAtUtc ?? op.UpdatedAtUtc)
             .FirstOrDefault();
 
         return ready is null
@@ -537,8 +784,17 @@ public sealed class InferenceProvisioningService(
                 Limitations:
                 [
                     "Ephemeral runtime subject to session timeouts and dynamic GPU quota.",
-                    "Requires Google ADC authentication and google-colab-cli."
-                ]),
+                    "Does not support stop/suspend or resume; only connect, disconnect, terminate, and re-provision.",
+                    "Requires Google OAuth ADC credentials stored in the encrypted Secret Store."
+                ],
+                SupportsConnect: true,
+                SupportsDisconnect: true,
+                SupportsStopSuspend: false,
+                SupportsResume: false,
+                SupportsArchive: true,
+                AuthMode: "GoogleOAuthAdc",
+                SupportedGpuTypes: ["T4", "L4", "A100", "V100"],
+                SupportedTunnelModes: [TunnelMode.CloudflareQuickTunnel, TunnelMode.CloudflareNamedTunnel]),
             new(
                 ComputeProviderKind.Kaggle,
                 "Kaggle Notebooks",
@@ -556,7 +812,15 @@ public sealed class InferenceProvisioningService(
                     "Ephemeral runtime memory and filesystem; outputs are persisted under /kaggle/working.",
                     "Interactive mode requires opening and running the notebook in the Kaggle UI.",
                     "Kaggle CLI 2.2.5 does not support programmatic cancellation of a running kernel."
-                ]),
+                ],
+                SupportsConnect: false,
+                SupportsDisconnect: false,
+                SupportsStopSuspend: false,
+                SupportsResume: false,
+                SupportsArchive: true,
+                AuthMode: "KaggleApiToken",
+                SupportedGpuTypes: ["NvidiaTeslaT4", "NvidiaL4", "None"],
+                SupportedTunnelModes: [TunnelMode.None]),
             new(
                 ComputeProviderKind.RunPod,
                 "RunPod",
@@ -571,7 +835,15 @@ public sealed class InferenceProvisioningService(
                 [
                     "Billable GPU compute; terminate pods explicitly when finished.",
                     "GPU availability varies by region and demand."
-                ]),
+                ],
+                SupportsConnect: true,
+                SupportsDisconnect: true,
+                SupportsStopSuspend: false,
+                SupportsResume: false,
+                SupportsArchive: true,
+                AuthMode: "BearerApiKey",
+                SupportedGpuTypes: ["NVIDIA GeForce RTX 4090", "NVIDIA RTX A5000", "NVIDIA A40", "NVIDIA L40S", "NVIDIA A100 80GB PCIe"],
+                SupportedTunnelModes: [TunnelMode.CloudflareQuickTunnel, TunnelMode.CloudflareNamedTunnel, TunnelMode.None]),
             new(
                 ComputeProviderKind.VastAi,
                 "Vast.ai",
@@ -586,7 +858,15 @@ public sealed class InferenceProvisioningService(
                 [
                     "Marketplace hosts vary in networking, reliability, and pricing.",
                     "Billable GPU compute; terminate instances explicitly when finished."
-                ]),
+                ],
+                SupportsConnect: true,
+                SupportsDisconnect: true,
+                SupportsStopSuspend: false,
+                SupportsResume: false,
+                SupportsArchive: true,
+                AuthMode: "ApiKey",
+                SupportedGpuTypes: ["RTX 4090", "RTX 3090", "A100", "L40S"],
+                SupportedTunnelModes: [TunnelMode.CloudflareQuickTunnel, TunnelMode.CloudflareNamedTunnel, TunnelMode.None]),
             new(
                 ComputeProviderKind.LambdaCloud,
                 "Lambda Cloud",
@@ -601,7 +881,15 @@ public sealed class InferenceProvisioningService(
                 [
                     "Provisions GPU VMs rather than native container pods; requires a registered SSH key.",
                     "Billable GPU compute; terminate VMs explicitly when finished."
-                ])
+                ],
+                SupportsConnect: true,
+                SupportsDisconnect: true,
+                SupportsStopSuspend: false,
+                SupportsResume: false,
+                SupportsArchive: true,
+                AuthMode: "BearerApiKey",
+                SupportedGpuTypes: ["gpu_1x_a10", "gpu_1x_a100", "gpu_1x_h100_pcie"],
+                SupportedTunnelModes: [TunnelMode.CloudflareQuickTunnel, TunnelMode.CloudflareNamedTunnel, TunnelMode.None])
         };
 
         return all.Where(p => registered.Contains(p.Provider)).ToArray();

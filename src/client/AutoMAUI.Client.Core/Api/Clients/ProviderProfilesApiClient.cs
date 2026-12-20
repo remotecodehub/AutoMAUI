@@ -50,9 +50,19 @@ public sealed class ProviderProfilesApiClient(
             httpClient, options, HttpMethod.Post, $"api/v1/provider-profiles/{id:D}/set-default", options.RequestTimeout, cancellationToken);
 
     /// <inheritdoc />
-    public Task<ApiResult<ProviderProfileValidationResult>> ValidateAsync(Guid id, CancellationToken cancellationToken = default) =>
+    public Task<ApiResult<ProviderProfileValidationResult>> ValidateAsync(
+        Guid id,
+        bool verifyWithProvider = false,
+        CancellationToken cancellationToken = default) =>
         ServerApiHttpExecutor.SendAsync<ProviderProfileValidationResult>(
-            httpClient, options, HttpMethod.Post, $"api/v1/provider-profiles/{id:D}/validate", options.RequestTimeout, cancellationToken);
+            httpClient,
+            options,
+            HttpMethod.Post,
+            verifyWithProvider
+                ? $"api/v1/provider-profiles/{id:D}/validate?verifyWithProvider=true"
+                : $"api/v1/provider-profiles/{id:D}/validate",
+            options.RequestTimeout,
+            cancellationToken);
 
     /// <inheritdoc />
     public Task<ApiResult<bool>> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>

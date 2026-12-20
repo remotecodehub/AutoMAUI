@@ -112,13 +112,16 @@ public sealed class ProviderProfilesController(IProviderProfileService profileSe
     }
 
     /// <summary>
-    /// Explicitly validates a provider profile's configuration and runtime secret reference availability.
+    /// Explicitly validates a provider profile's configuration, credential structure, and optionally live provider acceptance.
     /// </summary>
     [HttpPost("{id:guid}/validate")]
     [Authorize(Policy = AutoMauiPermissions.ProvidersAccountsValidate)]
-    public async Task<IActionResult> ValidateAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> ValidateAsync(
+        Guid id,
+        [FromQuery] bool verifyWithProvider = false,
+        CancellationToken cancellationToken = default)
     {
-        var result = await profileService.ValidateAsync(id, cancellationToken);
+        var result = await profileService.ValidateAsync(id, verifyWithProvider, cancellationToken);
         return MapResult(result, Ok);
     }
 

@@ -303,6 +303,7 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.ProvisionedInferenceInstanceEntity", b =>
         {
             b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("TEXT");
+            b.Property<DateTimeOffset?>("ArchivedAtUtc").HasColumnType("TEXT");
             b.Property<int>("ContextSize").HasColumnType("INTEGER");
             b.Property<DateTimeOffset?>("CompletedAtUtc").HasColumnType("TEXT");
             b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("TEXT");
@@ -310,6 +311,8 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.Property<string>("ExecutionMode").HasMaxLength(32).HasColumnType("TEXT");
             b.Property<int>("GpuLayers").HasColumnType("INTEGER");
             b.Property<string>("InferenceEndpoint").HasMaxLength(512).HasColumnType("TEXT");
+            b.Property<bool>("IsArchived").HasColumnType("INTEGER");
+            b.Property<bool>("IsConnected").HasColumnType("INTEGER");
             b.Property<bool>("IsStaleEndpoint").HasColumnType("INTEGER");
             b.Property<string>("LastErrorCode").HasMaxLength(64).HasColumnType("TEXT");
             b.Property<string>("LastErrorMessage").HasMaxLength(1024).HasColumnType("TEXT");
@@ -532,6 +535,18 @@ internal sealed class AutoMauiDbContextModelSnapshot : ModelSnapshot
             b.HasIndex("Provider").HasDatabaseName("IX_EncryptedSecrets_Provider");
             b.HasIndex("Reference").IsUnique().HasDatabaseName("IX_EncryptedSecrets_Reference");
             b.ToTable("EncryptedSecrets", (string?)null);
+        });
+
+        modelBuilder.Entity("AutoMAUI.Server.Infrastructure.Persistence.Entities.RuntimeConfigOverrideEntity", b =>
+        {
+            b.Property<string>("Key").HasMaxLength(128).HasColumnType("TEXT");
+            b.Property<string>("Category").IsRequired().HasMaxLength(64).HasColumnType("TEXT");
+            b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("TEXT");
+            b.Property<string>("UpdatedByUserId").IsRequired().HasMaxLength(450).HasColumnType("TEXT");
+            b.Property<string>("Value").HasMaxLength(2048).HasColumnType("TEXT");
+            b.HasKey("Key");
+            b.HasIndex("Category").HasDatabaseName("IX_RuntimeConfigurationOverrides_Category");
+            b.ToTable("RuntimeConfigurationOverrides", (string?)null);
         });
     }
 }

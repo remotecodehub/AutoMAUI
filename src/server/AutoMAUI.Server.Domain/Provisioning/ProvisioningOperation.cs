@@ -40,7 +40,10 @@ public sealed class ProvisioningOperation
         string? detectedAccelerator = null,
         string? outputArtifactsSummary = null,
         DateTimeOffset? completedAtUtc = null,
-        Guid? providerProfileId = null)
+        Guid? providerProfileId = null,
+        bool isConnected = false,
+        bool isArchived = false,
+        DateTimeOffset? archivedAtUtc = null)
     {
         Id = id;
         Provider = provider;
@@ -73,6 +76,9 @@ public sealed class ProvisioningOperation
         OutputArtifactsSummary = outputArtifactsSummary;
         CompletedAtUtc = completedAtUtc;
         ProviderProfileId = providerProfileId;
+        IsConnected = isConnected;
+        IsArchived = isArchived;
+        ArchivedAtUtc = archivedAtUtc;
     }
 
     /// <summary>
@@ -354,7 +360,10 @@ public sealed class ProvisioningOperation
         string? detectedAccelerator = null,
         string? outputArtifactsSummary = null,
         DateTimeOffset? completedAtUtc = null,
-        Guid? providerProfileId = null)
+        Guid? providerProfileId = null,
+        bool isConnected = false,
+        bool isArchived = false,
+        DateTimeOffset? archivedAtUtc = null)
     {
         return new ProvisioningOperation(
             id,
@@ -387,7 +396,10 @@ public sealed class ProvisioningOperation
             detectedAccelerator,
             outputArtifactsSummary,
             completedAtUtc,
-            providerProfileId);
+            providerProfileId,
+            isConnected,
+            isArchived,
+            archivedAtUtc);
     }
 
     /// <summary>
@@ -557,11 +569,27 @@ public sealed class ProvisioningOperation
     }
 
     /// <summary>
+    /// Gets a value indicating whether this instance is currently connected as the authoritative active inference endpoint.
+    /// </summary>
+    public bool IsConnected { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether this historical record has been archived/removed from the active instances view.
+    /// </summary>
+    public bool IsArchived { get; private set; }
+
+    /// <summary>
+    /// Gets the UTC timestamp when this record was archived, if applicable.
+    /// </summary>
+    public DateTimeOffset? ArchivedAtUtc { get; private set; }
+
+    /// <summary>
     /// Marks the provisioning operation as <see cref="ProvisioningLifecycleState.Failed"/> with safe diagnostic details.
     /// </summary>
     public void MarkFailed(string errorCode, string safeMessage, DateTimeOffset utcNow)
     {
         State = ProvisioningLifecycleState.Failed;
+        IsConnected = false;
         LastErrorCode = string.IsNullOrWhiteSpace(errorCode) ? "PROVISIONING_FAILED" : errorCode.Trim();
         LastErrorMessage = TruncateSafeMessage(safeMessage);
         UpdatedAtUtc = utcNow;
@@ -587,8 +615,44 @@ public sealed class ProvisioningOperation
     public void MarkTerminated(DateTimeOffset utcNow)
     {
         State = ProvisioningLifecycleState.Terminated;
+        IsConnected = false;
         TerminatedAtUtc = utcNow;
         IsStaleEndpoint = true;
+        UpdatedAtUtc = utcNow;
+    }
+
+    /// <summary>
+    /// Connects this instance as the authoritative active inference endpoint.
+    /// </summary>
+    public void MarkConnected(DateTimeOffset utcNow)
+    {
+        if (!SupportsLiveInferenceEndpoint || State != ProvisioningLifecycleState.Ready || string.IsNullOrWhiteSpace(InferenceEndpoint) || IsStaleEndpoint)
+        {
+            throw new ProvisioningDomainException(
+                $"Instance '{Id}' cannot be connected unless it is Ready with a valid, non-stale live inference endpoint.");
+        }
+
+        IsConnected = true;
+        UpdatedAtUtc = utcNow;
+    }
+
+    /// <summary>
+    /// Disconnects this instance locally from active inference routing without terminating the remote compute resource.
+    /// </summary>
+    public void MarkDisconnected(DateTimeOffset utcNow)
+    {
+        IsConnected = false;
+        UpdatedAtUtc = utcNow;
+    }
+
+    /// <summary>
+    /// Archives a local historical record while preserving audit history.
+    /// </summary>
+    public void MarkArchived(DateTimeOffset utcNow)
+    {
+        IsConnected = false;
+        IsArchived = true;
+        ArchivedAtUtc = utcNow;
         UpdatedAtUtc = utcNow;
     }
 

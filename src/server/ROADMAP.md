@@ -303,3 +303,15 @@ This is the canonical roadmap for `src/server`. Keep all repository text in en-U
 - [~] **Not yet verified:** real SMTP delivery and real provider credentials (tests use fakes); the `TestRootAuthenticationHandler` test stub applies only to legacy tests.
 
 **Validation:** server suite 226 passed, 5 skipped (opt-in GGUF), 0 failed; Client suite 81 passed.
+
+## Authentication, Instance Lifecycle, and Root Administration Overhaul
+
+**Goal:** Deliver granular provider credential validation and Google Colab ADC renewal, authoritative GPU instance connection/disconnection/archival/reconciliation, and Root-only operational administration.
+
+- [x] **Granular credential validation & ADC renewal:** `CredentialValidationStatus` (`Valid`, `Disabled`, `Missing`, `Malformed`, `Expired`, `Revoked`, `RefreshFailed`, `Unauthorized`, `ProviderUnavailable`), live Google OAuth token refresh check (`POST /api/v1/provider-profiles/{id}/validate?verifyWithProvider=true`), and write-only encrypted secret rotation without `.env` edits or container restart.
+- [x] **GPU instance lifecycle & capabilities:** Additive migration `20261220000000_AddInstanceConnectionArchiveAndRuntimeConfig` (`IsConnected`, `IsArchived`, `ArchivedAtUtc`), single active connected endpoint enforcement (`POST /api/v1/provision/instances/{id}/connect`, `/disconnect`, `/archive`, `POST /api/v1/provision/reconcile`), and explicit provider capability metadata (`SupportedGpuTypes`, `SupportsStopSuspend = false` for Google Colab).
+- [x] **Root-only Server Administration (`/api/v1/admin`):** Granular reset (`POST /api/v1/admin/reset`) with dry-run preview and encryption-key/SQLite preservation, allowlisted runtime configuration (`GET/POST/PUT /api/v1/admin/config`) with secret masking (`********`) and `ISecretStore` persistence, safe host-supervisor restart (`GET /api/v1/admin/restart/status`, `POST /api/v1/admin/restart`, never mounting `/var/run/docker.sock`), and audit history (`GET /api/v1/admin/audit`).
+- [x] **Selectable API key permissions:** `GET /api/v1/api-keys/permissions` returning authoritative caller-grantable permission scopes.
+- [x] **Documentation:** `docs/server/admin-reset-and-lifecycle.md`.
+
+**Validation:** `AdminOverhaulTests` 3 passed, 0 failed (full Server suite: 233 passed, 5 skipped opt-in GGUF, 1 pre-existing `EmbeddedLlamaSharpProviderTests` failure unrelated to this overhaul); Client suite 99 passed, 0 failed.

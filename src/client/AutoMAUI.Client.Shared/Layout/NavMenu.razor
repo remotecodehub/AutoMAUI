@@ -1,5 +1,7 @@
-﻿@inject INavigationCatalog NavigationCatalog
+﻿@implements IDisposable
+@inject INavigationCatalog NavigationCatalog
 @inject ClientAppOptions AppOptions
+@inject IAuthSessionService AuthSession
 
 <MudStack Justify="Justify.SpaceBetween" Style="height: 100%;" Class="pa-3">
     <div>
@@ -17,6 +19,18 @@
                     @item.Title
                 </MudNavLink>
             }
+
+            @if (IsRootUser)
+            {
+                <MudDivider Class="my-2" />
+                <MudNavLink Href="/admin"
+                            Match="NavLinkMatch.Prefix"
+                            Icon="@Icons.Material.Filled.AdminPanelSettings"
+                            aria-label="Root-only Server Administration"
+                            data-testid="nav-admin-link">
+                    Server Admin
+                </MudNavLink>
+            }
         </MudNavMenu>
     </div>
 
@@ -30,3 +44,25 @@
         </MudText>
     </div>
 </MudStack>
+
+@code {
+    /// <summary>Gets whether the currently authenticated user holds the Root role.</summary>
+    private bool IsRootUser =>
+        AuthSession.IsAuthenticated &&
+        AuthSession.Roles.Any(static r => string.Equals(r, "Root", StringComparison.OrdinalIgnoreCase));
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        AuthSession.SessionChanged += OnSessionChanged;
+    }
+
+    /// <summary>Re-renders navigation when authentication state changes.</summary>
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        AuthSession.SessionChanged -= OnSessionChanged;
+    }
+}

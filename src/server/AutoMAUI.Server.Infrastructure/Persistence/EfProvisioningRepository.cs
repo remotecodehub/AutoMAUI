@@ -49,7 +49,7 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
 
         var entities = await dbContext.ProvisionedInferenceInstances
             .AsNoTracking()
-            .Where(e => e.State != failed && e.State != terminated && e.State != completed)
+            .Where(e => !e.IsArchived && e.State != failed && e.State != terminated && e.State != completed)
             .ToListAsync(cancellationToken);
 
         return entities
@@ -74,7 +74,8 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
         var entity = await dbContext.ProvisionedInferenceInstances
             .AsNoTracking()
             .FirstOrDefaultAsync(
-                e => e.Provider == providerInt &&
+                e => !e.IsArchived &&
+                     e.Provider == providerInt &&
                      e.ModelFilename == modelFilename &&
                      e.State != failed &&
                      e.State != terminated &&
@@ -129,6 +130,9 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             entity.DetectedAccelerator = operation.DetectedAccelerator;
             entity.OutputArtifactsSummary = operation.OutputArtifactsSummary;
             entity.CompletedAtUtc = operation.CompletedAtUtc;
+            entity.IsConnected = operation.IsConnected;
+            entity.IsArchived = operation.IsArchived;
+            entity.ArchivedAtUtc = operation.ArchivedAtUtc;
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -171,7 +175,10 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             e.DetectedAccelerator,
             e.OutputArtifactsSummary,
             e.CompletedAtUtc,
-            e.ProviderProfileId);
+            e.ProviderProfileId,
+            e.IsConnected,
+            e.IsArchived,
+            e.ArchivedAtUtc);
     }
 
     /// <summary>
@@ -211,7 +218,10 @@ internal sealed class EfProvisioningRepository(AutoMauiDbContext dbContext) : IP
             DetectedAccelerator = op.DetectedAccelerator,
             OutputArtifactsSummary = op.OutputArtifactsSummary,
             CompletedAtUtc = op.CompletedAtUtc,
-            ProviderProfileId = op.ProviderProfileId
+            ProviderProfileId = op.ProviderProfileId,
+            IsConnected = op.IsConnected,
+            IsArchived = op.IsArchived,
+            ArchivedAtUtc = op.ArchivedAtUtc
         };
     }
 }

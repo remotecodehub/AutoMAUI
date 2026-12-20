@@ -501,7 +501,7 @@ public sealed partial class CliConsoleAgent
                     return 1;
                 }
 
-                var valRes = await profilesClient.ValidateAsync(validateId, cancellationToken);
+                var valRes = await profilesClient.ValidateAsync(validateId, verifyWithProvider: false, cancellationToken);
                 if (!valRes.IsSuccess || valRes.Value is null)
                 {
                     await output.WriteLineAsync($"Error: {valRes.Error?.UserMessage}");
@@ -707,7 +707,7 @@ public sealed partial class CliConsoleAgent
         switch (tokens[1].ToLowerInvariant())
         {
             case "list":
-                var listRes = await provisioningClient.ListInstancesAsync(cancellationToken);
+                var listRes = await provisioningClient.ListInstancesAsync(includeArchived: false, cancellationToken);
                 if (!listRes.IsSuccess || listRes.Value is null)
                 {
                     await output.WriteLineAsync($"Error: {listRes.Error?.UserMessage}");

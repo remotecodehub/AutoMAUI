@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using AutoMAUI.Server.Application.Common;
 using AutoMAUI.Server.Application.Provisioning;
@@ -11,18 +13,20 @@ using AutoMAUI.Server.Domain.Workflows;
 namespace AutoMAUI.Server.Infrastructure.Provisioning;
 
 /// <summary>
-/// Manages multi-account external compute provider profiles with explicit selection, secret-reference validation, and audit logging.
+/// Manages multi-account external compute provider profiles with explicit selection, granular credential validation, and audit logging.
 /// Never performs automatic fallback, account rotation, or quota aggregation.
 /// </summary>
 /// <param name="repository">Provider profile persistence port.</param>
-/// <param name="secretResolver">External secret reference resolver.</param>
+/// <param name="secretResolver">External/encrypted secret reference resolver.</param>
 /// <param name="auditRepository">Security audit repository.</param>
 /// <param name="timeProvider">UTC time provider.</param>
+/// <param name="httpClientFactory">Optional HTTP client factory for live provider credential verification (e.g., Google OAuth ADC refresh check).</param>
 internal sealed class ProviderProfileService(
     IProviderProfileRepository repository,
     ISecretReferenceResolver secretResolver,
     ISecurityAuditRepository auditRepository,
-    TimeProvider timeProvider) : IProviderProfileService
+    TimeProvider timeProvider,
+    IHttpClientFactory? httpClientFactory = null) : IProviderProfileService
 {
     /// <summary>
     /// Creates a new multi-account provider profile.
@@ -204,18 +208,18 @@ internal sealed class ProviderProfileService(
     }
 
     /// <summary>
-    /// Validates a profile's configuration and runtime secret reference availability without exposing secret values.
+    /// Validates a profile's configuration, credential payload structure, and optional live provider authorization
+    /// without exposing secret values.
     /// </summary>
     public async Task<ApplicationResult<ProviderProfileValidationResult>> ValidateAsync(
         Guid id,
+        bool verifyWithProvider = false,
         CancellationToken cancellationToken = default)
     {
         var profile = await repository.GetByIdAsync(id, cancellationToken);
         if (profile is null)
         {
-            return ApplicationResult<ProviderAccountProfile>.NotFound($"Provider profile '{id}' was not found.") is var _
-                ? ApplicationResult<ProviderProfileValidationResult>.NotFound($"Provider profile '{id}' was not found.")
-                : throw new InvalidOperationException();
+            return ApplicationResult<ProviderProfileValidationResult>.NotFound($"Provider profile '{id}' was not found.");
         }
 
         var now = timeProvider.GetUtcNow();
@@ -228,7 +232,10 @@ internal sealed class ProviderProfileService(
                 IsValid: false,
                 SecretReferencePresent: false,
                 DiagnosticMessage: "Profile is disabled.",
-                ValidatedAtUtc: now));
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.Disabled,
+                VerifiedWithProvider: false,
+                RecommendedAction: "Enable the profile before validating or provisioning."));
         }
 
         if (string.IsNullOrWhiteSpace(profile.SecretReference))
@@ -239,23 +246,199 @@ internal sealed class ProviderProfileService(
                 profile.DisplayName,
                 IsValid: false,
                 SecretReferencePresent: false,
-                DiagnosticMessage: "No external secret reference is configured for this profile.",
-                ValidatedAtUtc: now));
+                DiagnosticMessage: "No secret reference is configured for this profile.",
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.Missing,
+                VerifiedWithProvider: false,
+                RecommendedAction: "Store a credential in the encrypted Secret Store and bind its secret:... reference to this profile."));
         }
 
-        var present = await secretResolver.IsPresentAsync(profile.SecretReference, cancellationToken);
-        var message = present
-            ? $"Profile '{profile.DisplayName}' ({profile.Provider}) is enabled and its secret reference resolved successfully."
-            : $"Secret reference '{profile.SecretReference}' could not be resolved in the encrypted Secret Store or runtime environment.";
+        var resolvedSecret = await secretResolver.ResolveAsync(profile.SecretReference, cancellationToken);
+        if (string.IsNullOrWhiteSpace(resolvedSecret))
+        {
+            return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                profile.Id,
+                profile.Provider,
+                profile.DisplayName,
+                IsValid: false,
+                SecretReferencePresent: false,
+                DiagnosticMessage: $"Secret reference '{profile.SecretReference}' could not be resolved in the encrypted Secret Store or runtime environment.",
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.Missing,
+                VerifiedWithProvider: false,
+                RecommendedAction: "Use 'Reauthenticate / Rotate Credential' to store a fresh credential in the encrypted Secret Store."));
+        }
+
+        if (profile.Provider == ComputeProviderKind.GoogleColab)
+        {
+            return await ValidateColabCredentialAsync(profile, resolvedSecret, verifyWithProvider, now, cancellationToken);
+        }
 
         return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
             profile.Id,
             profile.Provider,
             profile.DisplayName,
-            IsValid: present,
-            SecretReferencePresent: present,
-            DiagnosticMessage: message,
-            ValidatedAtUtc: now));
+            IsValid: true,
+            SecretReferencePresent: true,
+            DiagnosticMessage: $"Profile '{profile.DisplayName}' ({profile.Provider}) is enabled and its secret reference resolved successfully.",
+            ValidatedAtUtc: now,
+            CredentialStatus: CredentialValidationStatus.Valid,
+            VerifiedWithProvider: false));
+    }
+
+    /// <summary>
+    /// Validates Google Colab ADC Base64/JSON structure and optionally tests OAuth refresh-token validity against Google's token endpoint
+    /// without logging or returning any tokens.
+    /// </summary>
+    private async Task<ApplicationResult<ProviderProfileValidationResult>> ValidateColabCredentialAsync(
+        ProviderAccountProfile profile,
+        string resolvedSecret,
+        bool verifyWithProvider,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        byte[] decoded;
+        try
+        {
+            decoded = Convert.FromBase64String(resolvedSecret.Trim());
+        }
+        catch (FormatException)
+        {
+            return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                profile.Id,
+                profile.Provider,
+                profile.DisplayName,
+                IsValid: false,
+                SecretReferencePresent: true,
+                DiagnosticMessage: "Stored Colab ADC credential is not valid Base64.",
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.Malformed,
+                VerifiedWithProvider: false,
+                RecommendedAction: "Reauthenticate Google Colab ADC and submit the Base64-encoded application_default_credentials.json."));
+        }
+
+        string? clientId;
+        string? clientSecret;
+        string? refreshToken;
+        try
+        {
+            using var doc = JsonDocument.Parse(decoded);
+            var root = doc.RootElement;
+            clientId = root.TryGetProperty("client_id", out var cid) && cid.ValueKind == JsonValueKind.String ? cid.GetString() : null;
+            clientSecret = root.TryGetProperty("client_secret", out var cs) && cs.ValueKind == JsonValueKind.String ? cs.GetString() : null;
+            refreshToken = root.TryGetProperty("refresh_token", out var rt) && rt.ValueKind == JsonValueKind.String ? rt.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                profile.Id,
+                profile.Provider,
+                profile.DisplayName,
+                IsValid: false,
+                SecretReferencePresent: true,
+                DiagnosticMessage: "Stored Colab ADC credential is not valid JSON.",
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.Malformed,
+                VerifiedWithProvider: false,
+                RecommendedAction: "Reauthenticate Google Colab ADC and upload a valid Base64-encoded ADC JSON file."));
+        }
+
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(refreshToken))
+        {
+            return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                profile.Id,
+                profile.Provider,
+                profile.DisplayName,
+                IsValid: false,
+                SecretReferencePresent: true,
+                DiagnosticMessage: "Colab ADC JSON is missing required 'client_id' or 'refresh_token' fields.",
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.Malformed,
+                VerifiedWithProvider: false,
+                RecommendedAction: "Run interactive Google ADC login and rotate the credential in Provider Profiles."));
+        }
+
+        if (!verifyWithProvider || httpClientFactory is null || string.IsNullOrWhiteSpace(clientSecret))
+        {
+            return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                profile.Id,
+                profile.Provider,
+                profile.DisplayName,
+                IsValid: true,
+                SecretReferencePresent: true,
+                DiagnosticMessage: $"Profile '{profile.DisplayName}' (GoogleColab) is enabled and its ADC JSON structure is valid. Use 'Verify with Provider' to test live OAuth refresh validity.",
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.Valid,
+                VerifiedWithProvider: false));
+        }
+
+        try
+        {
+            var client = httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(10);
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["client_id"] = clientId,
+                ["client_secret"] = clientSecret,
+                ["refresh_token"] = refreshToken,
+                ["grant_type"] = "refresh_token"
+            });
+
+            using var response = await client.PostAsync("https://oauth2.googleapis.com/token", content, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                    profile.Id,
+                    profile.Provider,
+                    profile.DisplayName,
+                    IsValid: true,
+                    SecretReferencePresent: true,
+                    DiagnosticMessage: "Google OAuth ADC refresh token verified live with Google's OAuth token endpoint.",
+                    ValidatedAtUtc: now,
+                    CredentialStatus: CredentialValidationStatus.Valid,
+                    VerifiedWithProvider: true));
+            }
+
+            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            var lower = errorBody.ToLowerInvariant();
+            var (status, message) = lower switch
+            {
+                _ when lower.Contains("invalid_grant") && lower.Contains("expired") => (CredentialValidationStatus.Expired, "Google OAuth ADC refresh token has expired."),
+                _ when lower.Contains("invalid_grant") => (CredentialValidationStatus.Revoked, "Google OAuth ADC refresh token was revoked or expired (invalid_grant)."),
+                _ when lower.Contains("unauthorized_client") || response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => (CredentialValidationStatus.Unauthorized, "Google OAuth client rejected the ADC credentials."),
+                _ => (CredentialValidationStatus.RefreshFailed, $"Google OAuth token refresh failed with HTTP {(int)response.StatusCode}.")
+            };
+
+            return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                profile.Id,
+                profile.Provider,
+                profile.DisplayName,
+                IsValid: false,
+                SecretReferencePresent: true,
+                DiagnosticMessage: message,
+                ValidatedAtUtc: now,
+                CredentialStatus: status,
+                VerifiedWithProvider: true,
+                RecommendedAction: "Reauthenticate Google Colab ADC interactively and rotate the credential in Provider Profiles (no .env edit or server restart needed)."));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return ApplicationResult<ProviderProfileValidationResult>.Success(new ProviderProfileValidationResult(
+                profile.Id,
+                profile.Provider,
+                profile.DisplayName,
+                IsValid: false,
+                SecretReferencePresent: true,
+                DiagnosticMessage: "Unable to reach Google OAuth token endpoint to verify ADC credentials.",
+                ValidatedAtUtc: now,
+                CredentialStatus: CredentialValidationStatus.ProviderUnavailable,
+                VerifiedWithProvider: true,
+                RecommendedAction: "Verify outbound HTTPS connectivity and retry provider verification."));
+        }
     }
 
     /// <summary>

@@ -18,9 +18,43 @@ public interface IInferenceProvisioningService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Lists all tracked inference instances across all providers.
+    /// Lists tracked inference instances across all providers (excluding archived records by default).
     /// </summary>
     Task<IReadOnlyList<ProvisioningOperation>> ListInstancesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lists tracked inference instances, optionally including archived historical records.
+    /// </summary>
+    Task<IReadOnlyList<ProvisioningOperation>> ListInstancesAsync(bool includeArchived, CancellationToken cancellationToken = default) =>
+        ListInstancesAsync(cancellationToken);
+
+    /// <summary>
+    /// Connects a ready instance as the authoritative active inference endpoint, disconnecting any other active endpoint.
+    /// </summary>
+    Task<ApplicationResult<ProvisioningOperation>> ConnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Disconnects an active instance locally from inference routing without terminating the remote compute resource.
+    /// </summary>
+    Task<ApplicationResult<ProvisioningOperation>> DisconnectAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Safely archives a failed, terminated, completed, or stale local instance record while preserving audit history.
+    /// Clearly indicates when remote cleanup could not be verified.
+    /// </summary>
+    Task<ApplicationResult<ArchiveInstanceResult>> ArchiveAsync(
+        Guid instanceId,
+        bool forceWhenRemoteUnreachable = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reconciles stale, orphaned, and failed instance records against provider status and lifecycle timeouts.
+    /// </summary>
+    Task<ReconcileInstancesReport> ReconcileAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lists currently active (non-failed, non-terminated) inference instances.
