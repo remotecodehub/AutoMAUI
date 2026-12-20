@@ -108,7 +108,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libssl3 \
     libvulkan1 \
     mesa-vulkan-drivers \
-    && rm -rf /var/lib/apt/lists/*
+    python3 \
+    python3-venv \
+    && python3 -m venv /opt/colab-cli \
+    && /opt/colab-cli/bin/pip install --no-cache-dir google-colab-cli \
+    && ln -sf /opt/colab-cli/bin/colab /usr/local/bin/colab \
+    && rm -rf /var/lib/apt/lists/* /root/.cache/pip
 
 # Enable both CUDA compute and NVIDIA Vulkan ICD exposure under NVIDIA Container Toolkit
 ENV NVIDIA_VISIBLE_DEVICES=all \
@@ -125,10 +130,18 @@ COPY --from=binary-fetch /out/llama/cuda /app/llama/cuda
 COPY --from=binary-fetch /out/llama/vulkan /app/llama/vulkan
 COPY --from=binary-fetch /out/cloudflared /usr/local/bin/cloudflared
 COPY docker/entrypoint.sh /app/scripts/entrypoint.sh
+COPY docs/server/colab/automaui_gguf_inference.ipynb /app/docs/server/colab/automaui_gguf_inference.ipynb
+COPY docs/server/kaggle/automaui_gguf_inference.ipynb /app/docs/server/kaggle/automaui_gguf_inference.ipynb
 
 RUN sed -i 's/\r$//' /app/scripts/entrypoint.sh \
     && chmod 0755 /app/scripts/entrypoint.sh \
-    && mkdir -p /models /data /data/keys
+    && mkdir -p /models /data /data/keys \
+    && test -f /app/docs/server/colab/automaui_gguf_inference.ipynb \
+    && jq -e '.cells | map(select(.cell_type == "code") | .id) as $ids | ["automaui-colab-config","automaui-colab-install","automaui-colab-model","automaui-colab-start-server","automaui-colab-tunnel","automaui-colab-verify"] | all(. as $req | $ids | index($req) != null)' /app/docs/server/colab/automaui_gguf_inference.ipynb >/dev/null \
+    && test -f /app/docs/server/kaggle/automaui_gguf_inference.ipynb \
+    && jq -e '.cells | length > 0' /app/docs/server/kaggle/automaui_gguf_inference.ipynb >/dev/null \
+    && command -v colab >/dev/null \
+    && colab --help >/dev/null
 
 # Portable runtime defaults (non-secret; override via runtime env vars / provider secret injection)
 # Flat-to-hierarchical (.NET __) resolution for runtime overrides and secrets is performed in /app/scripts/entrypoint.sh.
@@ -200,7 +213,7 @@ ENV AUTOMAI_CONTAINER_ROLE=api \
     Provisioning__DefaultGpuLayers=-1 \
     Provisioning__ProviderApiTimeoutSeconds=30 \
     Provisioning__HealthCheckTimeoutSeconds=15 \
-    Provisioning__Colab__NotebookPath=docs/server/colab/automaui_gguf_inference.ipynb \
+    Provisioning__Colab__NotebookPath=/app/docs/server/colab/automaui_gguf_inference.ipynb \
     Provisioning__Colab__DefaultSessionName=automaui-inference \
     Provisioning__Colab__DefaultGpuType=T4 \
     Provisioning__Colab__CliExecutable=colab \
@@ -216,7 +229,7 @@ ENV AUTOMAI_CONTAINER_ROLE=api \
     Provisioning__LambdaCloud__DefaultInstanceTypeName=gpu_1x_a10 \
     Provisioning__LambdaCloud__DefaultRegionName=us-east-1 \
     Provisioning__Kaggle__CliExecutable=kaggle \
-    Provisioning__Kaggle__NotebookPath=docs/server/kaggle/automaui_gguf_inference.ipynb \
+    Provisioning__Kaggle__NotebookPath=/app/docs/server/kaggle/automaui_gguf_inference.ipynb \
     Provisioning__Kaggle__DefaultAccelerator=NvidiaTeslaT4 \
     Provisioning__Kaggle__DefaultExecutionMode=Programmatic \
     Provisioning__Kaggle__ExecutionTimeoutSeconds=600 \

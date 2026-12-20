@@ -120,6 +120,10 @@ public sealed class ProvisioningDomainAndRuntimeTests
         Assert.Contains("AUTOMAI_SCALAR_ENABLED=false", dockerfile, StringComparison.Ordinal);
         Assert.Contains("HEALTHCHECK", dockerfile, StringComparison.Ordinal);
         Assert.Contains("/health/ready", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("COPY docs/server/colab/automaui_gguf_inference.ipynb /app/docs/server/colab/automaui_gguf_inference.ipynb", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("COPY docs/server/kaggle/automaui_gguf_inference.ipynb /app/docs/server/kaggle/automaui_gguf_inference.ipynb", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("google-colab-cli", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("Provisioning__Colab__NotebookPath=/app/docs/server/colab/automaui_gguf_inference.ipynb", dockerfile, StringComparison.Ordinal);
         Assert.DoesNotContain("download-model.sh", dockerfile, StringComparison.Ordinal);
         Assert.DoesNotContain("healthcheck.sh", dockerfile, StringComparison.Ordinal);
         Assert.DoesNotContain("HF_TOKEN=", dockerfile, StringComparison.Ordinal);
@@ -143,6 +147,17 @@ public sealed class ProvisioningDomainAndRuntimeTests
 
         Assert.False(File.Exists(Path.Combine(root, "docker", "download-model.sh")));
         Assert.False(File.Exists(Path.Combine(root, "docker", "healthcheck.sh")));
+
+        // Verify deterministic Colab notebook path resolution & JSON/cell-ID validation.
+        var resolvedColabPath = ColabNotebookComputeProvider.ResolveNotebookPath("docs/server/colab/automaui_gguf_inference.ipynb");
+        Assert.True(Path.IsPathRooted(resolvedColabPath));
+        Assert.True(File.Exists(resolvedColabPath));
+        Assert.True(ColabNotebookComputeProvider.TryValidateNotebook(resolvedColabPath, out var notebookError), notebookError);
+
+        var missingResolved = ColabNotebookComputeProvider.ResolveNotebookPath("docs/server/colab/nonexistent_notebook.ipynb");
+        Assert.True(Path.IsPathRooted(missingResolved));
+        Assert.False(ColabNotebookComputeProvider.TryValidateNotebook(missingResolved, out var missingError));
+        Assert.Contains(missingResolved, missingError, StringComparison.Ordinal);
 
         // Preserve existing scripts/start.sh flags and credential safety.
         var startSh = File.ReadAllText(Path.Combine(root, "scripts", "start.sh"));

@@ -7,6 +7,8 @@ on:
     paths:
       - "docker/**"
       - ".dockerignore"
+      - "docs/server/colab/automaui_gguf_inference.ipynb"
+      - "docs/server/kaggle/automaui_gguf_inference.ipynb"
       - "src/server/**"
       - "global.json"
       - "manifest/automaui.manifest.json"
@@ -17,6 +19,8 @@ on:
     paths:
       - "docker/**"
       - ".dockerignore"
+      - "docs/server/colab/automaui_gguf_inference.ipynb"
+      - "docs/server/kaggle/automaui_gguf_inference.ipynb"
       - "src/server/**"
       - "global.json"
       - "manifest/automaui.manifest.json"
@@ -163,11 +167,17 @@ jobs:
             test -x /app/llama/vulkan/llama-server
             test -f /app/llama/vulkan/libggml-vulkan.so
             test -x /usr/local/bin/cloudflared
+            test -x /usr/local/bin/colab
             test -f /app/server/AutoMAUI.Server.dll
+            test -f /app/docs/server/colab/automaui_gguf_inference.ipynb
+            test -f /app/docs/server/kaggle/automaui_gguf_inference.ipynb
 
             bash -n /app/scripts/entrypoint.sh
             dotnet --info >/dev/null
             cloudflared --version
+            colab --help >/dev/null
+
+            jq -e '\''.cells | map(select(.cell_type == "code") | .id) as $ids | ["automaui-colab-config","automaui-colab-install","automaui-colab-model","automaui-colab-start-server","automaui-colab-tunnel","automaui-colab-verify"] | all(. as $req | $ids | index($req) != null)'\'' /app/docs/server/colab/automaui_gguf_inference.ipynb >/dev/null
 
             echo "=== Checking CUDA binary and plugin shared-library dependencies (ldd) ==="
             if LD_LIBRARY_PATH="/app/llama/cuda:${LD_LIBRARY_PATH:-}" ldd /app/llama/cuda/llama-server /app/llama/cuda/libggml-cuda.so | grep "not found" | grep -v "libcuda\.so" ; then

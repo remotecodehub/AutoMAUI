@@ -573,28 +573,41 @@ internal sealed class ColabNotebookComputeProvider(
     }
 
     /// <summary>
-    /// Resolves a relative notebook path against the current directory or repository root.
+    /// Resolves a configured notebook path deterministically against <see cref="AppContext.BaseDirectory"/> and its ancestors
+    /// without depending on the process current working directory.
+    /// When not found, returns the expected resolved path for actionable diagnostics.
     /// </summary>
-    private static string ResolveNotebookPath(string configuredPath)
+    internal static string ResolveNotebookPath(string configuredPath)
     {
-        if (Path.IsPathRooted(configuredPath) || File.Exists(configuredPath))
+        if (string.IsNullOrWhiteSpace(configuredPath))
         {
-            return configuredPath;
+            return string.Empty;
+        }
+
+        var trimmed = configuredPath.Trim();
+        if (Path.IsPathRooted(trimmed))
+        {
+            return Path.GetFullPath(trimmed);
         }
 
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            var candidate = Path.Combine(dir.FullName, configuredPath);
+            var candidate = Path.Combine(dir.FullName, trimmed);
             if (File.Exists(candidate))
             {
-                return candidate;
+                return Path.GetFullPath(candidate);
             }
 
             dir = dir.Parent;
         }
 
-        return configuredPath;
+        if (File.Exists(trimmed))
+        {
+            return Path.GetFullPath(trimmed);
+        }
+
+        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, trimmed));
     }
 
     /// <summary>
