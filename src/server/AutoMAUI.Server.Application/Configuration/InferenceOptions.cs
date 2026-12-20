@@ -60,20 +60,20 @@ public sealed class InferenceOptions
     /// <summary>
     /// Gets or sets the maximum duration, in seconds, for a structured generation request.
     /// </summary>
-    [Range(1, 300)]
+    [Range(1, 600)]
     public int RequestTimeoutSeconds { get; set; } = 600;
 
     /// <summary>
     /// Gets or sets the maximum duration, in seconds, to establish a TCP/TLS connection to a remote inference endpoint.
     /// </summary>
-    [Range(1, 120)]
-    public int ConnectionTimeoutSeconds { get; set; } = 120;
+    [Range(1, 600)]
+    public int ConnectionTimeoutSeconds { get; set; } = 600;
 
     /// <summary>
     /// Gets or sets the maximum duration, in seconds, for a remote endpoint health/readiness probe.
     /// </summary>
-    [Range(1, 120)]
-    public int HealthCheckTimeoutSeconds { get; set; } = 120;
+    [Range(1, 600)]
+    public int HealthCheckTimeoutSeconds { get; set; } = 600;
 
     /// <summary>
     /// Gets or sets the maximum duration, in seconds, for provider initialization and warm-up.
