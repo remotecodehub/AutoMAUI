@@ -13,27 +13,27 @@ public sealed class ServerApiOptions
     /// <summary>
     /// The default per-request timeout in seconds for standard API calls.
     /// </summary>
-    public const int DefaultRequestTimeoutSeconds = 15;
+    public const int DefaultRequestTimeoutSeconds = 600;
 
     /// <summary>
     /// The default timeout in seconds for connectivity health probes.
     /// </summary>
-    public const int DefaultHealthCheckTimeoutSeconds = 5;
+    public const int DefaultHealthCheckTimeoutSeconds = 600;
 
     /// <summary>
     /// The minimum allowed timeout in seconds.
     /// </summary>
-    public const int MinTimeoutSeconds = 1;
+    public const int MinTimeoutSeconds = 10;
 
     /// <summary>
     /// The maximum allowed request timeout in seconds.
     /// </summary>
-    public const int MaxRequestTimeoutSeconds = 300;
+    public const int MaxRequestTimeoutSeconds = 600;
 
     /// <summary>
     /// The maximum allowed health check timeout in seconds.
     /// </summary>
-    public const int MaxHealthCheckTimeoutSeconds = 60;
+    public const int MaxHealthCheckTimeoutSeconds = 600;
 
     /// <summary>
     /// Gets or sets the configured AutoMAUI Server base address (HTTP or HTTPS, without embedded credentials).
