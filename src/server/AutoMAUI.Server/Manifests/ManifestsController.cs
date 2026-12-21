@@ -513,7 +513,12 @@ public sealed class ManifestsController(
             version.Package.EntrypointKind,
             version.Package.EntrypointTarget,
             version.Package.ToolCommand,
-            version.Package.Sha256);
+            version.Package.Sha256,
+            version.Package.ImplementationLanguage,
+            version.Package.RequiredRuntimeVersion,
+            version.Package.SourceUrl,
+            version.Package.PublisherSignature,
+            version.Package.RequiresUserApprovalToInstall);
 
         var actions = version.Actions
             .Select(static a => new ManifestActionSummaryResponse(
@@ -526,7 +531,12 @@ public sealed class ManifestsController(
                 a.Capabilities,
                 a.Deprecation?.IsDeprecated ?? false,
                 a.Inputs.Count,
-                a.Outputs.Count))
+                a.Outputs.Count,
+                a.Inputs.Select(static p => new ManifestParameterResponse(p.Name, p.Type, p.Required, p.Description, p.DefaultValueJson, p.AllowedValuesJson, p.Sensitive,
+                    p.NumericConstraints is null ? null : new ManifestNumericConstraintsResponse(p.NumericConstraints.Minimum, p.NumericConstraints.Maximum, p.NumericConstraints.ExclusiveMinimum, p.NumericConstraints.ExclusiveMaximum, p.NumericConstraints.MultipleOf),
+                    p.StringConstraints is null ? null : new ManifestStringConstraintsResponse(p.StringConstraints.MinLength, p.StringConstraints.MaxLength, p.StringConstraints.Format, p.StringConstraints.Prefix, p.StringConstraints.Suffix, p.StringConstraints.Regex))).ToArray(),
+                a.Outputs.Select(static o => new ManifestOutputResponse(o.Name, o.Type, o.Description, o.Nullable)).ToArray(),
+                a.Deprecation?.Message))
             .ToArray();
 
         return new ManifestVersionDetailResponse(
@@ -542,6 +552,9 @@ public sealed class ManifestsController(
             actions,
             version.RegisteredAtUtc,
             version.RegisteredBy,
-            version.RawManifestJson);
+            version.RawManifestJson,
+            new ManifestCompatibilityResponse(version.Compatibility.MinServerVersion, version.Compatibility.MaxServerVersion, version.Compatibility.RequiredServerApiVersion, version.Compatibility.SupportedPlatforms),
+            version.Dependencies.Select(static d => new ManifestDependencyResponse(d.Id, d.VersionRange, d.Required)).ToArray(),
+            version.Deprecation?.Message);
     }
 }

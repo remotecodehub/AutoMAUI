@@ -32,6 +32,7 @@ public static class CoreServiceCollectionExtensions
 
         services.AddSingleton(apiOptions);
         services.TryAddSingleton<IClientHostCapabilities>(new DefaultClientHostCapabilities(hostKind));
+        services.TryAddSingleton<IClientPackageDiscovery, NoClientPackageDiscovery>();
         services.TryAddSingleton<ISecretStore>(new InMemorySecretStore(isSupported: false));
         services.TryAddSingleton<ISecretPreferences>(sp => new SecretPreferencesBase(
             sp.GetRequiredService<ISecretStore>(),
@@ -73,6 +74,8 @@ public static class CoreServiceCollectionExtensions
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IWorkflowAuthoringApiClient, WorkflowAuthoringApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
+        services.AddHttpClient<IManifestsApiClient, ManifestsApiClient>(ConfigureServerHttpClient)
+            .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IWorkflowExecutionsApiClient, WorkflowExecutionsApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IProvisioningApiClient, ProvisioningApiClient>(ConfigureServerHttpClient)
@@ -80,6 +83,10 @@ public static class CoreServiceCollectionExtensions
         services.AddHttpClient<IAdminApiClient, AdminApiClient>(ConfigureServerHttpClient)
             .AddHttpMessageHandler<AuthenticatedServerHttpHandler>();
         services.AddHttpClient<IBridgeClient, HttpBridgeClient>();
+        services.AddHttpClient<IPublicManifestService, PublicManifestService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
 
         return services;
     }

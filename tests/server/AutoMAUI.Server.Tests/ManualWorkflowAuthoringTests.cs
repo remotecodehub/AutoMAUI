@@ -63,6 +63,7 @@ public sealed class ManualWorkflowAuthoringTests
         var catalog = await client.GetFromJsonAsync<WorkflowAuthoringCatalogResponse>(
             "/api/v1/workflows/authoring/catalog", JsonOptions);
         Assert.NotNull(catalog);
+        Assert.Equal("0.4.0", catalog.ServerVersion);
 
         // Built-in executable Elsa activities present; non-implemented workflow.subflow excluded.
         Assert.Contains(catalog.BuiltInActivities, a => a.ActivityType == "core.noop" && a.IsExecutableOnServer);
@@ -78,6 +79,10 @@ public sealed class ManualWorkflowAuthoringTests
         Assert.Equal("remotecodehub.actions.http-probe", catalog.CustomActions[0].ManifestId);
         Assert.Equal("1.0.0", catalog.CustomActions[0].ManifestVersion);
         Assert.False(catalog.CustomActions[0].IsExecutableOnServer);
+        Assert.Equal("network", catalog.CustomActions[0].Category);
+        Assert.Equal("RemoteCodeHub.AutoMAUI.Actions.HttpProbe", catalog.CustomActions[0].Package?.PackageId);
+        Assert.Equal(100, catalog.CustomActions[0].Inputs.Single(input => input.Name == "expectedStatus").NumericConstraints?.Minimum);
+        Assert.Equal("https://", catalog.CustomActions[0].Inputs.Single(input => input.Name == "targetUrl").StringConstraints?.Prefix);
     }
 
     /// <summary>

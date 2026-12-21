@@ -10,6 +10,13 @@
                                    SummaryMessage="@ErrorMessage"
                                    StructuredErrors="@ValidationErrors" />
 
+        @if (LocalParameterErrors.Count > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" data-testid="local-parameter-validation">
+                @foreach (var issue in LocalParameterErrors) { <div>@issue</div> }
+            </MudAlert>
+        }
+
         <MudGrid Spacing="3">
             <MudItem xs="12" md="@(IsEditMode ? 8 : 12)">
                 <MudTextField T="string"
@@ -170,6 +177,15 @@
                                     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1 d-block">
                                         @metadata.Source · @(metadata.IsExecutableOnServer ? "Executable on Server" : "Manifest only")
                                     </MudText>
+                                    <MudText Typo="Typo.caption" Class="d-block">@metadata.Description</MudText>
+                                    @if (metadata.Source == "CustomManifest")
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+                                            Category: @metadata.Category · Family: @metadata.IntegrationFamily · Manifest: @metadata.ManifestId @metadata.ManifestVersion · Target: @metadata.ExecutionTarget
+                                            @if (metadata.CompatiblePlatforms is { Count: > 0 }) { <span> · Platforms: @string.Join(", ", metadata.CompatiblePlatforms)</span> }
+                                            @if (metadata.IsDeprecated) { <span> · Deprecated</span> }
+                                        </MudText>
+                                    }
                                 }
                             </td>
                             <td>
@@ -184,57 +200,55 @@
                             </td>
                             <td>
                                 <MudStack Spacing="2">
-                                    @if (step.Parameters.Count > 0)
+                                    @if (metadata is not null && metadata.Inputs.Count > 0)
                                     {
-                                        @for (var pIndex = 0; pIndex < step.Parameters.Count; pIndex++)
+                                        @foreach (var inputMeta in metadata.Inputs)
                                         {
-                                            var paramIndex = pIndex;
-                                            var param = step.Parameters[paramIndex];
-                                            var inputMeta = metadata?.Inputs.FirstOrDefault(
-                                                i => string.Equals(i.Name, param.Key, StringComparison.OrdinalIgnoreCase));
+                                            var param = GetOrCreateParameter(step, inputMeta);
 
                                             <MudGrid Spacing="1" Class="align-center">
-                                                <MudItem xs="12" sm="4">
-                                                    <MudTextField T="string"
-                                                                  Label="@(inputMeta?.Required == true ? "Key *" : "Key")"
-                                                                  @bind-Value="param.Key"
-                                                                  MaxLength="64"
-                                                                  Variant="Variant.Outlined"
-                                                                  Margin="Margin.Dense"
-                                                                  Disabled="@IsBusy" />
+                                                <MudItem xs="12" sm="3">
+                                                    <MudText Typo="Typo.body2"><code>@inputMeta.Name</code>@(inputMeta.Required ? " *" : "")</MudText>
                                                 </MudItem>
-                                                <MudItem xs="10" sm="7">
-                                                    <MudTextField T="string"
-                                                                  Label="@(inputMeta is null ? "Value" : $"{inputMeta.Type} value")"
-                                                                  @bind-Value="param.Value"
-                                                                  InputType="@(inputMeta?.Sensitive == true ? InputType.Password : InputType.Text)"
-                                                                  MaxLength="2000"
-                                                                  Variant="Variant.Outlined"
-                                                                  Margin="Margin.Dense"
-                                                                  HelperText="@inputMeta?.Description"
-                                                                  Disabled="@IsBusy" />
-                                                </MudItem>
-                                                <MudItem xs="2" sm="1">
-                                                    <MudIconButton Icon="@Icons.Material.Filled.Close"
-                                                                   Size="Size.Small"
-                                                                   Disabled="@IsBusy"
-                                                                   aria-label="Remove parameter"
-                                                                   OnClick="@(() => RemoveParameter(step, paramIndex))" />
+                                                <MudItem xs="12" sm="8">
+                                                    @if (inputMeta.AllowedValuesJson.Count > 0)
+                                                    {
+                                                        <MudSelect T="string" Label="@($"{inputMeta.Type} value")" Value="@param.Value"
+                                                                   ValueChanged="@(value => param.Value = value ?? string.Empty)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                                   HelperText="@inputMeta.Description" Disabled="@IsBusy">
+                                                            @foreach (var allowed in inputMeta.AllowedValuesJson)
+                                                            {
+                                                                <MudSelectItem Value="@UnquoteJson(allowed)">@UnquoteJson(allowed)</MudSelectItem>
+                                                            }
+                                                        </MudSelect>
+                                                    }
+                                                    else if (string.Equals(inputMeta.Type, "boolean", StringComparison.OrdinalIgnoreCase))
+                                                    {
+                                                        <MudCheckBox T="bool" Label="@inputMeta.Description" Value="@(bool.TryParse(param.Value, out var boolValue) && boolValue)"
+                                                                     ValueChanged="@(value => param.Value = value.ToString().ToLowerInvariant())" Disabled="@IsBusy" />
+                                                    }
+                                                    else if (inputMeta.Type is "array" or "object")
+                                                    {
+                                                        <MudTextField T="string" Label="@($"JSON {inputMeta.Type} value")" @bind-Value="param.Value" Lines="3"
+                                                                      Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="@InputHelp(inputMeta)"
+                                                                      Disabled="@IsBusy" />
+                                                    }
+                                                    else
+                                                    {
+                                                        <MudTextField T="string" Label="@($"{inputMeta.Type} value")" @bind-Value="param.Value"
+                                                                      InputType="@(inputMeta.Type is "integer" or "number" ? InputType.Number : inputMeta.Sensitive ? InputType.Password : InputType.Text)"
+                                                                      MaxLength="2000" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                                      @attributes="InputAttributes(inputMeta)"
+                                                                      HelperText="@InputHelp(inputMeta)" Disabled="@IsBusy" />
+                                                    }
                                                 </MudItem>
                                             </MudGrid>
                                         }
                                     }
-
-                                    <div>
-                                        <MudButton Variant="Variant.Text"
-                                                   Color="Color.Primary"
-                                                   Size="Size.Small"
-                                                   StartIcon="@Icons.Material.Filled.Add"
-                                                   Disabled="@IsBusy"
-                                                   OnClick="@(() => AddParameter(step))">
-                                            Add input parameter
-                                        </MudButton>
-                                    </div>
+                                    else if (metadata is null)
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Warning">Action metadata is unavailable. Parameters cannot be edited until the Server catalog is loaded.</MudText>
+                                    }
                                 </MudStack>
                             </td>
                             <td>
@@ -342,6 +356,13 @@
     /// <summary>Gets a value indicating whether any server call is currently active.</summary>
     private bool IsBusy => IsSubmitting || IsValidating;
 
+    /// <summary>Gets local parameter diagnostics derived from the live Server action catalog.</summary>
+    private IReadOnlyList<string> LocalParameterErrors => Model.Steps
+        .SelectMany(step => FindActionMetadata(step.ActivityType) is { } metadata
+            ? WorkflowParameterValidation.Validate(metadata, step.Parameters).Select(issue => $"{step.Name}: {issue}")
+            : [])
+        .ToArray();
+
     /// <summary>Gets the combined list of built-in Elsa activities and registered custom actions from the Server catalog.</summary>
     private IReadOnlyList<WorkflowAuthoringActionMetadata> AvailableActions =>
         Catalog is null
@@ -355,32 +376,17 @@
             : AvailableActions.FirstOrDefault(
                 a => string.Equals(a.ActivityType, activityType, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Updates a step's activity type and seeds required catalog input keys if absent.</summary>
+    /// <summary>Updates a step's activity type and replaces parameters with the selected action's declared inputs.</summary>
     private void OnActivityTypeChanged(WorkflowStepEditorModel step, string newActivityType)
     {
-        step.ActivityType = newActivityType;
         var metadata = FindActionMetadata(newActivityType);
+        step.ActivityType = newActivityType;
         if (metadata is null)
         {
+            step.Parameters.Clear();
             return;
         }
-
-        if (string.IsNullOrWhiteSpace(step.Name))
-        {
-            step.Name = metadata.DisplayName;
-        }
-
-        foreach (var input in metadata.Inputs.Where(static i => i.Required))
-        {
-            if (!step.Parameters.Any(p => string.Equals(p.Key, input.Name, StringComparison.OrdinalIgnoreCase)))
-            {
-                step.Parameters.Add(new WorkflowParameterEditorModel
-                {
-                    Key = input.Name,
-                    Value = input.DefaultValueJson?.Trim('"') ?? string.Empty
-                });
-            }
-        }
+        step.ApplyActionMetadata(metadata);
     }
 
     /// <summary>Appends a new Elsa activity step seeded from the live Server catalog when available.</summary>
@@ -397,14 +403,7 @@
 
         if (defaultAction is not null)
         {
-            foreach (var input in defaultAction.Inputs.Where(static i => i.Required))
-            {
-                step.Parameters.Add(new WorkflowParameterEditorModel
-                {
-                    Key = input.Name,
-                    Value = input.DefaultValueJson?.Trim('"') ?? string.Empty
-                });
-            }
+            step.ApplyActionMetadata(defaultAction);
         }
 
         Model.Steps.Add(step);
@@ -419,22 +418,49 @@
         }
     }
 
-    /// <summary>Appends a blank parameter entry to the specified step.</summary>
-    private static void AddParameter(WorkflowStepEditorModel step) =>
-        step.Parameters.Add(new WorkflowParameterEditorModel());
-
-    /// <summary>Removes a parameter entry from the specified step.</summary>
-    private static void RemoveParameter(WorkflowStepEditorModel step, int index)
+    /// <summary>Gets the named parameter entry declared by an action, creating it with its declared default when needed.</summary>
+    private static WorkflowParameterEditorModel GetOrCreateParameter(WorkflowStepEditorModel step, WorkflowAuthoringParameterMetadata metadata)
     {
-        if (index >= 0 && index < step.Parameters.Count)
+        var parameter = step.Parameters.FirstOrDefault(p => string.Equals(p.Key, metadata.Name, StringComparison.Ordinal));
+        if (parameter is not null) return parameter;
+        parameter = new WorkflowParameterEditorModel { Key = metadata.Name, Value = metadata.DefaultValueJson is null ? string.Empty : UnquoteJson(metadata.DefaultValueJson) };
+        step.Parameters.Add(parameter);
+        return parameter;
+    }
+
+    /// <summary>Converts a JSON scalar default or enum value to the Server's string parameter representation.</summary>
+    private static string UnquoteJson(string value)
+    {
+        try { using var json = System.Text.Json.JsonDocument.Parse(value); var item = json.RootElement; return item.ValueKind == System.Text.Json.JsonValueKind.String ? item.GetString() ?? string.Empty : item.ToString(); }
+        catch (System.Text.Json.JsonException) { return value; }
+    }
+
+    /// <summary>Builds concise helper text for a declared input.</summary>
+    private static string InputHelp(WorkflowAuthoringParameterMetadata input) =>
+        string.Join(" ", new[]
         {
-            step.Parameters.RemoveAt(index);
-        }
+            input.Description,
+            input.DefaultValueJson is null ? null : $"Default: {UnquoteJson(input.DefaultValueJson)}",
+            input.NumericConstraints?.Minimum is { } min ? $"Minimum: {min}." : null,
+            input.NumericConstraints?.Maximum is { } max ? $"Maximum: {max}." : null,
+            input.StringConstraints?.MinLength is { } minLength ? $"Minimum length: {minLength}." : null,
+            input.StringConstraints?.MaxLength is { } maxLength ? $"Maximum length: {maxLength}." : null
+        }.Where(static text => !string.IsNullOrWhiteSpace(text)));
+
+    /// <summary>Creates safe HTML numeric bounds from the Server-declared constraints.</summary>
+    private static Dictionary<string, object> InputAttributes(WorkflowAuthoringParameterMetadata input)
+    {
+        var attributes = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (input.NumericConstraints?.Minimum is { } minimum) attributes["min"] = minimum;
+        if (input.NumericConstraints?.Maximum is { } maximum) attributes["max"] = maximum;
+        if (input.NumericConstraints?.MultipleOf is { } step) attributes["step"] = step;
+        if (input.StringConstraints?.MaxLength is { } length) attributes["maxlength"] = length;
+        return attributes;
     }
 
     /// <summary>Guards and dispatches <see cref="OnValidate"/>.</summary>
     private Task HandleValidateAsync() => IsBusy ? Task.CompletedTask : OnValidate.InvokeAsync();
 
     /// <summary>Guards and dispatches <see cref="OnSubmit"/> to prevent duplicate submissions.</summary>
-    private Task HandleSubmitAsync() => IsBusy ? Task.CompletedTask : OnSubmit.InvokeAsync();
+    private Task HandleSubmitAsync() => IsBusy || LocalParameterErrors.Count > 0 ? Task.CompletedTask : OnSubmit.InvokeAsync();
 }

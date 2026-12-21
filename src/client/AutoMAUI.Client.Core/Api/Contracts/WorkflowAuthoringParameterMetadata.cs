@@ -17,4 +17,6 @@ public sealed record WorkflowAuthoringParameterMetadata(
     string Description,
     string? DefaultValueJson,
     IReadOnlyList<string> AllowedValuesJson,
-    bool Sensitive);
+    bool Sensitive,
+    WorkflowAuthoringNumericConstraints? NumericConstraints = null,
+    WorkflowAuthoringStringConstraints? StringConstraints = null);

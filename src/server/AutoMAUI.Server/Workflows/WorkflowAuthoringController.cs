@@ -34,7 +34,8 @@ public sealed class WorkflowAuthoringController(IWorkflowAuthoringService author
             catalog.GeneratedAtUtc,
             catalog.OwnerScope,
             catalog.BuiltInActivities,
-            catalog.CustomActions));
+            catalog.CustomActions,
+            typeof(WorkflowAuthoringController).Assembly.GetName().Version?.ToString(3) ?? "unknown"));
     }
 
     /// <summary>

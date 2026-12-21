@@ -26,11 +26,11 @@ public sealed class NavigationCatalogTests
     {
         var catalog = new NavigationCatalog();
 
-        Assert.Equal(13, catalog.PrimaryItems.Count);
+        Assert.Equal(14, catalog.PrimaryItems.Count);
         Assert.Equal(
             [
                 "/", "/setup-status", "/account", "/api-keys", "/provider-profiles",
-                "/setup", "/instances", "/models", "/self-hosted", "/inference-chat", "/workflows",
+                "/setup", "/instances", "/models", "/self-hosted", "/inference-chat", "/workflows", "/manifests",
                 "/server-status", "/about"
             ],
             catalog.PrimaryItems.Select(static i => i.Href).ToArray());
@@ -57,7 +57,7 @@ public sealed class NavigationCatalogTests
             catalog.Groups.Select(static g => g.Title).ToArray());
 
         var allItems = catalog.Groups.SelectMany(static g => g.Items).ToArray();
-        Assert.Equal(14, allItems.Length);
+        Assert.Equal(15, allItems.Length);
         Assert.Equal(allItems.Length, allItems.Select(static i => i.Href).Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
         var admin = Assert.Single(allItems, static i => i.Href == "/admin");

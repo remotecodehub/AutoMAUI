@@ -112,69 +112,71 @@ This is the canonical roadmap for `src/client`. Keep all repository text in en-U
 
 ### Public manifest discovery
 
-- [ ] Define a typed client model for the public root manifest.
-- [ ] Retrieve the canonical manifest from `https://manifest.automaui.tech/automaui.manifest.json`.
-- [ ] Treat the public manifest as read-only metadata; never attempt to modify or upload changes to the public manifest from the Client.
-- [ ] Parse and validate manifest format, schema version, manifest version, component identifiers, and compatibility metadata.
-- [ ] Handle offline access, HTTP failures, invalid JSON, unsupported schema versions, and incompatible manifest versions.
-- [ ] Use bounded caching and explicit refresh behavior; do not make app startup depend on the public manifest being reachable.
-- [ ] Discover the built-in AutoMAUI package definition, including `server-api` and MAUI client components.
-- [ ] Compare the current Client and Server component versions against the built-in manifest compatibility rules.
-- [ ] Clearly distinguish the latest published manifest from the version currently cached or consumed by the Client.
+- [x] Define a typed client model for the public root manifest.
+- [x] Retrieve the canonical manifest from `https://manifest.automaui.tech/automaui.manifest.json`.
+- [x] Treat the public manifest as read-only metadata; never attempt to modify or upload changes to the public manifest from the Client.
+- [x] Parse and validate manifest format, schema version, manifest version, component identifiers, and compatibility metadata.
+- [x] Handle offline access, HTTP failures, invalid JSON, unsupported schema versions, and incompatible manifest versions.
+- [x] Use bounded caching and explicit refresh behavior; do not make app startup depend on the public manifest being reachable.
+- [x] Discover the built-in AutoMAUI package definition, including `server-api` and MAUI client components.
+- [x] Compare the current Client and Server component versions against the built-in manifest compatibility rules.
+- [x] Clearly distinguish the latest published manifest from the version currently cached or consumed by the Client.
 
 ### Custom manifest validation contract
 
-- [ ] Read the `manifestValidation` sub-manifest from the same public root JSON document.
-- [ ] Use its declared format/schema version and validation rules when parsing custom action manifests retrieved from the Server.
-- [ ] Validate required fields, identifiers, versions, compatibility, categories, integration families, parameters, outputs, dependencies, and capabilities.
-- [ ] Support parameter metadata including type, required/optional status, defaults, descriptions, allowed values, ranges, and safe regex constraints.
-- [ ] Prefer structured parameter controls and constraints over free-form text.
-- [ ] Enforce local validation limits consistent with the public sub-manifest, including payload and collection limits.
-- [ ] Treat Server-side validation as authoritative; Client validation improves UX but cannot replace Server enforcement.
-- [ ] Display structured validation diagnostics and identify unsupported schema versions.
+- [x] Read the `manifestValidation` sub-manifest from the same public root JSON document.
+- [x] Use its declared format/schema version and validation rules when parsing custom action manifests retrieved from the Server.
+- [x] Validate required fields, identifiers, versions, compatibility, categories, integration families, parameters, outputs, dependencies, and capabilities using the published schema's supported keywords.
+- [x] Support parameter metadata including type, required/optional status, defaults, descriptions, allowed values, ranges, and safe regex constraints.
+- [x] Prefer structured parameter controls and constraints over free-form text.
+- [x] Enforce local validation limits consistent with the public sub-manifest, including payload and collection limits.
+- [x] Treat Server-side validation as authoritative; Client validation improves UX but cannot replace Server enforcement.
+- [x] Display structured validation diagnostics and identify unsupported schema versions.
 
 ### Server registry integration
 
-- [ ] Add typed API operations to list and retrieve registered custom action manifests from the Server, following the actual Server API contracts.
-- [ ] Display action purpose, category, integration family, version, compatibility, parameters, outputs, dependencies, and declared capabilities.
-- [ ] Distinguish a manifest registered in the Server from an implementation package installed on the current Client host.
-- [ ] Represent package states such as `Installed`, `Missing`, `UpdateAvailable`, `Disabled`, `Deprecated`, and `Incompatible`, according to actual Server and package discovery results.
-- [ ] Explain when an action is registered on the Server but its implementation is unavailable or incompatible on the current host.
-- [ ] Do not infer that a registered manifest means that its implementation is installed or executable.
+- [x] Add typed API operations to list and retrieve registered custom action manifests from the Server, following the actual Server API contracts.
+- [x] Display action purpose, category, integration family, version, compatibility, parameters, outputs, dependencies, and declared capabilities.
+- [x] Distinguish a manifest registered in the Server from an implementation package installed on the current Client host.
+- [x] Represent package states such as `Installed`, `Missing`, `UpdateAvailable`, `Disabled`, `Deprecated`, and `Incompatible` in the declarative model and compatibility service.
+- [x] Explain when an action is registered on the Server but its implementation is unavailable or incompatible on the current host.
+- [x] Do not infer that a registered manifest means that its implementation is installed or executable.
 
 ### Package contract and lifecycle
 
-- [ ] Define a language-neutral package contract compatible with the public validation sub-manifest.
-- [ ] Support package metadata for .NET extensions distributed through NuGet and compatible CLI/tool packages implemented in other languages.
-- [ ] Model package identity, version, compatibility, dependencies, declared capabilities, integrity metadata, and installation requirements.
+- [x] Define a language-neutral package contract compatible with the public validation sub-manifest.
+- [x] Support package metadata for .NET extensions distributed through NuGet and compatible CLI/tool packages implemented in other languages.
+- [x] Model package identity, version, compatibility, dependencies, declared capabilities, integrity metadata, and installation requirements.
 - [ ] Support integration families such as Selenium, Robot Framework, HTTP/REST, and CLI tooling, including PowerShell and Bash, only when a compatible implementation and authorized execution adapter exist.
 - [ ] Define safe discovery, installation, update, disable, and uninstall workflows based on the actual host capabilities.
 - [ ] Require explicit user confirmation for installation, update, disable, and removal operations where appropriate.
 - [ ] Do not treat uploading or registering a manifest as installing executable code.
-- [ ] Evaluate package availability and installation constraints separately for MAUI targets and the Web host.
+- [x] Evaluate package availability and installation constraints separately for MAUI targets and the Web host.
 - [ ] Clearly explain when a package cannot run on a particular host, such as browser-hosted WebAssembly or a restricted mobile environment.
 - [ ] Do not promise arbitrary CLI execution from platforms that cannot safely or technically support it.
 
 ### Parameter-aware UI
 
-- [ ] Generate action parameter editors from validated manifest metadata.
-- [ ] Provide type-aware inputs for supported parameter types.
-- [ ] Apply required/optional, default, allowed-value, range, and safe pattern constraints in the UI.
-- [ ] Remove free-form action and parameter entry where a registered manifest provides a structured contract.
+- [x] Generate action parameter editors from validated manifest metadata.
+- [x] Provide type-aware inputs for supported parameter types.
+- [x] Apply required/optional, default, allowed-value, range, and safe pattern constraints in the UI.
+- [x] Remove free-form action and parameter entry where a registered manifest provides a structured contract.
 - [ ] Preserve free-form fields only where the actual contract explicitly defines an appropriate unstructured input.
 - [ ] Show missing, disabled, deprecated, incompatible, or unavailable implementation states before workflow approval.
-- [ ] Ensure workflow editing references stable action identifiers and manifest versions rather than display names.
+- [x] Ensure workflow editing references stable action identifiers and manifest versions rather than display names.
 
 ### Testing
 
-- [ ] Add offline unit tests for public manifest parsing and version compatibility.
-- [ ] Add tests for custom manifest validation using representative valid and invalid documents.
-- [ ] Add tests for parameter editors and validation constraints.
-- [ ] Add tests for package state transitions and missing/incompatible implementations.
-- [ ] Add tests for unavailable public manifest endpoints and stale cached metadata.
-- [ ] Use fakes for Server API and package discovery; ordinary tests must not require public network access or install executable packages.
+- [x] Add offline unit tests for public manifest parsing and version compatibility.
+- [x] Add tests for custom manifest validation using representative valid and invalid documents.
+- [x] Add tests for parameter editors and validation constraints.
+- [x] Add tests for package state transitions and missing/incompatible implementations.
+- [x] Add tests for unavailable public manifest endpoints and stale cached metadata.
+- [x] Use fakes for Server API and package discovery; ordinary tests must not require public network access or install executable packages.
 
 **Scope boundary:** The manifest is declarative metadata, not executable code. Do not let Client package management bypass Server authorization, Elsa support, or execution policies. Do not load arbitrary assemblies or launch unrestricted processes simply because a manifest declares a package or capability.
+
+**Implementation evidence (partial):** Implemented typed public manifest retrieval and compatibility comparison, validation driven by the embedded schema keywords, typed Server registry reads and metadata, catalog-driven fixed-key typed parameter controls, package metadata/state models, and offline tests. The published URL is not used by ordinary tests. Client package inventory and install/update/disable/removal adapters and confirmation flows are still absent; package lifecycle checkboxes remain pending, so Stage 05 is not complete. See `docs/client/stage05-manifests.md`.
 
 ## Stage 06 — Conversational workflow creation
 

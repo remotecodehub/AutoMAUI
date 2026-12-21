@@ -120,6 +120,13 @@ public sealed class NavigationCatalog : INavigationCatalog
                     Icon: Icons.Material.Filled.AccountTree,
                     Match: NavLinkMatch.Prefix,
                     Description: "Browse, inspect, create, and update Elsa-aligned workflow definitions",
+                    RequiresAuthentication: true),
+                new(
+                    Title: "Action Manifests",
+                    Href: "/manifests",
+                    Icon: Icons.Material.Filled.Inventory2,
+                    Match: NavLinkMatch.Prefix,
+                    Description: "Discover the public manifest and inspect Server-registered action packages",
                     RequiresAuthentication: true)
             ]),
         new(

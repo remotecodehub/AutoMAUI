@@ -1,0 +1,171 @@
+@page "/manifests"
+@implements IDisposable
+@inject IPublicManifestService PublicManifestService
+@inject IManifestsApiClient ManifestsApiClient
+@inject IClientHostCapabilities HostCapabilities
+@inject IWorkflowAuthoringApiClient WorkflowAuthoringApiClient
+@inject IClientPackageDiscovery ClientPackageDiscovery
+
+<PageHeader Title="Action manifests" Subtitle="Public AutoMAUI metadata and Server-registered custom action packages." />
+
+<MudStack Spacing="3">
+    <MudPaper Outlined="true" Class="pa-4">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+            <MudStack Spacing="1">
+                <MudText Typo="Typo.h6">Public manifest</MudText>
+                @if (_publicSnapshot?.Manifest is { } manifest)
+                {
+                    <MudText>Version @manifest.ManifestVersion · schema @manifest.SchemaVersion · @(_publicSnapshot.IsCached ? "cached" : "retrieved")</MudText>
+                    <MudText Typo="Typo.caption">Built-in AutoMAUI package and custom manifest validation contract.</MudText>
+                    @if (_compatibility is not null)
+                    {
+                        <MudAlert Severity="@(_compatibility.IsCompatible ? Severity.Success : Severity.Error)" Dense="true">
+                            @_compatibility.Diagnostic · Client @_compatibility.InstalledClientVersion (published @_compatibility.PublishedClientVersion) · Server @_compatibility.InstalledServerVersion (published @_compatibility.PublishedServerVersion)
+                            @if (_compatibility.ClientUpdateAvailable || _compatibility.ServerUpdateAvailable) { <span> Update metadata is available.</span> }
+                        </MudAlert>
+                    }
+                }
+                else { <MudText Typo="Typo.body2">@(_publicSnapshot?.Diagnostic ?? "Not loaded")</MudText> }
+                @if (_publicSnapshot?.Diagnostic is { } diagnostic && _publicSnapshot.Manifest is not null) { <MudText Color="Color.Warning">@diagnostic</MudText> }
+            </MudStack>
+            <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" Disabled="@_loading" OnClick="@(() => LoadPublicAsync(true))">Refresh public manifest</MudButton>
+        </MudStack>
+    </MudPaper>
+
+    <MudPaper Outlined="true" Class="pa-4">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                <MudText Typo="Typo.h6">Server registry</MudText>
+                <MudButton Variant="Variant.Outlined" Disabled="@_loading" OnClick="LoadRegistryAsync">Refresh registry</MudButton>
+            </MudStack>
+            @if (_error is not null) { <MudAlert Severity="Severity.Error">@_error</MudAlert> }
+            @if (_loading) { <MudProgressLinear Indeterminate="true" /> }
+            else if (_manifests.Count == 0) { <EmptyState Icon="@Icons.Material.Filled.Inventory2" Title="No registered manifests" Description="The connected Server has no visible custom action manifests." /> }
+            else
+            {
+                @foreach (var item in _manifests)
+                {
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Wrap="Wrap.Wrap">
+                            <MudStack Spacing="0">
+                                <MudText Typo="Typo.subtitle1">@item.DisplayName <code>@item.ManifestId</code></MudText>
+                                <MudText Typo="Typo.body2">@item.Description</MudText>
+                                <MudText Typo="Typo.caption">Version @item.CurrentVersion · @item.PackageId · @item.DistributionType · @item.ActionCount actions · Server status: @item.Status</MudText>
+                            </MudStack>
+                            <MudButton Variant="Variant.Text" OnClick="@(() => SelectManifestAsync(item.ManifestId))">Inspect package</MudButton>
+                        </MudStack>
+                    </MudPaper>
+                }
+            }
+            @if (_selected is not null)
+            {
+                <MudDivider />
+                <MudText Typo="Typo.h6">@_selected.DisplayName package metadata</MudText>
+                <MudText>Package @_selected.LatestVersion.Package.PackageId @(_selected.LatestVersion.Package.Version)</MudText>
+                <MudText>Distribution @_selected.LatestVersion.Package.DistributionType · runtime @_selected.LatestVersion.Package.Runtime · target @_selected.LatestVersion.Package.ExecutionTarget</MudText>
+                <MudText>Platforms: @string.Join(", ", _selected.LatestVersion.Package.SupportedPlatforms)</MudText>
+                <MudText>SHA-256: @_selected.LatestVersion.Package.Sha256</MudText>
+                @if (_selected.LatestVersion.Dependencies is { Count: > 0 })
+                {
+                    <MudText>Dependencies: @string.Join(", ", _selected.LatestVersion.Dependencies.Select(static dependency => $"{dependency.Id} {dependency.VersionRange}"))</MudText>
+                }
+                @if (_localAvailability is not null)
+                {
+                    <MudAlert Severity="@(_localAvailability.IsCompatibleWithCurrentHost ? Severity.Info : Severity.Warning)">
+                        Client state: @_localAvailability.State. Registered: @_localAvailability.IsRegistered. Installed here: @_localAvailability.IsInstalledOnCurrentHost. Host compatible: @_localAvailability.IsCompatibleWithCurrentHost. Executable here: @_localAvailability.IsExecutableOnCurrentHost. @_localAvailability.Diagnostic
+                    </MudAlert>
+                }
+                @if (_serverAvailability is not null)
+                {
+                    <MudText Typo="Typo.caption">Server host: registered @_serverAvailability.IsManifestRegistered; active @_serverAvailability.IsManifestActive; package installed @_serverAvailability.IsPackageInstalledOnHost; adapter available @_serverAvailability.IsExecutionAdapterAvailable; authorized @_serverAvailability.IsAuthorizedForExecution.</MudText>
+                }
+                <MudAlert Severity="Severity.Info">Package lifecycle actions require a platform-specific, approved installer and explicit confirmation. No installer or execution adapter is registered for this host.</MudAlert>
+                @if (_localManifestValidation is not null)
+                {
+                    <MudAlert Severity="@(_localManifestValidation.IsValid ? Severity.Success : Severity.Warning)">
+                        Local public-schema validation: @(_localManifestValidation.IsValid ? "valid" : "diagnostics found") (schema @_localManifestValidation.SchemaVersion).
+                        @foreach (var diagnostic in _localManifestValidation.Diagnostics) { <div><code>@diagnostic.Code</code> @diagnostic.Field: @diagnostic.Message</div> }
+                    </MudAlert>
+                }
+                @foreach (var action in _selected.LatestVersion.Actions)
+                {
+                    <MudText Typo="Typo.subtitle2"><code>@action.Id</code> · @action.Category · @action.IntegrationFamily@(action.IsDeprecated ? " · Deprecated" : "")</MudText>
+                    <MudText Typo="Typo.body2">@action.Description</MudText>
+                }
+            }
+        </MudStack>
+    </MudPaper>
+</MudStack>
+
+@code {
+    /// <summary>Page lifetime cancellation.</summary>
+    private readonly CancellationTokenSource _lifetime = new();
+    /// <summary>Visible registry rows.</summary>
+    private IReadOnlyList<RegisteredManifestSummary> _manifests = [];
+    /// <summary>Selected manifest details.</summary>
+    private RegisteredManifestDetail? _selected;
+    /// <summary>Public manifest status.</summary>
+    private PublicManifestSnapshot? _publicSnapshot;
+    /// <summary>Compatibility between the running Client/Server and public metadata.</summary>
+    private PublicManifestCompatibilityReport? _compatibility;
+    /// <summary>Server-reported implementation availability.</summary>
+    private RegisteredManifestAvailability? _serverAvailability;
+    /// <summary>Current host installation and compatibility state.</summary>
+    private ClientPackageAvailability? _localAvailability;
+    /// <summary>Client-side validation of the selected Server manifest using public schema metadata.</summary>
+    private ManifestValidationReport? _localManifestValidation;
+    /// <summary>Server software version returned by the authoring catalog.</summary>
+    private string _serverVersion = "0.0.0";
+    /// <summary>Safe load diagnostic.</summary>
+    private string? _error;
+    /// <summary>Whether a page operation is in progress.</summary>
+    private bool _loading;
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync() { await LoadPublicAsync(); await LoadRegistryAsync(); }
+    /// <summary>Retrieves or explicitly refreshes public read-only metadata.</summary>
+    private async Task LoadPublicAsync(bool refresh = false)
+    {
+        _loading = true;
+        _publicSnapshot = refresh ? await PublicManifestService.RefreshAsync(_lifetime.Token) : await PublicManifestService.GetAsync(_lifetime.Token);
+        var catalog = await WorkflowAuthoringApiClient.GetCatalogAsync(_lifetime.Token);
+        if (catalog.IsSuccess) _serverVersion = catalog.Value!.ServerVersion;
+        var componentId = HostCapabilities.HostKind == ClientHostKind.WebAssembly ? "web-client" : "maui-client";
+        var clientVersion = typeof(ClientPackageCompatibility).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+        _compatibility = PublicManifestCompatibility.Evaluate(_publicSnapshot, componentId, clientVersion, catalog.IsSuccess ? catalog.Value!.ServerVersion : "0.0.0");
+        _loading = false;
+    }
+    /// <summary>Lists the authenticated Server registry.</summary>
+    private async Task LoadRegistryAsync()
+    {
+        _loading = true; _error = null;
+        var result = await ManifestsApiClient.ListAsync(cancellationToken: _lifetime.Token);
+        if (result.IsSuccess) _manifests = result.Value!.Items;
+        else if (result.Error?.Kind != ApiErrorKind.Canceled) _error = result.Error?.UserMessage;
+        _loading = false;
+    }
+    /// <summary>Retrieves exact registered manifest details and immutable metadata.</summary>
+    private async Task SelectManifestAsync(string manifestId)
+    {
+        var result = await ManifestsApiClient.GetAsync(manifestId, _lifetime.Token);
+        if (result.IsSuccess)
+        {
+            var selected = result.Value!;
+            _selected = selected;
+            var availability = await ManifestsApiClient.GetAvailabilityAsync(manifestId, _lifetime.Token);
+            _serverAvailability = availability.IsSuccess ? availability.Value : null;
+            var package = selected.LatestVersion.Package;
+            var installedVersion = await ClientPackageDiscovery.FindInstalledVersionAsync(package.PackageId, _lifetime.Token);
+            var manifest = selected.LatestVersion;
+            _localManifestValidation = _publicSnapshot is null ? null : CustomActionManifestValidator.Validate(manifest.RawManifestJson, _publicSnapshot);
+            var localPackage = new ClientPackageMetadata(package.PackageId, package.Version, package.DistributionType, package.Runtime, package.ExecutionTarget, package.SupportedPlatforms,
+                (manifest.Dependencies ?? []).Select(static dependency => new ClientPackageDependency(dependency.Id, dependency.VersionRange, dependency.Required)).ToArray(),
+                manifest.Actions.SelectMany(static action => action.Capabilities).Distinct(StringComparer.Ordinal).ToArray(), package.Sha256, package.RequiresUserApprovalToInstall,
+                manifest.Compatibility?.MinServerVersion, manifest.Compatibility?.MaxServerVersion, manifest.Compatibility?.RequiredServerApiVersion);
+            _localAvailability = ClientPackageCompatibility.Evaluate(localPackage, HostCapabilities.HostKind, true, installedVersion is not null,
+                !string.Equals(selected.Status, "Active", StringComparison.OrdinalIgnoreCase), manifest.Actions.Any(static action => action.IsDeprecated), installedVersion, _serverVersion);
+        }
+        else _error = result.Error?.UserMessage;
+    }
+    /// <inheritdoc />
+    public void Dispose() { _lifetime.Cancel(); _lifetime.Dispose(); }
+}

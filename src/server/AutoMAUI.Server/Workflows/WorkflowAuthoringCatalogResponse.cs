@@ -14,4 +14,5 @@ public sealed record WorkflowAuthoringCatalogResponse(
     DateTimeOffset GeneratedAtUtc,
     string OwnerScope,
     IReadOnlyList<WorkflowAuthoringActionMetadata> BuiltInActivities,
-    IReadOnlyList<WorkflowAuthoringActionMetadata> CustomActions);
+    IReadOnlyList<WorkflowAuthoringActionMetadata> CustomActions,
+    string ServerVersion = "unknown");

@@ -156,12 +156,22 @@ public sealed class WorkflowAuthoringService(
                             p.Description,
                             p.DefaultValueJson,
                             p.AllowedValuesJson,
-                            p.Sensitive))
+                            p.Sensitive,
+                            p.NumericConstraints is null ? null : new WorkflowAuthoringNumericConstraints(p.NumericConstraints.Minimum, p.NumericConstraints.Maximum, p.NumericConstraints.ExclusiveMinimum, p.NumericConstraints.ExclusiveMaximum, p.NumericConstraints.MultipleOf),
+                            p.StringConstraints is null ? null : new WorkflowAuthoringStringConstraints(p.StringConstraints.MinLength, p.StringConstraints.MaxLength, p.StringConstraints.Format, p.StringConstraints.Prefix, p.StringConstraints.Suffix, p.StringConstraints.Regex)))
                         .ToArray(),
                     Outputs: action.Outputs
                         .Select(static o => new WorkflowAuthoringOutputMetadata(o.Name, o.Type, o.Description, o.Nullable))
                         .ToArray(),
-                    Capabilities: action.Capabilities));
+                    Capabilities: action.Capabilities,
+                    Category: action.Category,
+                    IsDeprecated: action.Deprecation?.IsDeprecated ?? false,
+                    Package: new WorkflowAuthoringPackageMetadata(latest.Package.PackageId, latest.Package.Version, latest.Package.DistributionType, latest.Package.Runtime, latest.Package.ExecutionTarget, latest.Package.SupportedPlatforms,
+                        latest.Dependencies.Select(static d => new WorkflowAuthoringDependencyMetadata(d.Id, d.VersionRange, d.Required)).ToArray(), latest.Package.Sha256),
+                    MinimumServerVersion: latest.Compatibility.MinServerVersion,
+                    MaximumServerVersion: latest.Compatibility.MaxServerVersion,
+                    RequiredServerApiVersion: latest.Compatibility.RequiredServerApiVersion,
+                    CompatiblePlatforms: latest.Compatibility.SupportedPlatforms));
             }
         }
 

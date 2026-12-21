@@ -23,4 +23,7 @@ public sealed record ManifestActionSummaryResponse(
     IReadOnlyList<string> Capabilities,
     bool IsDeprecated,
     int InputCount,
-    int OutputCount);
+    int OutputCount,
+    IReadOnlyList<ManifestParameterResponse>? Inputs = null,
+    IReadOnlyList<ManifestOutputResponse>? Outputs = null,
+    string? DeprecationMessage = null);

@@ -30,4 +30,10 @@ public sealed record ManifestVersionDetailResponse(
     IReadOnlyList<ManifestActionSummaryResponse> Actions,
     DateTimeOffset RegisteredAtUtc,
     string RegisteredBy,
-    string RawManifestJson);
+    string RawManifestJson,
+    ManifestCompatibilityResponse? Compatibility = null,
+    IReadOnlyList<ManifestDependencyResponse>? Dependencies = null,
+    string? DeprecationMessage = null);
+
+/// <summary>Server and platform compatibility declared by a registered manifest.</summary>
+public sealed record ManifestCompatibilityResponse(string MinServerVersion, string? MaxServerVersion, string? RequiredServerApiVersion, IReadOnlyList<string> SupportedPlatforms);

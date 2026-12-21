@@ -35,18 +35,21 @@ public sealed class EmbeddedLlamaSharpProviderTests
         Assert.True(validator.Validate(null, new InferenceOptions
         {
             Provider = InferenceOptions.EmbeddedLlamaSharpProvider,
+            Enabled = true,
             Embedded = new EmbeddedGgufOptions { ModelPath = "" }
         }).Failed);
 
         Assert.True(validator.Validate(null, new InferenceOptions
         {
             Provider = InferenceOptions.EmbeddedLlamaSharpProvider,
+            Enabled = true,
             Embedded = new EmbeddedGgufOptions { ModelPath = "model.gguf", ContextSize = 64 }
         }).Failed);
 
         Assert.True(validator.Validate(null, new InferenceOptions
         {
             Provider = InferenceOptions.EmbeddedLlamaSharpProvider,
+            Enabled = true,
             Embedded = new EmbeddedGgufOptions { ModelPath = "model.gguf", ContextSize = 2048, MaxTokens = 256 }
         }).Succeeded);
     }

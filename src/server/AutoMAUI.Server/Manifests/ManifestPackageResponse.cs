@@ -23,4 +23,9 @@ public sealed record ManifestPackageResponse(
     string EntrypointKind,
     string EntrypointTarget,
     string? ToolCommand,
-    string Sha256);
+    string Sha256,
+    string? ImplementationLanguage = null,
+    string? RequiredRuntimeVersion = null,
+    string? SourceUrl = null,
+    string? PublisherSignature = null,
+    bool RequiresUserApprovalToInstall = true);

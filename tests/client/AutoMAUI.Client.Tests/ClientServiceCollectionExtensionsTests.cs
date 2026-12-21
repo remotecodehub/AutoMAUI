@@ -86,6 +86,6 @@ public sealed class ClientServiceCollectionExtensionsTests
         Assert.True(themeState.IsDarkMode);
         Assert.Equal("https://api.automaui.test", apiOptions.BaseAddress);
         Assert.Equal(TimeSpan.FromSeconds(30), apiOptions.RequestTimeout);
-        Assert.Equal(TimeSpan.FromSeconds(8), apiOptions.HealthCheckTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(ServerApiOptions.MinTimeoutSeconds), apiOptions.HealthCheckTimeout);
     }
 }

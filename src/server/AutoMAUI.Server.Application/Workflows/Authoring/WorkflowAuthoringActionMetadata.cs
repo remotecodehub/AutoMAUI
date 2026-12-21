@@ -27,4 +27,11 @@ public sealed record WorkflowAuthoringActionMetadata(
     bool IsExecutableOnServer,
     IReadOnlyList<WorkflowAuthoringParameterMetadata> Inputs,
     IReadOnlyList<WorkflowAuthoringOutputMetadata> Outputs,
-    IReadOnlyList<string> Capabilities);
+    IReadOnlyList<string> Capabilities,
+    string? Category = null,
+    bool IsDeprecated = false,
+    WorkflowAuthoringPackageMetadata? Package = null,
+    string? MinimumServerVersion = null,
+    string? MaximumServerVersion = null,
+    string? RequiredServerApiVersion = null,
+    IReadOnlyList<string>? CompatiblePlatforms = null);

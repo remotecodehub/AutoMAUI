@@ -101,6 +101,10 @@ public sealed class ManifestRegistryHttpTests
         Assert.Equal(HttpStatusCode.OK, v1DetailResp.StatusCode);
         var v1Detail = await v1DetailResp.Content.ReadFromJsonAsync<ManifestVersionDetailResponse>(JsonOptions);
         Assert.Equal(v1Raw, v1Detail!.RawManifestJson);
+        Assert.Equal("RemoteCodeHub.AutoMAUI.Actions.HttpProbe", v1Detail.Package.PackageId);
+        Assert.Contains(v1Detail.Actions.Single().Inputs!, input => input.Name == "expectedStatus" && input.NumericConstraints?.Minimum == 100);
+        Assert.Equal("0.2.0", v1Detail.Compatibility?.MinServerVersion);
+        Assert.Contains(v1Detail.Dependencies!, dependency => dependency.Id == "Elsa.Workflows.Core");
 
         // 7. GET /api/v1/manifests with pagination
         var listResp = await client.GetAsync("/api/v1/manifests?page=1&pageSize=10&distributionType=dotnet-nuget");
